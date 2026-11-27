@@ -14,6 +14,8 @@ from .models import (
     SparsePBRDecoder,
     SparseSDFVAE,
     StructureFlowTransformer,
+    TripoSGTransformer,
+    TripoSGVAE,
 )
 from .pipelines import (
     AssetOutput,
@@ -26,6 +28,8 @@ from .pipelines import (
     SparseFlowPipeline,
     SparseFlowShapePipeline,
     SparseFlowTexturePipeline,
+    TripoSGImageProcessor,
+    TripoSGPipeline,
     pipeline,
 )
 from .processors import AutoProcessor, BatchFeature, ImageProcessor, MeshProcessor

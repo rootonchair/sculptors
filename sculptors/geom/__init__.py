@@ -1,6 +1,7 @@
 """Non-neural geometry stages: plain functions on core types."""
 
 from .extract import extract_surface, surface_nets
+from .field import sample_field
 from .sdf import (
     NormalizationTransform,
     closest_point_on_triangle,

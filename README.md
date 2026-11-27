@@ -3,7 +3,7 @@
 One diffusers-style API for open 3D generation models, from `from_pretrained` to an exported mesh.
 Installs on a stock PyTorch with nothing compiled: every sparse and mesh op has a pure PyTorch / NumPy / SciPy implementation.
 
-This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`).
+This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`) and the first ported model, TripoSG.
 The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 
 ## Status
@@ -12,13 +12,19 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | --- | --- | --- |
 | Core types | `Mesh`, `Material`, `Asset`, `SDFGrid`, `SparseTensor` | |
 | Sparse backend | Reference backend: submanifold and strided conv, down/up-sampling, reference-guided subdivide, full / windowed / serialized self-attention, cross-attention; backend registry and `set_backend` | Accelerated backends (spconv, FlexGEMM, fVDB, flash-attention) |
-| Geometry | Surface nets on dense and sparse SDFs, Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
+| Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
-| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converter registry | Converters for original checkpoints, LoRA |
-| Pipelines | `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | **Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1** |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 65 tests | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
+| Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
+| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 75 tests plus 25 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
-**No ported model ships yet.** A model counts as supported only with a parity test against its reference repo, which needs that repo's weights and a CUDA machine. The SparseFlow family is a small two-stage sparse flow architecture written on the same building blocks; it has no trained weights and exists to exercise and document the pipeline contract.
+## Models
+
+| Model | Task | Licence (code and weights) | Weights | Checked against the original |
+| --- | --- | --- | --- | --- |
+| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing, on 5 inputs. Not the mesh extraction |
+
+A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
 ## Install
 
@@ -26,10 +32,41 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 pip install -e .            # torch, numpy, scipy, pillow, huggingface_hub, safetensors
 pip install -e ".[mesh]"    # + xatlas, trimesh, scikit-image
 pip install -e ".[fast]"    # + meshoptimizer (see the note below)
+pip install -e ".[transformers]"   # for pipelines with a transformers image encoder (TripoSG)
 sculptors env               # versions, accelerator, optional packages found
 ```
 
 Without the extras, UV unwrapping falls back to a per-triangle atlas and decimation to a NumPy QEM.
+
+## TripoSG: image to mesh
+
+```python
+import PIL.Image, torch, sculptors as sc
+
+pipe  = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")     # downloads 8 GB once and converts it
+image = PIL.Image.open("object.png")                                   # RGBA cut-out; its alpha is the object mask
+mesh  = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+sc.export_to_glb(mesh, "object.glb")
+```
+
+`resolution` sets the lattice the shape is sampled on (512 by default, 256 for a quick preview). No background remover ships yet, so the image needs an alpha channel, or pass your own remover as `background_remover=`. `examples/triposg_image_to_mesh.py` is a command-line version.
+
+What the parity test (`pytest -m parity`, fixtures from `tests/parity/make_triposg_fixtures.py` run with the original code) shows, in float32 on an Apple GPU:
+
+| Stage | Difference from the original |
+| --- | --- |
+| Preprocessing (crop, pad, resize, normalise) | identical pixels |
+| DINOv2 image tokens | 3e-6 relative |
+| One transformer call | 8e-7 relative |
+| VAE field at 20,000 points | 4e-6 relative at most, every sign equal |
+| Latents after 3 sampling steps, from the image and stored noise | under 1e-4 relative |
+| Shape after all 10 sampling steps | inside/outside agrees on over 98% of points |
+
+Sampling amplifies rounding: changing the starting noise by one part in a million moves the final latents by about 4%, the same as the gap to the original. So the end of the loop is compared by the decoded shape, not value by value.
+
+Not checked yet: half precision on CUDA, 50-step runs, and the mesh itself against the original's extraction, which needs a CUDA-only library. Surface extraction here is the library's own (near-surface sampling plus surface nets). On the test image it gives the same mesh as sampling the full lattice, with no holes; about 0.02% of edges are non-manifold where surfaces touch.
+
+Speed on an Apple M-series laptop (24 GB, float32): about 7 s per sampling step, then 100 s to extract at resolution 256 or 180 s at 512 (1.8M faces).
 
 ## Retopology on any mesh
 
@@ -107,7 +144,7 @@ Sparse conv and attention are tested against dense `Conv3d` and SDPA to 1e-5. `e
 
 ## Adding a model
 
-Model classes with a config (`ModelMixin`), a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card.
+TripoSG is the worked example. Model classes with a config (`ModelMixin`), a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card.
 
 ## Tests
 
@@ -120,4 +157,5 @@ pip install -e ".[dev]" && pytest
 - `meshoptimizer` is published on PyPI as a source distribution only, so installing it compiles C++ locally. It is therefore an optional extra here, not a default dependency as the spec assumed.
 - The index file is `sculptors_index.json` (the spec's `forma_index.json`).
 - `load_image` converts to RGB as specified, which drops alpha. To use an existing alpha channel as the foreground mask, pass the RGBA PIL image directly.
+- `sculptors.pipeline("image-to-3d")` and `load_image` convert to RGB, so a TripoSG call through them sees no alpha and treats the whole image as the object (with a warning). Use the pipeline directly with an RGBA image until a background remover ships.
 - No license file yet: that waits on the spec's open question about who owns the project.

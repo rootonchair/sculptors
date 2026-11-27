@@ -44,7 +44,7 @@ from ..hub.pipeline_utils import Pipeline
 from ..utils.export import export_to_glb, export_to_obj, export_to_ply
 from ..utils.loading import _LOADERS
 
-RESERVED = {"self", "image", "mesh", "generator", "return_dict", "output_type", "callback_on_step_end"}
+RESERVED = {"self", "image", "mesh", "generator", "latents", "return_dict", "output_type", "callback_on_step_end"}
 MAX_BODY = 256 * 1024 * 1024
 
 

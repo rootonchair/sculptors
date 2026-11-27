@@ -22,6 +22,8 @@ dependencies = [
 # (it compiles locally), so it stays optional and a NumPy QEM is the default.
 mesh = ["xatlas", "trimesh", "scikit-image"]
 fast = ["meshoptimizer", "xatlas"]
+# Pipelines whose image encoder is a transformers model (TripoSG: DINOv2).
+transformers = ["transformers>=4.45"]
 dev = ["pytest", "xatlas", "trimesh"]
 
 [project.scripts]
@@ -32,3 +34,5 @@ include = ["sculptors*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["parity: compares a port with fixtures from its reference repo; needs the weights (run with -m parity)"]
+addopts = "-m 'not parity'"

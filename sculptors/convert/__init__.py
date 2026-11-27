@@ -9,8 +9,7 @@ deterministic. Register it for the original repo id::
     def convert(repo_id, **hub_kwargs): ...
 
 ``Pipeline.from_pretrained("org/original-model")`` then converts on first load.
-No converters ship in this release: a model's converter lands together with
-its parity test against the reference repo.
+A model's converter lands together with its parity test against the reference repo.
 """
 
 from __future__ import annotations
@@ -37,3 +36,6 @@ def converted_cache_dir(repo_id: str) -> str:
     """Where a converter should write: ``~/.cache/sculptors/<org>--<name>`` (override with SCULPTORS_CACHE)."""
     base = os.environ.get("SCULPTORS_CACHE", os.path.join(os.path.expanduser("~"), ".cache", "sculptors"))
     return os.path.join(base, repo_id.replace("/", "--"))
+
+
+from . import triposg  # noqa: E402,F401  (registers the converter)

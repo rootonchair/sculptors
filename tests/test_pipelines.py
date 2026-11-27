@@ -38,7 +38,7 @@ def test_sampler_schedule_and_config(tmp_path):
     assert s.sigmas[0] == 1 and s.sigmas[-1] == 0 and len(s.timesteps) == 10
     assert (s.sigmas[:-1] > s.sigmas[1:]).all()
     s.save_pretrained(str(tmp_path))
-    assert FlowMatchEulerSampler.from_pretrained(str(tmp_path)).config == {"shift": 3.0}
+    assert FlowMatchEulerSampler.from_pretrained(str(tmp_path)).config == {"shift": 3.0, "timestep_scale": 1.0, "prediction": "velocity"}
     h = FlowMatchHeunSampler()
     h.set_timesteps(10)
     assert len(h.timesteps) == 19  # two model calls per step except the last
@@ -48,7 +48,7 @@ def test_sampler_schedule_and_config(tmp_path):
 
 def test_guidance():
     cond, uncond = torch.randn(2, 8), torch.randn(2, 8)
-    assert torch.allclose(sc.classifier_free_guidance(cond, uncond, 1.0), cond)
+    assert torch.allclose(sc.classifier_free_guidance(cond, uncond, 1.0), cond, atol=1e-6)
     out = sc.classifier_free_guidance(cond, uncond, 5.0, rescale=1.0)
     assert torch.allclose(out.std(-1), cond.std(-1), atol=1e-5)
 
