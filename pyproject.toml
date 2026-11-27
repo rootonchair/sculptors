@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sculptors"
+version = "0.1.0.dev0"
+description = "One diffusers-style API for open 3D generation models, from from_pretrained to an exported mesh."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.4",
+    "numpy",
+    "scipy",
+    "pillow",
+    "huggingface_hub>=0.25",
+    "safetensors",
+]
+
+[project.optional-dependencies]
+# CPU-only helpers. xatlas ships wheels; meshoptimizer is sdist-only on PyPI today
+# (it compiles locally), so it stays optional and a NumPy QEM is the default.
+mesh = ["xatlas", "trimesh", "scikit-image"]
+fast = ["meshoptimizer", "xatlas"]
+dev = ["pytest", "xatlas", "trimesh"]
+
+[project.scripts]
+sculptors = "sculptors.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sculptors*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
