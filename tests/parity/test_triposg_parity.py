@@ -3,6 +3,11 @@
 Run with ``pytest -m parity``. Skipped when the fixtures or the weights are not on this machine.
 Each stage is compared on its own, fed with the original's output of the stage before, and the
 sampling loop is also run end to end from the input image and the stored noise.
+
+Tolerances depend on the device. On MPS float32 both implementations round the same way and agree
+to 1e-6. On CUDA the original does not reproduce itself: two float32 calls of its transformer on the
+same input differ by 0.4%, and float32 differs from float64 by 2% (measured on an RTX PRO 6000, where
+this port and the original agree exactly in float64). The CUDA tolerances are that noise, not slack.
 """
 
 import json
@@ -18,6 +23,8 @@ import sculptors as sc
 pytestmark = pytest.mark.parity
 FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_PARITY_DIR", "~/.cache/sculptors/parity/triposg"))
 CASES = range(5)
+#        one transformer call, VAE field, VAE field signs, latents after 3 steps, final shape signs
+TOLERANCES = {"cuda": (2e-2, 5e-2, 0.999, 5e-3, 0.95), "default": (1e-3, 1e-3, 0.9995, 1e-4, 0.98)}
 
 
 def rel(a: torch.Tensor, b: torch.Tensor) -> float:
@@ -43,6 +50,11 @@ def pipe(meta):
     return pipe.to(meta["device"])
 
 
+@pytest.fixture(scope="module")
+def tol(meta):
+    return TOLERANCES.get(meta["device"].split(":")[0], TOLERANCES["default"])
+
+
 @pytest.fixture(scope="module", params=CASES)
 def case(request):
     return request.param, load_file(os.path.join(FIXTURES, f"case_{request.param}.safetensors"))
@@ -64,22 +76,22 @@ def test_image_tokens(pipe, case):
 
 
 @torch.no_grad()
-def test_transformer_call(pipe, case, meta):
+def test_transformer_call(pipe, case, meta, tol):
     _, ref = case
     out = pipe.transformer(ref["noise"].to(pipe.device), torch.tensor(meta["dit_timestep"], device=pipe.device),
                            ref["image_embeds"].to(pipe.device))
-    assert rel(out, ref["dit_out"]) < 1e-3
+    assert rel(out, ref["dit_out"]) < tol[0]
 
 
 @torch.no_grad()
-def test_vae_field(pipe, case):
+def test_vae_field(pipe, case, tol):
     _, ref = case
     field = pipe.vae.decode(ref["latents"].to(pipe.device), ref["points"])
-    assert rel(field, ref["logits"]) < 1e-3
-    assert ((field.cpu() > 0) == (ref["logits"] > 0)).float().mean() > 0.9995
+    assert rel(field, ref["logits"]) < tol[1]
+    assert ((field.cpu() > 0) == (ref["logits"] > 0)).float().mean() > tol[2]
 
 
-def test_sampling_from_image(pipe, case, meta):
+def test_sampling_from_image(pipe, case, meta, tol):
     """Image and stored noise in, latents out: preprocessing, encoder, guidance and sampler together.
 
     Compared tightly after the first steps. Sampling amplifies rounding differences (a 1e-6 change of
@@ -96,7 +108,7 @@ def test_sampling_from_image(pipe, case, meta):
     latents = pipe(image=PIL.Image.open(os.path.join(FIXTURES, f"input_{i}.png")), latents=ref["noise"],
                    num_inference_steps=meta["steps"], guidance_scale=meta["guidance_scale"], output_type="latent",
                    callback_on_step_end=grab).latents
-    assert rel(early["latents"], ref["latents_early"]) < 1e-4
+    assert rel(early["latents"], ref["latents_early"]) < tol[3]
     with torch.no_grad():
         field = pipe.vae.decode(latents, ref["points"]).cpu()
-    assert ((field > 0) == (ref["logits"] > 0)).float().mean() > 0.98
+    assert ((field > 0) == (ref["logits"] > 0)).float().mean() > tol[4]

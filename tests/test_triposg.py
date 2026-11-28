@@ -88,6 +88,20 @@ def test_sample_field_matches_dense_sampling():
     assert sc.geom.is_watertight(a)
 
 
+def test_sample_field_closes_surfaces_the_refinement_left_open():
+    """A sheet thinner than a coarse cell is found only in places; following it closes the mesh."""
+    def field(p):  # a thin tilted plate next to a ball
+        q = p @ torch.tensor([[0.8, 0.6, 0.0], [-0.6, 0.8, 0.0], [0.0, 0.0, 1.0]])
+        plate = torch.stack([q[:, 0].abs() - 0.6, q[:, 1].abs() - 0.012, q[:, 2].abs() - 0.6], -1).amax(-1)
+        return torch.minimum(plate, (p - torch.tensor([0.0, 0.0, 0.75])).norm(dim=-1) - 0.2)
+
+    kwargs = dict(bounds=1.0, resolution=128, coarse_resolution=16, band=None)
+    open_mesh = extract_surface(sample_field(field, close=False, **kwargs))
+    closed = extract_surface(sample_field(field, **kwargs))
+    assert sc.geom.topology_report(open_mesh)["boundary_edges"] > 0
+    assert sc.geom.topology_report(closed)["boundary_edges"] == 0 and closed.num_faces > open_mesh.num_faces
+
+
 def test_farthest_point_sample_spreads():
     pts = torch.rand(500, 3)
     idx = farthest_point_sample(pts, 50)

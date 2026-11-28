@@ -3,7 +3,9 @@
 Vecset models decode a shape as a function ``points -> signed value``. Querying
 a full 512^3 lattice costs 134M decoder calls, so this samples a coarse lattice
 densely and then only refines around the surface, doubling the resolution per
-level. The result is a sparse band ready for ``extract_surface``.
+level. At the final resolution it then follows every surface it found until the
+sampled band closes around it, so the extracted mesh has no open edges inside the cube.
+The result is a sparse band ready for ``extract_surface``.
 """
 
 from __future__ import annotations
@@ -40,12 +42,61 @@ def _near_surface(values: torch.Tensor, known: torch.Tensor, band: Union[None, f
     return active
 
 
+def _close_band(coords: torch.Tensor, values: torch.Tensor, n: int, evaluate: Callable, max_rounds: int):
+    """Add the lattice points still missing around sign changes, until none are missing.
+
+    Surface nets joins the four cells around a sign-changing lattice edge. If one of their
+    corners was not sampled the quad is dropped and the mesh gets a hole, so those corners are
+    sampled here; new samples can reveal further sign changes, hence the loop. ``n`` is points per axis.
+    """
+    def key(c: torch.Tensor) -> torch.Tensor:
+        return (c[..., 0] * n + c[..., 1]) * n + c[..., 2]
+
+    keys, order = key(coords).sort()
+    coords, values = coords[order], values[order]
+    frontier = torch.arange(coords.shape[0])
+    for _ in range(max_rounds):
+        missing = []
+        for a in range(3):
+            u, w = (a + 1) % 3, (a + 2) % 3
+            step = torch.zeros(3, dtype=torch.long)
+            step[a] = 1
+            # Edges along this axis with a frontier point at either end, named by their lower end.
+            base = torch.cat([coords[frontier], coords[frontier] - step])
+            base = base[(base[:, a] >= 0) & (base[:, a] < n - 1)]
+            k0, k1 = key(base), key(base + step)
+            i0 = torch.searchsorted(keys, k0).clamp_(max=keys.numel() - 1)
+            i1 = torch.searchsorted(keys, k1).clamp_(max=keys.numel() - 1)
+            both = (keys[i0] == k0) & (keys[i1] == k1)
+            cross = both & ((values[i0] < 0) != (values[i1] < 0))
+            base = base[cross]
+            ring = torch.zeros(18, 3, dtype=torch.long)
+            ring[:, u] = torch.tensor([-1, 0, 1]).repeat_interleave(3).repeat(2)
+            ring[:, w] = torch.tensor([-1, 0, 1]).repeat(6)
+            ring[9:, a] = 1
+            need = (base[:, None] + ring[None]).reshape(-1, 3)
+            need = need[((need >= 0) & (need < n)).all(1)]
+            nk = torch.unique(key(need))
+            pos = torch.searchsorted(keys, nk).clamp_(max=keys.numel() - 1)
+            missing.append(nk[keys[pos] != nk])
+        new_keys = torch.unique(torch.cat(missing))
+        if new_keys.numel() == 0:
+            break
+        new_coords = torch.stack([new_keys // n ** 2, new_keys // n % n, new_keys % n], 1)
+        new_values = evaluate(new_coords)
+        keys, order = torch.cat([keys, new_keys]).sort()
+        coords, values = torch.cat([coords, new_coords])[order], torch.cat([values, new_values])[order]
+        frontier = torch.searchsorted(keys, new_keys)
+    return coords, values
+
+
 def sample_field(
     field: Callable[[torch.Tensor], torch.Tensor],
     bounds: Union[float, Sequence[float]] = 1.0,
     resolution: int = 512,
     coarse_resolution: int = 64,
     band: Union[None, float, str] = "auto",
+    close: bool = True,
 ) -> SDFGrid:
     """Sparse SDFGrid of ``field`` around its zero level set.
 
@@ -59,6 +110,8 @@ def sample_field(
         band: also refine wherever ``|value| < band`` (in the field's own units), which catches thin
             features that do not change sign between lattice points. ``"auto"`` takes the band from the
             values found next to the surface at each level; ``None`` refines at sign changes only.
+        close: at the final resolution, keep sampling along every surface found until the band
+            closes around it. Without it a surface that leaves the refined region ends in an open edge.
     """
     if isinstance(bounds, (int, float)):
         bounds = [-bounds] * 3 + [bounds] * 3
@@ -85,4 +138,6 @@ def sample_field(
         keys = torch.unique((fine[:, 0] * (cells + 1) + fine[:, 1]) * (cells + 1) + fine[:, 2])
         coords = torch.stack([keys // (cells + 1) ** 2, keys // (cells + 1) % (cells + 1), keys % (cells + 1)], 1)
         values = evaluate(coords, cells)
+    if close and doublings:
+        coords, values = _close_band(coords, values, cells + 1, lambda c: evaluate(c, cells), max_rounds=4 * resolution)
     return SDFGrid(values, cells + 1, torch.stack([lo, hi]), coords)

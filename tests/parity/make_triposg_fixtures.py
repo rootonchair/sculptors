@@ -8,8 +8,8 @@ scikit-image, trimesh, omegaconf, opencv-python-headless, torchvision.
 
 For each of 5 fixed inputs it stores what the original code produces at every stage:
 preprocessed pixels, image tokens, one transformer call, the latents early in and at the end of the
-sampling loop from stored noise, and VAE logits at stored points. The original mesh
-extraction needs CUDA (``diso``) and is not part of the fixtures.
+sampling loop from stored noise, VAE logits at stored points and, on CUDA, the mesh from the
+original extraction (``diso``, which only builds with CUDA; without it the mesh is left out).
 
 The inputs are cut-outs made here from the reference repo's example images (they
 ship without alpha, and the original would call RMBG-1.4 for them).
@@ -49,6 +49,9 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "mps")
     parser.add_argument("--steps", type=int, default=50)
     parser.add_argument("--guidance-scale", type=float, default=7.0)
+    parser.add_argument("--dtype", default="float32", choices=["float32", "float16"])
+    parser.add_argument("--weights", help="local folder with the original weights (default: download VAST-AI/TripoSG)")
+    parser.add_argument("--commit", help="reference commit, when the clone has no .git")
     args = parser.parse_args()
 
     sys.path[:0] = [args.reference, os.path.join(args.reference, "scripts")]
@@ -60,7 +63,8 @@ def main() -> None:
     from triposg.pipelines.pipeline_triposg import TripoSGPipeline
 
     os.makedirs(args.output, exist_ok=True)
-    pipe = TripoSGPipeline.from_pretrained(snapshot_download("VAST-AI/TripoSG")).to(args.device, torch.float32)
+    dtype = getattr(torch, args.dtype)
+    pipe = TripoSGPipeline.from_pretrained(args.weights or snapshot_download("VAST-AI/TripoSG")).to(args.device, dtype)
 
     for i, name in enumerate(IMAGES):
         png = os.path.join(args.output, f"input_{i}.png")
@@ -71,7 +75,7 @@ def main() -> None:
             image_embeds, _ = pipe.encode_image(prepared, args.device, 1)
             noise = torch.randn(1, 2048, 64, generator=torch.Generator().manual_seed(i))
             timestep = torch.tensor([700.0], device=args.device)
-            dit_out = pipe.transformer(noise.to(args.device), timestep, encoder_hidden_states=image_embeds, return_dict=False)[0]
+            dit_out = pipe.transformer(noise.to(args.device, dtype), timestep.to(dtype), encoder_hidden_states=image_embeds, return_dict=False)[0]
 
             final = {}
 
@@ -82,15 +86,17 @@ def main() -> None:
                 return {}
 
             try:  # the sampling loop is the original's; only its mesh extraction cannot run without CUDA
-                pipe(image=prepared, latents=noise.clone(), num_inference_steps=args.steps,
-                     guidance_scale=args.guidance_scale, callback_on_step_end=grab)
+                mesh = pipe(image=prepared, latents=noise.clone(), num_inference_steps=args.steps,
+                            guidance_scale=args.guidance_scale, callback_on_step_end=grab).meshes[0]
+                np.savez(os.path.join(args.output, f"mesh_{i}.npz"), vertices=np.asarray(mesh.vertices, np.float32),
+                         faces=np.asarray(mesh.faces, np.int64))
             except Exception as e:  # noqa: BLE001
                 if "latents" not in final:
                     raise
-                print(f"  (mesh extraction skipped: {type(e).__name__})")
+                print(f"  (mesh extraction skipped: {type(e).__name__}: {e})")
             latents = final["latents"]
             points = torch.rand(1, 20000, 3, generator=torch.Generator().manual_seed(100 + i)) * 2 - 1
-            logits = pipe.vae.decode(latents, sampled_points=points).sample[..., 0]
+            logits = pipe.vae.decode(latents, sampled_points=points.to(args.device, dtype)).sample[..., 0]
         save_file({k: v.detach().float().cpu().contiguous() for k, v in dict(
             pixel_values=pixel_values, image_embeds=image_embeds, noise=noise, dit_out=dit_out, latents=latents,
             latents_early=final["early"],
@@ -100,9 +106,9 @@ def main() -> None:
     import diffusers
     import transformers
 
-    commit = subprocess.run(["git", "-C", args.reference, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    commit = args.commit or subprocess.run(["git", "-C", args.reference, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     with open(os.path.join(args.output, "meta.json"), "w") as f:
-        json.dump({"reference_commit": commit, "device": args.device, "steps": args.steps, "guidance_scale": args.guidance_scale,
+        json.dump({"reference_commit": commit, "device": args.device, "dtype": args.dtype, "steps": args.steps, "guidance_scale": args.guidance_scale,
                    "dit_timestep": 700.0, "early_steps": EARLY_STEPS, "torch": torch.__version__, "diffusers": diffusers.__version__,
                    "transformers": transformers.__version__, "images": IMAGES}, f, indent=2)
 

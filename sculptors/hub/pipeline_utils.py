@@ -123,8 +123,11 @@ class Pipeline:
         for name in to_load:
             library, comp_cls = _resolve_class(declared[name])
             if library != "sculptors":  # transformers / diffusers models load from their own folder
-                extra = {k: v for k, v in (("dtype", dtype), ("variant", variant)) if v is not None}
+                # The dtype is applied after loading: the keyword for it differs between transformers versions.
+                extra = {"variant": variant} if variant is not None else {}
                 components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
+                if dtype is not None:
+                    components[name] = components[name].to(dtype)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, Pipeline):
                 components[name] = comp_cls.from_pretrained(os.path.join(root, name), dtype=dtype, variant=variant)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module):

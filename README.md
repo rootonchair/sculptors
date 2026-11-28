@@ -16,13 +16,13 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
 | Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 75 tests plus 25 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 76 tests plus 25 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
 | Model | Task | Licence (code and weights) | Weights | Checked against the original |
 | --- | --- | --- | --- | --- |
-| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing, on 5 inputs. Not the mesh extraction |
+| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 
 A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
@@ -51,22 +51,38 @@ sc.export_to_glb(mesh, "object.glb")
 
 `resolution` sets the lattice the shape is sampled on (512 by default, 256 for a quick preview). No background remover ships yet, so the image needs an alpha channel, or pass your own remover as `background_remover=`. `examples/triposg_image_to_mesh.py` is a command-line version.
 
-What the parity test (`pytest -m parity`, fixtures from `tests/parity/make_triposg_fixtures.py` run with the original code) shows, in float32 on an Apple GPU:
+What the parity tests show (`pytest -m parity`; fixtures come from `tests/parity/make_triposg_fixtures.py` run with the original code, and `tests/parity/report_triposg.py` prints the numbers), on 5 inputs:
 
-| Stage | Difference from the original |
-| --- | --- |
-| Preprocessing (crop, pad, resize, normalise) | identical pixels |
-| DINOv2 image tokens | 3e-6 relative |
-| One transformer call | 8e-7 relative |
-| VAE field at 20,000 points | 4e-6 relative at most, every sign equal |
-| Latents after 3 sampling steps, from the image and stored noise | under 1e-4 relative |
-| Shape after all 10 sampling steps | inside/outside agrees on over 98% of points |
+| Stage | Apple GPU, float32, 10 steps | CUDA, float32, 50 steps | CUDA, float16, 50 steps |
+| --- | --- | --- | --- |
+| Preprocessing (crop, pad, resize, normalise) | identical pixels | identical | identical |
+| DINOv2 image tokens | 3e-6 relative | identical | identical |
+| One transformer call | 8e-7 | 0.4% | identical |
+| VAE field at 20,000 points | 4e-6, every sign equal | 0.8–1.2%, 99.9% of signs equal | identical |
+| Latents after 3 sampling steps, from the image and stored noise | under 1e-4 | 4e-4 | 3e-4 |
+| Shape after all sampling steps: points with the same inside/outside | over 98% | 99.7–99.9% | 99.7–100% |
 
-Sampling amplifies rounding: changing the starting noise by one part in a million moves the final latents by about 4%, the same as the gap to the original. So the end of the loop is compared by the decoded shape, not value by value.
+CUDA is an RTX PRO 6000 (Blackwell) with torch 2.7. The float32 column there is the original's own noise, not a porting difference: on that GPU two float32 calls of the original transformer on the same input differ from each other by 0.4%, and in float64 this port and the original agree exactly (difference 0.0). In float16 single calls are bit-identical.
 
-Not checked yet: half precision on CUDA, 50-step runs, and the mesh itself against the original's extraction, which needs a CUDA-only library. Surface extraction here is the library's own (near-surface sampling plus surface nets). On the test image it gives the same mesh as sampling the full lattice, with no holes; about 0.02% of edges are non-manifold where surfaces touch.
+Sampling amplifies rounding: changing the starting noise by one part in a million moves the final latents by several percent, and after 50 steps the latents differ from the original's by 10–20%. So the end of the loop is compared by the decoded shape, not value by value.
 
-Speed on an Apple M-series laptop (24 GB, float32): about 7 s per sampling step, then 100 s to extract at resolution 256 or 180 s at 512 (1.8M faces).
+**The mesh.** Surface extraction is the library's own (near-surface sampling plus surface nets), compared here with the original's (`diso` dual marching cubes) from the same latents, at resolution 512:
+
+- The original places its vertices with a divisor of 512 on a lattice of 504 cells, so its meshes are 1.6% smaller than the field they come from, shrunk towards one corner of the cube. This library does not reproduce that. With the original's vertices rescaled by 512/504, the two surfaces are 0.0023–0.0027 apart on average (the cube is 2 wide, a cell is 0.004), which is the resolution of the measurement itself.
+- On 3 of the 5 inputs the surfaces coincide everywhere. On the other 2, this library's mesh has 8% and 35% more surface: thin sheets where the field barely crosses zero. The original network's field does change sign there; the original extraction does not follow them and leaves 4,000–5,000 open edges where it stops. Those two inputs are crude cut-outs with leftover background, which is probably what the sheets are.
+- Open edges: 0 on all 5 here, 100–4,800 in the original's meshes. Non-manifold edges (where surfaces touch, inherent to surface nets): 0.08–0.36% of edges here, almost none in the original's.
+
+Not checked: `vae.encode` against the original (it uses its own farthest-point sampling).
+
+Speed, 2048 tokens, guidance on:
+
+| | Per sampling step | Extraction at 512 | Peak memory |
+| --- | --- | --- | --- |
+| RTX PRO 6000, float16 | 0.16 s | 35–105 s | 4.2 GB |
+| RTX PRO 6000, float32 | 1.4 s | 35–105 s | 8.4 GB |
+| Apple M-series laptop (24 GB), float32 | 7 s | 180 s (100 s at 256) | |
+
+Extraction is slower than the original's: it queries the decoder in small chunks and builds the lattice on the CPU.
 
 ## Retopology on any mesh
 
