@@ -37,10 +37,10 @@ class FlowMatchEulerSampler(ConfigMixin):
         self.sigmas: Optional[torch.Tensor] = None
         self._step_index = 0
 
-    def _sigmas(self, num_inference_steps: int, device) -> torch.Tensor:
+    def _sigmas(self, num_inference_steps: int, device, shift: Optional[float] = None) -> torch.Tensor:
         # float64 on the CPU, then cast: the schedule is then the same on every device.
         t = torch.linspace(1.0, 0.0, num_inference_steps + 1, dtype=torch.float64)
-        shift = self.config["shift"]
+        shift = self.config["shift"] if shift is None else shift
         return (shift * t / (1 + (shift - 1) * t)).float().to(device)
 
     def _dt(self, index: int) -> torch.Tensor:
@@ -53,9 +53,12 @@ class FlowMatchEulerSampler(ConfigMixin):
         """``sample + dt * direction`` in float32, returned in the sample's dtype (half precision loses small steps)."""
         return (sample.float() + dt * direction.float()).to(sample.dtype)
 
-    def set_timesteps(self, num_inference_steps: int, device=None) -> None:
-        """``timesteps`` are what the model is called with: the sigmas times ``timestep_scale``."""
-        self.sigmas = self._sigmas(num_inference_steps, device)
+    def set_timesteps(self, num_inference_steps: int, device=None, shift: Optional[float] = None) -> None:
+        """``timesteps`` are what the model is called with: the sigmas times ``timestep_scale``.
+
+        ``shift`` overrides the configured one for this run (pipelines whose stages use different shifts).
+        """
+        self.sigmas = self._sigmas(num_inference_steps, device, shift)
         self.timesteps = self.sigmas[:-1] * self.config["timestep_scale"]
         self._step_index = 0
 
@@ -85,8 +88,8 @@ class FlowMatchHeunSampler(FlowMatchEulerSampler):
 
     order = 2
 
-    def set_timesteps(self, num_inference_steps: int, device=None) -> None:
-        self.sigmas = self._sigmas(num_inference_steps, device)
+    def set_timesteps(self, num_inference_steps: int, device=None, shift: Optional[float] = None) -> None:
+        self.sigmas = self._sigmas(num_inference_steps, device, shift)
         s = self.sigmas
         # predictor at s[i], corrector at s[i+1]; the last interval (to t=0) is plain Euler.
         self.timesteps = torch.cat([torch.stack([s[:-2], s[1:-1]], 1).reshape(-1), s[-2:-1]]) * self.config["timestep_scale"]
