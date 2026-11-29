@@ -16,7 +16,7 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
 | Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 81 tests plus 35 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 92 tests plus 80 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -24,6 +24,7 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | --- | --- | --- | --- | --- |
 | TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
+| TRELLIS.2 | image → mesh + PBR attributes on voxels (no texture baking yet) | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, float32 |
 
 A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
@@ -95,6 +96,38 @@ Speed, 2048 tokens, guidance on:
 | Apple M-series laptop (24 GB), float32 | 7 s | 180 s (100 s at 256) | |
 
 On CUDA the lattice is built and queried on the GPU; it gives the same mesh as the CPU path (vertices within 1e-6). Elsewhere it is built on the CPU.
+
+## TRELLIS.2: image to mesh with PBR voxels
+
+```python
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype=torch.float32)   # 15 GB plus DINOv3, converted on first load
+pipe.enable_model_cpu_offload("cuda")                                                # one model on the GPU at a time: 7–15 GB
+out  = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0))
+mesh = out.meshes[0]                                     # geometry in [-0.5, 0.5]^3, several million faces at 1024
+coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]  # base colour, metallic, roughness, alpha on a 1024^3 grid
+```
+
+Three flow-matching stages on voxels, as in the original: occupied voxels, then a shape latent decoded to a mesh (512, then 1024 on the voxels the 512 result points at), then a texture latent decoded to PBR attributes on the surface voxels. The image encoder is DINOv3, a gated repo: your Hugging Face account needs access to `facebook/dinov3-vitl16-pretrain-lvd1689m`.
+
+Against the original (`tests/parity/make_trellis2_fixtures.py`, `report_trellis2.py`), on 5 inputs, float32:
+
+| Stage | Result |
+| --- | --- |
+| Preprocessing | identical pixels |
+| Structure: image → occupied voxels (Apple GPU) | one flow call 2e-6, decoder 8e-7, the same voxels after the full sampling |
+| One call of a shape or texture flow model (CUDA) | 0.6–1.4% from the original, and the same call repeated differs from itself by as much |
+| Voxels chosen for the 1024 sampling, from the same 512 latent | equal but for 0–2 voxels in 0.5–1.7 million |
+| Shape decoder, from the same latent | values within 0.1–0.3%, the same edge flags, the same voxels but for 1–11 in 2–7 million |
+| Mesh | vertices 3e-7 to 4e-6 voxels apart on average, face counts within 16 of 3–13 million |
+| Texture latent after the full sampling | 0.4–0.7% |
+| PBR voxels, from the same latent | 1e-4 mean difference, which is the half-precision storage of the fixtures |
+| Whole cascade from the 512 noise | 98–99% of the 1024 voxels in common |
+
+The original's sparse convolution kernels (FlexGEMM, Triton) did not compile on the test machine (RTX PRO 6000, torch 2.7), so the reference ran FlexGEMM's plain PyTorch algorithm, in blocks of rows to fit in memory. The sparse convolution here is the library's own and needs no extension.
+
+The one-call pipeline was run on two of the inputs on CUDA: 100–170 s each in float32, 6–12 GB peak with offloading, 3.4 and 9.9 million faces. The mesh is the decoder's raw dual grid: on the smaller one 8% of its edges are open and 3% non-manifold, in 1,451 components. The original repairs that afterwards (hole filling, then remeshing at export), which is not ported.
+
+Not done: baking the PBR voxels into textures and a GLB (the original uses CuMesh and nvdiffrast); the `"1024"` pipeline type; the released bfloat16 / float16 mix (everything above is float32, where a full run takes 50–140 s of sampling on that GPU plus 3–5 s per decoder); hole filling after meshing.
 
 ## Retopology on any mesh
 

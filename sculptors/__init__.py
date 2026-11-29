@@ -15,6 +15,9 @@ from .models import (
     SparsePBRDecoder,
     SparseSDFVAE,
     StructureFlowTransformer,
+    Trellis2FlowTransformer,
+    Trellis2SparseDecoder,
+    Trellis2StructureDecoder,
     TripoSGTransformer,
     TripoSGVAE,
 )
@@ -29,6 +32,8 @@ from .pipelines import (
     SparseFlowPipeline,
     SparseFlowShapePipeline,
     SparseFlowTexturePipeline,
+    Trellis2ImageProcessor,
+    Trellis2Pipeline,
     TripoSGImageProcessor,
     TripoSGPipeline,
     pipeline,

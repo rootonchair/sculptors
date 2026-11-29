@@ -117,3 +117,91 @@ def test_structure_stage_runs_and_is_reproducible():
     assert coords.shape[1] == 3 and coords.max() < 8 and torch.equal(coords, again)
     fine, _ = pipe.sample_structure(cond, resolution=16, num_inference_steps=3, generator=torch.Generator().manual_seed(1))
     assert {tuple(c) for c in (fine // 2).tolist()} == {tuple(c) for c in coords.tolist()}  # coarse = any fine voxel occupied
+
+
+# -- stages 2 and 3 -------------------------------------------------------------
+from sculptors.geom.dual_grid import flexible_dual_grid_to_mesh  # noqa: E402
+from sculptors.models.vae_trellis2 import Trellis2SparseDecoder, channel_to_space  # noqa: E402
+from sculptors.sparse.tensor import SparseTensor  # noqa: E402
+
+
+def tiny_decoder(**kwargs):
+    torch.manual_seed(0)
+    return Trellis2SparseDecoder(model_channels=(32, 16, 8), latent_channels=4, num_blocks=(1, 1, 0), **kwargs).eval()
+
+
+def test_channel_to_space_places_children():
+    coords = torch.tensor([[0, 1, 2, 3], [0, 0, 0, 0]])
+    feats = torch.arange(2 * 16, dtype=torch.float32).reshape(2, 16)  # 8 children x 2 channels
+    children = torch.zeros(2, 8, dtype=torch.bool)
+    children[0, [1, 6]] = True  # child 1 = +x, child 6 = +y +z
+    out = channel_to_space(SparseTensor(coords, feats, 4), children)
+    assert out.resolution == 8 and out.coords.tolist() == [[0, 3, 4, 6], [0, 2, 5, 7]]
+    assert out.feats.tolist() == [[2.0, 3.0], [12.0, 13.0]]  # the second voxel had no children and is gone
+
+
+def test_sparse_decoder_and_texture_follows_shape_subdivisions():
+    shape, texture = tiny_decoder(out_channels=7), tiny_decoder(out_channels=6, pred_subdiv=False)
+    xyz = torch.unique(torch.randint(0, 4, (20, 3), generator=torch.Generator().manual_seed(0)), dim=0)
+    x = SparseTensor(torch.cat([torch.zeros(len(xyz), 1, dtype=torch.long), xyz], 1), torch.randn(len(xyz), 4), 4)
+    with torch.no_grad():
+        out, subs = shape(x)
+        assert out.resolution == 16 and out.feats.shape[1] == 7 and len(subs) == 2 and subs[0].shape == (len(x), 8)
+        assert torch.equal(shape.upsample(x, 2), out.coords) and shape.upsample(x, 1).shape[0] == int((subs[0] > 0).sum())
+        tex, _ = texture(x, guide_subs=subs)
+        assert torch.equal(tex.coords, out.coords) and tex.feats.shape[1] == 6
+        with pytest.raises(ValueError):
+            texture(x)
+    stats = tiny_decoder(latent_mean=[1.0, 2.0, 3.0, 4.0], latent_std=[2.0] * 4)
+    z = torch.randn(5, 4)
+    assert torch.allclose(stats.normalize(stats.denormalize(z)), z, atol=1e-6) and torch.allclose(stats.denormalize(torch.zeros(1, 4))[0], torch.tensor([1.0, 2.0, 3.0, 4.0]))
+    assert "latent_mean" not in stats.state_dict()
+
+
+def test_dual_grid_of_a_sphere_is_closed():
+    g = 16
+    corner = torch.stack(torch.meshgrid(*[torch.arange(g + 1)] * 3, indexing="ij"), -1).float()
+    inside = (corner - g / 2).norm(dim=-1) < 5.3  # (g+1)^3 lattice corners
+    cells = torch.stack([inside[i:g + i, j:g + j, k:g + k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], -1)
+    coords = (cells.any(-1) & ~cells.all(-1)).nonzero()
+    x, y, z = coords.unbind(1)
+    # A voxel owns the three edges that meet at its high corner, one along each axis.
+    flags = torch.stack([inside[x, y + 1, z + 1] != inside[x + 1, y + 1, z + 1],
+                         inside[x + 1, y, z + 1] != inside[x + 1, y + 1, z + 1],
+                         inside[x + 1, y + 1, z] != inside[x + 1, y + 1, z + 1]], 1)
+    vertices, faces = flexible_dual_grid_to_mesh(coords, torch.full((len(coords), 3), 0.5), flags, torch.ones(len(coords), 1), g)
+    mesh = sc.Mesh(vertices, faces)
+    assert faces.shape[0] == 2 * int(flags.sum()) and sc.geom.is_watertight(mesh)
+    assert vertices.abs().max() < 0.5 and abs(float(vertices.norm(dim=-1).mean()) - 5.3 / g) < 0.03
+    v2, f2 = flexible_dual_grid_to_mesh(coords, torch.full((len(coords), 3), 0.5), flags, None, g)
+    assert f2.shape == faces.shape and torch.equal(v2, vertices)
+    # An edge whose four voxels are not all there gives no quad.
+    _, fewer = flexible_dual_grid_to_mesh(coords[1:], torch.full((len(coords) - 1, 3), 0.5), flags[1:], None, g)
+    assert fewer.shape[0] < faces.shape[0]
+
+
+def test_full_pipeline_runs_with_tiny_models():
+    torch.manual_seed(0)
+    flow = lambda cin, cout: Trellis2FlowTransformer(resolution=4, in_channels=cin, out_channels=cout, model_channels=48,  # noqa: E731
+                                                     cond_channels=24, num_blocks=1, num_heads=4, mlp_ratio=2.0).eval()
+    pipe = Trellis2Pipeline(
+        processor=Trellis2ImageProcessor(size=32),
+        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        structure_flow=tiny_flow(),
+        structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
+        shape_flow_512=flow(4, 4), shape_flow_1024=flow(4, 4), shape_decoder=tiny_decoder(out_channels=7),
+        texture_flow_512=flow(8, 4), texture_flow_1024=flow(8, 4), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
+        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+    )
+    # The tiny encoder is not a transformers model: give the stages their tokens directly.
+    cond = torch.randn(1, 6, 24)
+    coords, _ = pipe.sample_structure(cond, 8, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
+    slat, resolution = pipe.sample_shape(cond, coords, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
+    assert resolution == 512 and slat.feats.shape == (coords.shape[0], 4)
+    mesh, subs, raw = pipe.decode_shape(slat, 64)
+    assert raw.feats.shape[1] == 7 and len(subs) == 2 and mesh.vertices.shape[1] == 3
+    tex = pipe.sample_texture(cond, slat, pipe.texture_flow_512, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
+    voxel_coords, attrs = pipe.decode_texture(tex, subs)
+    assert torch.equal(voxel_coords, raw.coords[:, 1:].cpu()) and attrs.shape == (raw.feats.shape[0], 6)
+    cascade, res = pipe.sample_shape(cond, coords, cond, resolution=1024, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
+    assert res == 1024 and cascade.feats.shape[1] == 4 and cascade.coords[:, 1:].max() < 64
