@@ -121,8 +121,11 @@ class TripoSGVAE(ModelMixin):
         return x
 
     def query(self, tokens: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:
-        """Signed field values (B, Q), float32 on the CPU, at ``points`` (B, Q, 3) for shape tokens from ``decode_latents``.
+        """Signed field values (B, Q), float32, at ``points`` (B, Q, 3) for shape tokens from ``decode_latents``.
 
+        The result is on the device of ``points``. Points already on the model's device stay there and
+        nothing waits on the accelerator between chunks, which is several times faster on CUDA. Points on
+        the CPU give a CPU result, chunk by chunk, so queued chunks cannot pile up in accelerator memory.
         Memory grows with ``chunk_size * tokens * heads``: 16k points against 2048 tokens is about 1 GB in float32.
         """
         dec = self.decoder
@@ -132,8 +135,7 @@ class TripoSGVAE(ModelMixin):
         for start in range(0, points.shape[1], chunk_size):
             q = points[:, start:start + chunk_size].to(tokens.device, tokens.dtype)
             x = block(dec.proj_query(self.embedder(q)), key_value=key_value)
-            # To the CPU chunk by chunk: it waits for the chunk, so queued chunks cannot pile up in accelerator memory.
-            out.append(-dec.proj_out(dec.norm_out(x))[..., 0].float().cpu())
+            out.append(-dec.proj_out(dec.norm_out(x))[..., 0].float().to(points.device))
         return torch.cat(out, 1)
 
     def decode(self, latents: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:

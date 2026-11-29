@@ -44,17 +44,23 @@ class TripoSGPipeline(ImageConditionMixin, Pipeline):
 
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,
-                       coarse_resolution: int = 64, query_chunk_size: int = 16_384) -> List[SDFGrid]:
-        """Latents (B, T, C) -> one sparse SDFGrid per shape (negative inside)."""
+                       coarse_resolution: int = 64, query_chunk_size: Optional[int] = None) -> List[SDFGrid]:
+        """Latents (B, T, C) -> one sparse SDFGrid per shape (negative inside).
+
+        On CUDA the lattice is built and queried on the GPU, 65,536 points at a time (about 2 GB in
+        float16, 4 GB in float32). Elsewhere it is built on the CPU and queried 16,384 points at a time.
+        """
         grids = []
         with self.on_device(self.vae) as vae:
+            on_cuda = vae.device.type == "cuda"
+            query_chunk_size = query_chunk_size or (65_536 if on_cuda else 16_384)
             for b in range(latents.shape[0]):
                 tokens = vae.decode_latents(latents[b:b + 1].to(vae.device, vae.dtype))
 
                 def field(points: torch.Tensor) -> torch.Tensor:
                     return vae.query(tokens, points[None], query_chunk_size)[0]
 
-                grids.append(sample_field(field, bounds, resolution, coarse_resolution))
+                grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=vae.device if on_cuda else "cpu"))
         return grids
 
     @torch.no_grad()
@@ -110,6 +116,7 @@ class TripoSGPipeline(ImageConditionMixin, Pipeline):
 
         grids = self.decode_latents(latents, resolution, bounds)
         if output_type == "sdf":
+            grids = [g.to("cpu") for g in grids]
             return SDFOutput(grids) if return_dict else (grids,)
         meshes = [extract_surface(g).to("cpu") for g in grids]
         return MeshOutput(meshes) if return_dict else (meshes,)

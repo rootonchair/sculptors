@@ -54,12 +54,13 @@ def _close_band(coords: torch.Tensor, values: torch.Tensor, n: int, evaluate: Ca
 
     keys, order = key(coords).sort()
     coords, values = coords[order], values[order]
-    frontier = torch.arange(coords.shape[0])
+    device = coords.device
+    frontier = torch.arange(coords.shape[0], device=device)
     for _ in range(max_rounds):
         missing = []
         for a in range(3):
             u, w = (a + 1) % 3, (a + 2) % 3
-            step = torch.zeros(3, dtype=torch.long)
+            step = torch.zeros(3, dtype=torch.long, device=device)
             step[a] = 1
             # Edges along this axis with a frontier point at either end, named by their lower end.
             base = torch.cat([coords[frontier], coords[frontier] - step])
@@ -70,9 +71,9 @@ def _close_band(coords: torch.Tensor, values: torch.Tensor, n: int, evaluate: Ca
             both = (keys[i0] == k0) & (keys[i1] == k1)
             cross = both & ((values[i0] < 0) != (values[i1] < 0))
             base = base[cross]
-            ring = torch.zeros(18, 3, dtype=torch.long)
-            ring[:, u] = torch.tensor([-1, 0, 1]).repeat_interleave(3).repeat(2)
-            ring[:, w] = torch.tensor([-1, 0, 1]).repeat(6)
+            ring = torch.zeros(18, 3, dtype=torch.long, device=device)
+            ring[:, u] = torch.tensor([-1, 0, 1], device=device).repeat_interleave(3).repeat(2)
+            ring[:, w] = torch.tensor([-1, 0, 1], device=device).repeat(6)
             ring[9:, a] = 1
             need = (base[:, None] + ring[None]).reshape(-1, 3)
             need = need[((need >= 0) & (need < n)).all(1)]
@@ -97,12 +98,13 @@ def sample_field(
     coarse_resolution: int = 64,
     band: Union[None, float, str] = "auto",
     close: bool = True,
+    device: Union[str, torch.device] = "cpu",
 ) -> SDFGrid:
     """Sparse SDFGrid of ``field`` around its zero level set.
 
     Args:
-        field: ``(Q, 3) points -> (Q,) values``, negative inside. It is called with CPU float32
-            points and may return values on any device; it should chunk internally if it needs to.
+        field: ``(Q, 3) points -> (Q,) values``, negative inside. It is called with float32 points
+            on ``device`` and may return values on any device; it should chunk internally if it needs to.
         bounds: half extent of the cube, or ``(xmin, ymin, zmin, xmax, ymax, zmax)``.
         resolution: cells per axis of the final lattice (it has ``resolution + 1`` points per axis).
         coarse_resolution: the densely sampled first level has at least this many cells per axis.
@@ -112,32 +114,36 @@ def sample_field(
             values found next to the surface at each level; ``None`` refines at sign changes only.
         close: at the final resolution, keep sampling along every surface found until the band
             closes around it. Without it a surface that leaves the refined region ends in an open edge.
+        device: where the lattice bookkeeping runs and where the result lives. With millions of
+            lattice points a CUDA device is several times faster than the CPU.
     """
     if isinstance(bounds, (int, float)):
         bounds = [-bounds] * 3 + [bounds] * 3
-    lo, hi = torch.tensor(bounds[:3], dtype=torch.float32), torch.tensor(bounds[3:], dtype=torch.float32)
+    device = torch.device(device)
+    lo, hi = torch.tensor(bounds[:3], dtype=torch.float32, device=device), torch.tensor(bounds[3:], dtype=torch.float32, device=device)
+    offsets = _OFFSETS.to(device)
     cells, doublings = _levels(resolution, coarse_resolution)
 
     def evaluate(coords: torch.Tensor, n: int) -> torch.Tensor:
-        return field(lo + coords.float() / n * (hi - lo)).detach().float().cpu()
+        return field(lo + coords.float() / n * (hi - lo)).detach().float().to(device)
 
-    g = torch.arange(cells + 1)
+    g = torch.arange(cells + 1, device=device)
     coords = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
     values = evaluate(coords, cells)
     for _ in range(doublings):
         n = cells + 1
-        dense = torch.zeros(n, n, n)
-        known = torch.zeros(n, n, n, dtype=torch.bool)
+        dense = torch.zeros(n, n, n, device=device)
+        known = torch.zeros(n, n, n, dtype=torch.bool, device=device)
         dense[coords[:, 0], coords[:, 1], coords[:, 2]] = values
         known[coords[:, 0], coords[:, 1], coords[:, 2]] = True
         active = _near_surface(dense, known, band).nonzero()
         cells *= 2
         # Each active point becomes its 3^3 neighbourhood on the finer lattice.
-        fine = (active[:, None] * 2 + _OFFSETS[None]).reshape(-1, 3)
+        fine = (active[:, None] * 2 + offsets[None]).reshape(-1, 3)
         fine = fine[((fine >= 0) & (fine <= cells)).all(1)]
         keys = torch.unique((fine[:, 0] * (cells + 1) + fine[:, 1]) * (cells + 1) + fine[:, 2])
         coords = torch.stack([keys // (cells + 1) ** 2, keys // (cells + 1) % (cells + 1), keys % (cells + 1)], 1)
         values = evaluate(coords, cells)
     if close and doublings:
         coords, values = _close_band(coords, values, cells + 1, lambda c: evaluate(c, cells), max_rounds=4 * resolution)
-    return SDFGrid(values, cells + 1, torch.stack([lo, hi]), coords)
+    return SDFGrid(values, cells + 1, torch.stack([lo, hi]).cpu(), coords)

@@ -90,11 +90,11 @@ Speed, 2048 tokens, guidance on:
 
 | | Per sampling step | Extraction at 512 | Peak memory |
 | --- | --- | --- | --- |
-| RTX PRO 6000, float16 | 0.16 s | 35–105 s | 4.2 GB |
-| RTX PRO 6000, float32 | 1.4 s | 35–105 s | 8.4 GB |
+| RTX PRO 6000, float16 | 0.16 s | 1–4 s (7 s at 1024) | 4.3 GB (10 GB at 1024) |
+| RTX PRO 6000, float32 | 1.4 s | 18–33 s | 8.4 GB |
 | Apple M-series laptop (24 GB), float32 | 7 s | 180 s (100 s at 256) | |
 
-Extraction is slower than the original's: it queries the decoder in small chunks and builds the lattice on the CPU.
+On CUDA the lattice is built and queried on the GPU; it gives the same mesh as the CPU path (vertices within 1e-6). Elsewhere it is built on the CPU.
 
 ## Retopology on any mesh
 
