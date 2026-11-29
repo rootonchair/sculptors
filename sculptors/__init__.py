@@ -9,6 +9,7 @@ from .models import (
     BackgroundRemoverMixin,
     ModelMixin,
     PatchImageEncoder,
+    BiRefNet,
     PatchMattingModel,
     SparseFlowTransformer,
     SparsePBRDecoder,

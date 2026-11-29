@@ -16,13 +16,14 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
 | Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 76 tests plus 25 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 81 tests plus 35 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
 | Model | Task | Licence (code and weights) | Weights | Checked against the original |
 | --- | --- | --- | --- | --- |
 | TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
+| BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
 
 A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
@@ -49,7 +50,18 @@ mesh  = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshe
 sc.export_to_glb(mesh, "object.glb")
 ```
 
-`resolution` sets the lattice the shape is sampled on (512 by default, 256 for a quick preview). No background remover ships yet, so the image needs an alpha channel, or pass your own remover as `background_remover=`. `examples/triposg_image_to_mesh.py` is a command-line version.
+`resolution` sets the lattice the shape is sampled on (512 by default, 256 for a quick preview). `examples/triposg_image_to_mesh.py` is a command-line version.
+
+For an image without an alpha channel, give the pipeline a background remover. BiRefNet is ported (0.4 GB, MIT); the original TripoSG uses RMBG-1.4, whose licence is non-commercial.
+
+```python
+pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet").to("cuda")
+mesh = pipe(image=PIL.Image.open("photo.jpg")).meshes[0]
+
+mask = pipe.background_remover.predict_masks([sc.ImageProcessor.to_tensor(image)[0]])[0]   # or on its own: (H, W) in [0, 1]
+```
+
+The BiRefNet port loads the original weight file without the repo's remote code and matches the original network to 1e-5 relative (2e-6 typical on CPU), with every mask pixel equal, on 5 images; masks computed from the image file agree with the original usage example at over 99.5% IoU.
 
 What the parity tests show (`pytest -m parity`; fixtures come from `tests/parity/make_triposg_fixtures.py` run with the original code, and `tests/parity/report_triposg.py` prints the numbers), on 5 inputs:
 
@@ -173,5 +185,5 @@ pip install -e ".[dev]" && pytest
 - `meshoptimizer` is published on PyPI as a source distribution only, so installing it compiles C++ locally. It is therefore an optional extra here, not a default dependency as the spec assumed.
 - The index file is `sculptors_index.json` (the spec's `forma_index.json`).
 - `load_image` converts to RGB as specified, which drops alpha. To use an existing alpha channel as the foreground mask, pass the RGBA PIL image directly.
-- `sculptors.pipeline("image-to-3d")` and `load_image` convert to RGB, so a TripoSG call through them sees no alpha and treats the whole image as the object (with a warning). Use the pipeline directly with an RGBA image until a background remover ships.
+- `sculptors.pipeline("image-to-3d")` and `load_image` convert to RGB, so a TripoSG call through them sees no alpha. Give the pipeline a `background_remover` (see above) or use it directly with an RGBA image; without either the whole image is treated as the object, with a warning.
 - No license file yet: that waits on the spec's open question about who owns the project.

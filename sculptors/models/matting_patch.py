@@ -30,8 +30,9 @@ class BackgroundRemoverMixin:
         mean = torch.tensor(self.image_mean, device=param.device).view(1, 3, 1, 1)
         std = torch.tensor(self.image_std, device=param.device).view(1, 3, 1, 1)
         size = (self.input_size, self.input_size)
-        batch = torch.cat([F.interpolate(im[None, :3].float().to(param.device), size=size, mode="bilinear", align_corners=False)
-                           for im in images])
+        # Antialiased like the PIL resize these models are trained and used with; it only matters when shrinking.
+        batch = torch.cat([F.interpolate(im[None, :3].float().to(param.device), size=size, mode="bilinear", align_corners=False,
+                                         antialias=True) for im in images])
         logits = self((batch - mean) / std).float()
         return [torch.sigmoid(F.interpolate(logits[i : i + 1], size=im.shape[1:], mode="bilinear", align_corners=False))[0, 0].cpu()
                 for i, im in enumerate(images)]

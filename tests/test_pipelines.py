@@ -260,6 +260,7 @@ def test_background_remover_component(image, tmp_path):
     original = shape.background_remover.predict_masks
     shape.background_remover.predict_masks = lambda images: calls.append(len(images)) or original(images)
     rgba = image.convert("RGBA")
+    rgba.putpixel((0, 0), (0, 0, 0, 0))  # a cut-out: an alpha channel that is opaque everywhere counts as none
     masks = shape.remove_background([image, rgba, image])
     assert calls == [2]  # only the images without alpha go through the model, in one batch
     assert masks[1] is None and masks[0].shape == (64, 64) and 0 <= float(masks[0].min()) <= float(masks[0].max()) <= 1

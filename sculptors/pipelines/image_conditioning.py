@@ -12,13 +12,14 @@ class ImageConditionMixin:
         """Foreground masks from the ``background_remover`` component, one per image.
 
         Images that carry their own alpha channel keep it (their entry is None),
-        as does everything when the component is absent.
+        as does everything when the component is absent. A fully opaque alpha
+        channel says nothing about the object, so those images get a mask too.
         """
         masks = [None] * len(images)
         if self.background_remover is None or self.processor.config.get("background") == "none":
             return masks
         tensors = [self.processor.to_tensor(im) for im in images]
-        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None]
+        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
                 predicted = remover.predict_masks([tensors[i][0] for i in todo])

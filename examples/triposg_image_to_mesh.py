@@ -1,9 +1,10 @@
-"""TripoSG: one RGBA cut-out -> a mesh.
+"""TripoSG: one image -> a mesh.
 
     python examples/triposg_image_to_mesh.py object.png out.glb --resolution 256 --steps 50
 
 The first run downloads the original weights (about 8 GB) and converts them.
-The image needs an alpha channel: no background remover ships yet.
+An image with an alpha channel is used as a cut-out. For any other image the
+background is removed with BiRefNet (another 0.4 GB on first use).
 """
 
 import argparse
@@ -26,9 +27,13 @@ args = parser.parse_args()
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16 if device == "cuda" else None).to(device)
 
+image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
+if image.mode != "RGBA":
+    pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet", dtype=pipe.transformer.dtype).to(device)
+
 start = time.time()
 mesh = pipe(
-    image=PIL.Image.open(args.image),  # keep the alpha channel: sc.load_image would drop it
+    image=image,
     num_inference_steps=args.steps,
     resolution=args.resolution,
     generator=torch.Generator("cpu").manual_seed(args.seed),
