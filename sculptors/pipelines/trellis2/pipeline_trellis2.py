@@ -146,13 +146,14 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
             sampler=sampler, background_remover=background_remover)
 
     @torch.no_grad()
-    def encode_image(self, image, size: int = 512) -> torch.Tensor:
+    def encode_image(self, image, size: int = 512, masks: Optional[list] = None) -> torch.Tensor:
         """Image(s) -> conditioning tokens (B, 5 + (size / 16)^2, D) at one conditioning size.
 
         As in the original these are the last layer's tokens before the encoder's own final norm,
-        normalised without learned scale: class token, register tokens and patches."""
+        normalised without learned scale: class token, register tokens and patches. ``masks``: foreground masks
+        already computed with ``remove_background`` (one per image, None to use the image's alpha)."""
         images = self.processor.as_list(image)
-        inputs = self.processor(images=images, masks=self.remove_background(images), size=size)
+        inputs = self.processor(images=images, masks=self.remove_background(images) if masks is None else masks, size=size)
         with self.on_device(self.image_encoder) as enc:
             hidden = enc(inputs.pixel_values.to(self.device, enc.dtype), output_hidden_states=True).hidden_states[-1]
         return F.layer_norm(hidden.float(), hidden.shape[-1:]).to(hidden.dtype)
@@ -300,7 +301,8 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
                  max_num_tokens: int = 49152, texture: bool = True, return_dict: bool = True):
         """
         Args:
-            image: one image (PIL, array or tensor). RGBA images use their alpha as the object mask.
+            image: one image (PIL, array or tensor). RGBA images use their alpha as the object mask; other images
+                get one from the ``background_remover`` component when the pipeline has it.
             pipeline_type: ``"512"`` (one sampling at 512), ``"1024"`` (one sampling at 1024 on a 64^3 structure),
                 ``"1024_cascade"`` (512 then 1024, the original's default) or ``"1536_cascade"``.
             max_num_tokens: token limit of the cascade's second sampling; see ``sample_shape``.
@@ -312,8 +314,9 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
         if len(self.processor.as_list(image)) != 1:
             raise ValueError("TRELLIS.2 generates one shape per call: pass a single image")
-        cond = self.encode_image(image, 512)
-        cond_hr = self.encode_image(image, 1024) if pipeline_type != "512" else None
+        masks = self.remove_background(self.processor.as_list(image))  # once for both conditioning sizes
+        cond = self.encode_image(image, 512, masks)
+        cond_hr = self.encode_image(image, 1024, masks) if pipeline_type != "512" else None
         coords, _ = self.sample_structure(cond, 64 if pipeline_type == "1024" else 32, generator=generator)
         if pipeline_type == "512":
             slat, resolution = self.sample_shape(cond, coords, generator=generator)

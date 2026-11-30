@@ -158,7 +158,9 @@ Bit-for-bit agreement needs the arithmetic around the models in the original's o
 | Crown, 14.7M raw faces | 27 s | 32 s | 199,904 faces, 15 MB GLB |
 | Plant with thin stems, 2.6M raw faces | 16 s | 17 s | 199,978 faces, 15 MB GLB |
 
-Limits: the box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
+From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 47 s to export on the same GPU.
+
+Limits: where two surfaces nearly touch (hair against a cheek), the rebuilt surface bridges the gap and the texels there take the nearest voxel of either side, which shows as dark speckles; `remesh=1024` narrows the bridges at a few times the cost. The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
 
 ## Retopology on any mesh
 
