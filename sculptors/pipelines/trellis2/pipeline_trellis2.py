@@ -18,9 +18,15 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ...core.mesh import Mesh
+from ...core.mesh import Asset, Material, Mesh
 from ...geom.dual_grid import flexible_dual_grid_to_mesh
+from ...geom.sdf import watertight
+from ...geom.simplify import cluster_decimate, decimate
+from ...geom.topology import fill_holes, remove_small_components
+from ...geom.uv import uv_unwrap
+from ...raster.bake import bake_voxels
 from ...hub.pipeline_utils import Pipeline, PipelineOutput
+from ...samplers import FlowMatchEulerSampler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
@@ -28,25 +34,41 @@ from ..image_conditioning import ImageConditionMixin
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 
 
+def _spread(x: torch.Tensor, sparse: bool) -> torch.Tensor:
+    """Standard deviation of each sample of ``x`` (B, L, C), reduced in the order the original uses so that the
+    result is the same to the last bit: over a channels-first copy for a dense latent, and as
+    ``sqrt(mean(x^2) - mean(x)^2)`` with tokens averaged after channels for a latent on voxels."""
+    if not sparse:
+        return x.transpose(1, 2).contiguous().std((1, 2), keepdim=True)
+    lengths = torch.tensor([x.shape[1]], device=x.device)
+
+    def mean(v):
+        return torch.stack([torch.segment_reduce(row.mean(1, keepdim=True), "mean", lengths=lengths) for row in v])
+
+    return (mean(x ** 2) - mean(x) ** 2).sqrt()
+
+
 def guided_velocity(model: Callable[[torch.Tensor], torch.Tensor], sample: torch.Tensor, sigma: float, cond: torch.Tensor,
-                    guidance_scale: float, guidance_rescale: float = 0.0, guidance_interval: Sequence[float] = (0.0, 1.0)
-                    ) -> torch.Tensor:
+                    guidance_scale: float, guidance_rescale: float = 0.0, guidance_interval: Sequence[float] = (0.0, 1.0),
+                    sparse: bool = False) -> torch.Tensor:
     """The original's guidance: classifier-free guidance only while ``sigma`` is inside ``guidance_interval``,
     against an all-zero image embedding, with the predicted clean sample rescaled to the spread of the
-    conditional one (``guidance_rescale``). ``model(context) -> velocity`` for the current sample."""
+    conditional one (``guidance_rescale``). ``model(context) -> velocity`` for the current sample (B, L, C).
+    ``sparse``: the latent lives on voxels (the original measures its spread differently, see ``_spread``).
+    The operations are in the original's order: half-precision models amplify a last-bit difference to 1%."""
     if guidance_scale == 1 or not guidance_interval[0] <= sigma <= guidance_interval[1]:
         return model(cond)
     pos, neg = model(cond), model(torch.zeros_like(cond))
     pred = guidance_scale * pos + (1 - guidance_scale) * neg
     if guidance_rescale > 0:
         noise_level = SIGMA_MIN + (1 - SIGMA_MIN) * sigma
-        dims = tuple(range(1, sample.ndim))
 
         def clean(v):
             return (1 - SIGMA_MIN) * sample - noise_level * v
 
-        x0 = clean(pred)
-        x0 = x0 * (guidance_rescale * clean(pos).std(dims, keepdim=True) / x0.std(dims, keepdim=True) + (1 - guidance_rescale))
+        x0_pos, x0 = clean(pos), clean(pred)
+        rescaled = x0 * (_spread(x0_pos, sparse) / _spread(x0, sparse))
+        x0 = guidance_rescale * rescaled + (1 - guidance_rescale) * x0
         pred = ((1 - SIGMA_MIN) * sample - x0) / noise_level
     return pred
 
@@ -65,6 +87,38 @@ class Trellis2Output(PipelineOutput):
     voxel_coords: List[torch.Tensor]
     voxel_attrs: List[torch.Tensor]
     resolutions: List[int]
+
+    def to_asset(self, index: int = 0, face_count: int = 200_000, texture_size: int = 2048, remesh: Optional[int] = 512,
+                 uv_method: Optional[str] = None, y_up: bool = True, device=None) -> Asset:
+        """A textured, export-ready asset from the raw mesh and the PBR voxels of shape ``index``.
+
+        The raw mesh has open and non-manifold edges that no edge collapse gets through, so it is first rebuilt
+        as a closed surface on a ``remesh``^3 grid (``geom.watertight``: thin sheets become thin solids, about
+        one grid cell thicker), then simplified to ``face_count`` triangles (``geom.decimate``) and small
+        floating pieces are dropped. ``remesh=None`` skips the rebuild; simplification then falls back to
+        vertex clustering, which breaks thin parts up. The result is UV-unwrapped (``geom.uv_unwrap``) and base
+        colour, metallic and roughness are baked from the voxels into ``texture_size`` textures.
+        ``y_up`` turns the shape from the model's z-up frame to glTF's y-up, as the original's export does.
+        ``device``: where the mesh work and the baking run (default: the mesh's device).
+        Without a texture stage the asset has no material.
+        """
+        mesh = self.meshes[index].to(device) if device is not None else self.meshes[index]
+        if remesh:
+            # the rebuild samples every triangle; beyond a few triangles per grid cell they add nothing
+            mesh = watertight(cluster_decimate(mesh, 3_000_000), remesh).to(mesh.device)
+        mesh = remove_small_components(decimate(mesh, face_count))
+        if not remesh:
+            mesh = fill_holes(mesh, max_edges=64)
+        material = None
+        if self.voxel_attrs:
+            mesh = uv_unwrap(mesh, uv_method)
+            tex, _ = bake_voxels(mesh, self.voxel_coords[index], self.voxel_attrs[index], self.resolutions[index], texture_size)
+            tex = tex.clamp(0, 1).cpu()
+            material = Material(**{k: tex[..., PBR_LAYOUT[k]] for k in ("base_color", "metallic", "roughness")})
+        if y_up:
+            v = mesh.vertices
+            mesh = Mesh(torch.stack([v[:, 0], v[:, 2], -v[:, 1]], 1), mesh.faces, uvs=mesh.uvs)
+        return Asset(mesh.to("cpu"), material, {"pipeline": "Trellis2Pipeline", "resolution": self.resolutions[index]})
 
 
 class Trellis2Pipeline(ImageConditionMixin, Pipeline):
@@ -105,18 +159,26 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
 
     def _sample(self, model, latents: torch.Tensor, cond: torch.Tensor, coords: torch.Tensor, num_inference_steps: int,
                 guidance_scale: float, guidance_rescale: float, guidance_interval: Sequence[float], shift: float,
-                callback: Optional[Callable] = None) -> torch.Tensor:
+                callback: Optional[Callable] = None, sparse: bool = False) -> torch.Tensor:
         self.sampler.set_timesteps(num_inference_steps, device=latents.device, shift=shift)
         cond = cond.to(latents.device)
-        # The same schedule in float64, as the original computes it: one of its values lands exactly on the
-        # edge of the guidance interval (0.6 with shift 3), so float32 rounding would decide whether that step is guided.
+        # The same schedule in float64, as the original computes it. One of its values lands exactly on the edge
+        # of the guidance interval (0.6 with shift 3), so float32 rounding would decide whether that step is guided.
+        # With the Euler sampler the timestep and the step size are also taken from it, which makes every step
+        # equal to the original's to the last bit; any other sampler steps on its own float32 schedule.
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
-        sigmas = shift * sigmas / (1 + (shift - 1) * sigmas)
+        sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
+        exact = type(self.sampler) is FlowMatchEulerSampler and len(self.sampler.timesteps) == num_inference_steps
         for i, t in enumerate(self.sampler.timesteps):
-            sigma = float(sigmas[i])
+            sigma = sigmas[i]
+            if exact:
+                t = torch.tensor([self.sampler.config["timestep_scale"] * sigma], device=latents.device, dtype=torch.float32)[0]
             pred = guided_velocity(lambda c: model(latents, t, c, coords).to(latents.dtype), latents, sigma, cond,
-                                   guidance_scale, guidance_rescale, guidance_interval)
-            latents = self.sampler.step(pred, t, latents).prev_sample
+                                   guidance_scale, guidance_rescale, guidance_interval, sparse)
+            if exact:
+                latents = latents - (sigma - sigmas[i + 1]) * pred
+            else:
+                latents = self.sampler.step(pred, t, latents).prev_sample
             if callback is not None:
                 latents = (callback(self, i, t, {"latents": latents}) or {}).get("latents", latents)
         return latents
@@ -135,7 +197,7 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
         if latents is None:
             latents = randn_tensor((1, flow.in_channels, r, r, r), generator, device, torch.float32)
         tokens = latents.to(device, torch.float32).flatten(2).transpose(1, 2)
-        g = torch.arange(r, device=device)
+        g = torch.arange(r)  # on the CPU: the original builds this model's rotary phases there
         coords = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
         with self.on_device(flow) as model:
             tokens = self._sample(model, tokens, cond, coords, num_inference_steps, guidance_scale, guidance_rescale,
@@ -160,7 +222,7 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
             def call(x, t, c, xyz):
                 return model(x if concat is None else torch.cat([x, concat[None].to(x)], -1), t, c, xyz)
 
-            tokens = self._sample(call, tokens, cond, coords, callback=callback, **sampling)
+            tokens = self._sample(call, tokens, cond, coords, callback=callback, sparse=True, **sampling)
         return tokens[0]
 
     @torch.no_grad()

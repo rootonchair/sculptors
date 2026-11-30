@@ -205,3 +205,64 @@ def test_full_pipeline_runs_with_tiny_models():
     assert torch.equal(voxel_coords, raw.coords[:, 1:].cpu()) and attrs.shape == (raw.feats.shape[0], 6)
     cascade, res = pipe.sample_shape(cond, coords, cond, resolution=1024, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert res == 1024 and cascade.feats.shape[1] == 4 and cascade.coords[:, 1:].max() < 64
+
+
+def test_half_precision_stays_inside_the_torso(tmp_path):
+    flow = tiny_flow(torso_dtype="bfloat16")
+    coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    x, cond = torch.randn(1, 64, 8), torch.randn(1, 5, 24)
+    with torch.no_grad():
+        ref = flow(x, torch.tensor(300.0), cond, coords)
+        flow.save_pretrained(tmp_path)
+        half = Trellis2FlowTransformer.from_pretrained(str(tmp_path), dtype="auto")
+        out = half(x, torch.tensor(300.0), cond, coords)
+    assert half.torso_dtype == torch.bfloat16 and half.dtype == torch.float32
+    assert half.blocks[0].modulation.dtype == half.out_layer.weight.dtype == torch.float32
+    assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
+    assert Trellis2FlowTransformer.from_pretrained(str(tmp_path)).torso_dtype == torch.float32
+    assert half.cast(torch.float32).torso_dtype == torch.float32
+
+    torch.manual_seed(0)
+    dec = Trellis2StructureDecoder(channels=(16, 8, 4)).eval()
+    latents = torch.randn(1, 8, 4, 4, 4)
+    with torch.no_grad():
+        ref = dec(latents)
+        out = dec.cast(torch.float16)(latents)
+    assert dec.torso_dtype == torch.float16 and dec.input_layer.weight.dtype == dec.out_layer[2].weight.dtype == torch.float32
+    assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
+
+
+def test_output_to_asset_bakes_the_voxels():
+    from sculptors.geom import sample_voxels
+    from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
+    from sculptors.testing import sphere_mesh
+
+    mesh, r = sphere_mesh(64, radius=0.35), 64
+    grid = torch.stack(torch.meshgrid(*[torch.arange(r)] * 3, indexing="ij"), -1).reshape(-1, 3)
+    centre = (grid + 0.5) / r - 0.5
+    shell = (centre.norm(dim=1) - 0.35).abs() < 1.2 / r  # voxels near the surface only, as the decoder gives
+
+    def colour(p):  # smooth, in [0, 1], 6 channels
+        return torch.cat([p + 0.5, (p + 0.5).flip(1)], 1)
+
+    out = Trellis2Output([mesh], [grid[shell]], [colour(centre[shell])], [r])
+    asset = out.to_asset(face_count=1500, texture_size=128, uv_method="per_triangle")
+    assert asset.mesh.num_faces <= 1500 and asset.mesh.uvs is not None
+    assert asset.material.base_color.shape == (128, 128, 3) and asset.material.roughness.shape == (128, 128, 1)
+    # y-up: the model's z axis became y
+    assert torch.allclose(asset.mesh.vertices.norm(dim=1), torch.full((asset.mesh.num_vertices,), 0.35), atol=0.02)
+    # the texture at a vertex's UV holds the colour of that vertex's position (back in the model's frame)
+    v = asset.mesh.vertices
+    model = torch.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
+    centroid_uv = asset.mesh.uvs[asset.mesh.faces].mean(1)
+    texel = (centroid_uv * 128).long().clamp(0, 127)
+    baked = asset.material.base_color[texel[:, 1], texel[:, 0]]
+    expected = colour(model[asset.mesh.faces].mean(1))[:, :3]
+    assert (baked - expected).abs().mean() < 0.02
+    assert sc.export_to_glb(asset)[:4] == b"glTF"
+    # points away from every voxel fall back to the nearest one
+    values, found = sample_voxels(grid[shell], colour(centre[shell]), r, torch.tensor([[0.0, 0.0, 0.0], [0.35, 0.0, 0.0]]))
+    assert found.tolist() == [False, True] and torch.isfinite(values).all() and abs(float(values[1, 0]) - 0.85) < 0.02
+
+    without = Trellis2Output([mesh], [], [], [r]).to_asset(face_count=1500)
+    assert without.material is None and without.mesh.uvs is None

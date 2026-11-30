@@ -3,8 +3,8 @@
     python tests/parity/report_trellis2.py --fixtures <dir> [--pipeline <folder or repo>] [--output report.json]
 
 It asserts nothing. Each step is fed with the original's output of the step before; the samplings
-are also run from the stored noise. The pipeline runs in float32 with models moved to the device
-one at a time.
+are also run from the stored noise. The pipeline runs in the precision the fixtures were written
+in (float32, or the released mix of bfloat16 / float16 blocks) with models moved to the device one at a time.
 """
 
 import argparse
@@ -65,7 +65,8 @@ def main() -> None:
     with open(os.path.join(args.fixtures, "meta.json")) as f:
         meta = json.load(f)
     device = meta["device"]
-    pipe = sc.Pipeline.from_pretrained(args.pipeline, dtype=torch.float32)
+    native = meta.get("dtype", "float32") == "native"
+    pipe = sc.Pipeline.from_pretrained(args.pipeline, dtype="auto" if native else torch.float32)
     pipe.enable_model_cpu_offload(device)
     t700 = torch.tensor(meta["timestep"])
     cases = []
@@ -81,7 +82,7 @@ def main() -> None:
                 r["flow_512_call_rel"] = rel(out, sh["flow_out_lr"])
                 # the same call again: how much this device's float32 differs from itself
                 r["flow_512_repeat_rel"] = rel(m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device))[0], out)
-                if i == 0:
+                if i == 0 and not native:
                     m.double()
                     out64 = m(sh["noise_lr"][None].to(device).double(), t700, cond.double(), coords32.to(device))[0]
                     m.float()
@@ -176,7 +177,7 @@ def main() -> None:
         cases.append(r)
     if args.output:
         with open(args.output, "w") as f:
-            json.dump({"meta": {k: meta[k] for k in ("reference_commit", "device", "dtype", "torch")}, "sculptors": sc.__version__, "cases": cases}, f, indent=2)
+            json.dump({"meta": {k: meta[k] for k in ("reference_commit", "device", "dtype", "torch")}, "sculptors": sc.__version__, "sculptors_dtype": "auto" if native else "float32", "cases": cases}, f, indent=2)
 
 
 if __name__ == "__main__":

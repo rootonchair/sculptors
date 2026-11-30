@@ -35,7 +35,8 @@ class ModelMixin(nn.Module, PyTorchModelHubMixin, library_name="sculptors", tags
 
         ``subfolder``: the component folder inside a pipeline repo.
         ``variant``: load ``model.<variant>.safetensors`` (e.g. ``"fp16"``).
-        ``dtype``: cast the loaded weights.
+        ``dtype``: cast the loaded weights. ``"auto"`` uses the precision the weights were released
+        for when the config records one (``torso_dtype``) and leaves the model in float32 otherwise.
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         patterns = [f"{subfolder}/*"] if subfolder else None
@@ -55,7 +56,34 @@ class ModelMixin(nn.Module, PyTorchModelHubMixin, library_name="sculptors", tags
         model = cls(**{**{k: v for k, v in config.items() if k in params}, **kwargs})
         load_model(model, weights, strict=True)
         model.eval()
-        return model.to(dtype) if dtype is not None else model
+        if dtype == "auto":
+            dtype = getattr(torch, config["torso_dtype"]) if config.get("torso_dtype") else None
+        return model.cast(dtype) if dtype is not None else model
+
+    # Submodules that can run in half precision while the layers around them stay in float32.
+    _torso: tuple = ()
+    _torso_layers: tuple = (nn.Linear, nn.modules.conv._ConvNd)
+
+    def cast(self, dtype: torch.dtype):
+        """Cast the weights. A model with a torso casts only the linear and convolution layers inside it to a
+        half-precision ``dtype``, as its original code does; everything else, and every other model, is cast whole."""
+        if not self._torso or dtype not in (torch.float16, torch.bfloat16):
+            return self.to(dtype)
+        self.to(torch.float32)
+        for name in self._torso:
+            for module in getattr(self, name).modules():
+                if isinstance(module, self._torso_layers):
+                    module.to(dtype)
+        return self
+
+    @property
+    def torso_dtype(self) -> torch.dtype:
+        """The dtype the torso computes in; the model's dtype when it has no torso."""
+        for name in self._torso:
+            for module in getattr(self, name).modules():
+                if isinstance(module, self._torso_layers):
+                    return next(module.parameters()).dtype
+        return self.dtype
 
     @property
     def device(self) -> torch.device:

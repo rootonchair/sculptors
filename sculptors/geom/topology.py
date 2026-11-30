@@ -55,6 +55,25 @@ def connected_components(mesh: Mesh) -> int:
     return int(count - (n - used))  # unreferenced vertices are not components
 
 
+def remove_small_components(mesh: Mesh, min_area_fraction: float = 1e-5) -> Mesh:
+    """Drop connected components whose surface area is below ``min_area_fraction`` of the total."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components as cc
+
+    if mesh.num_faces == 0:
+        return mesh
+    f = mesh.faces.cpu().numpy()
+    rows, cols = np.concatenate([f[:, 0], f[:, 1]]), np.concatenate([f[:, 1], f[:, 2]])
+    n = mesh.num_vertices
+    count, labels = cc(coo_matrix((np.ones(rows.shape[0]), (rows, cols)), shape=(n, n)), directed=False)
+    face_label = torch.as_tensor(labels[f[:, 0]], dtype=torch.long, device=mesh.device)
+    area = torch.zeros(count, device=mesh.device).index_add_(0, face_label, mesh.face_areas())
+    keep = (area >= min_area_fraction * area.sum())[face_label]
+    if bool(keep.all()):
+        return mesh
+    return Mesh(mesh.vertices, mesh.faces[keep], mesh.normals, mesh.uvs, mesh.vertex_attrs).compact()
+
+
 def merge_vertices(mesh: Mesh, tolerance: float = 0.0) -> Mesh:
     """Weld vertices at the same position (after rounding to ``tolerance``) and drop degenerate faces."""
     v = mesh.vertices

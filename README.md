@@ -24,7 +24,7 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | --- | --- | --- | --- | --- |
 | TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
-| TRELLIS.2 | image → mesh + PBR attributes on voxels (no texture baking yet) | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, float32 |
+| TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
 
 A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
@@ -32,13 +32,13 @@ A model counts as supported only with a parity test against its reference repo. 
 
 ```bash
 pip install -e .            # torch, numpy, scipy, pillow, huggingface_hub, safetensors
-pip install -e ".[mesh]"    # + xatlas, trimesh, scikit-image
+pip install -e ".[mesh]"    # + xatlas, trimesh, scikit-image, pyfqmr
 pip install -e ".[fast]"    # + meshoptimizer (see the note below)
 pip install -e ".[transformers]"   # for pipelines with a transformers image encoder (TripoSG)
 sculptors env               # versions, accelerator, optional packages found
 ```
 
-Without the extras, UV unwrapping falls back to a per-triangle atlas and decimation to a NumPy QEM.
+Without the extras, UV unwrapping uses the built-in projection charts and decimation a NumPy QEM (vertex clustering on meshes too large for it).
 
 ## TripoSG: image to mesh
 
@@ -100,11 +100,12 @@ On CUDA the lattice is built and queried on the GPU; it gives the same mesh as t
 ## TRELLIS.2: image to mesh with PBR voxels
 
 ```python
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype=torch.float32)   # 15 GB plus DINOv3, converted on first load
-pipe.enable_model_cpu_offload("cuda")                                                # one model on the GPU at a time: 7–15 GB
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")   # 15 GB plus DINOv3, converted on first load
+pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–11 GB
 out  = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0))
 mesh = out.meshes[0]                                     # geometry in [-0.5, 0.5]^3, several million faces at 1024
 coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]  # base colour, metallic, roughness, alpha on a 1024^3 grid
+sc.export_to_glb(out.to_asset(device="cuda"), "object.glb")   # 200k faces, 2048 PBR textures
 ```
 
 Three flow-matching stages on voxels, as in the original: occupied voxels, then a shape latent decoded to a mesh (512, then 1024 on the voxels the 512 result points at), then a texture latent decoded to PBR attributes on the surface voxels. The image encoder is DINOv3, a gated repo: your Hugging Face account needs access to `facebook/dinov3-vitl16-pretrain-lvd1689m`.
@@ -125,9 +126,39 @@ Against the original (`tests/parity/make_trellis2_fixtures.py`, `report_trellis2
 
 The original's sparse convolution kernels (FlexGEMM, Triton) did not compile on the test machine (RTX PRO 6000, torch 2.7), so the reference ran FlexGEMM's plain PyTorch algorithm, in blocks of rows to fit in memory. The sparse convolution here is the library's own and needs no extension.
 
-The one-call pipeline was run on two of the inputs on CUDA: 100–170 s each in float32, 6–12 GB peak with offloading, 3.4 and 9.9 million faces. The mesh is the decoder's raw dual grid: on the smaller one 8% of its edges are open and 3% non-manifold, in 1,451 components. The original repairs that afterwards (hole filling, then remeshing at export), which is not ported.
+The one-call pipeline was run on two of the inputs on CUDA: 100–170 s each in float32, 6–12 GB peak with offloading, 3.4 and 9.9 million faces. The mesh is the decoder's raw dual grid: on the smaller one 8% of its edges are open and 3% non-manifold, in 1,451 components. The original repairs that at export (hole filling, then remeshing); here `to_asset` does, see below.
 
-Not done: baking the PBR voxels into textures and a GLB (the original uses CuMesh and nvdiffrast); the `"1024"` pipeline type; the released bfloat16 / float16 mix (everything above is float32, where a full run takes 50–140 s of sampling on that GPU plus 3–5 s per decoder); hole filling after meshing.
+`dtype="auto"` is the precision the weights were released for: the blocks of the flow models in bfloat16 and of the decoders in float16, with the layers around them in float32, as in the original. `dtype=torch.float32` (or no `dtype`) runs everything in float32. On the test GPU the released mix is deterministic and 2–3 times faster end to end (37–60 s per shape against 100–170 s, peak 3–9 GB), and it is checked against the original run the same way, on the same 5 inputs:
+
+| Stage, released precision (CUDA) | Result |
+| --- | --- |
+| Structure stage: one flow call, and the latent after the first sampling steps from the same noise | within 1e-6 relative; over 99.9% of occupied voxels shared |
+| One call of a shape or texture flow model | identical, bit for bit |
+| The three samplings, 12 steps each, from the same noise | identical, bit for bit |
+| Whole cascade from the 512 noise | the same 1024 voxels in 4 cases, one voxel of 18,730 apart in the fifth |
+| Shape decoder (float16), from the same latent | values 4–9% apart, 99.5–99.9% of edge flags and voxels equal |
+| Mesh | vertices 0.001–0.003 voxels apart on average, face counts within 0.01% |
+| PBR voxels, from the same latent | 2e-4 mean difference |
+
+The decoder difference is float16 rounding, not a porting difference: this library's float32 decoder is as far from the original's float16 output (6%) as its own float16 decoder is. The two sum the 27 taps of a convolution in a different order. For the reference run the original's attention calls went through PyTorch's `scaled_dot_product_attention`, because xformers has no half-precision kernel for that GPU.
+
+Bit-for-bit agreement needs the arithmetic around the models in the original's order too (the timestep embedding's frequencies and the structure model's rotary phases computed on the CPU, the schedule in float64, the guidance rescaling): half-precision blocks turn a last-bit difference of their input into a 1% difference of their output.
+
+### Export
+
+`out.to_asset()` turns the raw mesh and the voxels into a textured `Asset`, in four steps:
+
+1. **Rebuild.** The raw mesh has open and non-manifold edges (5% each on the test shapes) that stop every edge-collapse simplifier far above its target. It is rebuilt as a closed surface on a 512³ grid (`geom.watertight`); thin sheets come out as thin solids, about one grid cell thicker. `remesh=None` skips this and simplification falls back to vertex clustering, which breaks thin stems up.
+2. **Simplify** to `face_count` (200,000 by default) and drop floating specks.
+3. **Unwrap.** Above 50,000 faces `geom.uv_unwrap` uses its `"box"` method: connected faces that look along the same axis form a chart, projected along that axis. It takes under a second at any size. xatlas gives fewer seams and is the default below 50,000 faces when installed, but it did not finish in 100 minutes on a 1.5-million-face mesh.
+4. **Bake** base colour, metallic and roughness from the voxels (trilinear over the voxels that exist, as the original does; texels the rebuilt surface moved off the voxels take the nearest one).
+
+| RTX PRO 6000, released precision | Generate | `to_asset` | Result |
+| --- | --- | --- | --- |
+| Crown, 14.7M raw faces | 27 s | 32 s | 199,904 faces, 15 MB GLB |
+| Plant with thin stems, 2.6M raw faces | 16 s | 17 s | 199,978 faces, 15 MB GLB |
+
+Limits: the box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
 
 ## Retopology on any mesh
 

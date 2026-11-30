@@ -28,9 +28,12 @@ def _layer_norm32(x: torch.Tensor, norm: Optional[nn.LayerNorm] = None, eps: flo
 
 
 def rope_phases(coords: torch.Tensor, head_dim: int, base: float = 10000.0) -> torch.Tensor:
-    """Complex rotations (..., head_dim // 2) for integer coordinates (..., 3): one third of the pairs per axis."""
+    """Complex rotations (..., head_dim // 2) for integer coordinates (..., 3): one third of the pairs per axis.
+
+    Computed on the device of ``coords`` from frequencies made on the CPU, as the original does: its dense model
+    builds the phases on the CPU and its sparse one on the GPU, and the two differ in the last bit."""
     freq_dim = head_dim // 2 // coords.shape[-1]
-    freqs = 1.0 / base ** (torch.arange(freq_dim, dtype=torch.float32, device=coords.device) / freq_dim)
+    freqs = (1.0 / base ** (torch.arange(freq_dim, dtype=torch.float32) / freq_dim)).to(coords.device)
     angles = (coords.float()[..., None] * freqs).flatten(-2)
     angles = F.pad(angles, (0, head_dim // 2 - angles.shape[-1]))  # leftover pairs are not rotated
     return torch.polar(torch.ones_like(angles), angles)
@@ -125,7 +128,9 @@ class _TimestepEmbedder(nn.Module):
 
     def forward(self, t: torch.Tensor) -> torch.Tensor:
         half = self.frequency_dim // 2
-        freqs = torch.exp(-math.log(10000) * torch.arange(half, dtype=torch.float32, device=t.device) / half)
+        # computed on the CPU as the original does: a GPU's exp can differ in the last bit, and half-precision
+        # blocks turn that bit into a 1% difference of the output
+        freqs = torch.exp(-math.log(10000) * torch.arange(half, dtype=torch.float32) / half).to(t.device)
         args = t[:, None].float() * freqs
         return self.mlp(torch.cat([args.cos(), args.sin()], -1).to(self.mlp[0].weight.dtype))
 
@@ -137,10 +142,15 @@ class Trellis2FlowTransformer(ModelMixin):
     -> (B, L, out_channels)``. ``coords`` are integer voxel coordinates, the same for every
     sample of the batch (the pipeline runs shapes one at a time). ``timestep`` is in [0, 1000].
     ``resolution`` records the grid the model was trained on; the network does not use it.
+    ``torso_dtype`` records the precision the weights were released for (``"bfloat16"``): ``cast`` to it
+    puts the blocks' linear layers in that dtype and keeps the input, timestep and output layers in float32.
     """
 
+    _torso = ("blocks",)
+
     def __init__(self, resolution: int = 16, in_channels: int = 8, out_channels: int = 8, model_channels: int = 1536,
-                 cond_channels: int = 1024, num_blocks: int = 30, num_heads: int = 12, mlp_ratio: float = 5.3334):
+                 cond_channels: int = 1024, num_blocks: int = 30, num_heads: int = 12, mlp_ratio: float = 5.3334,
+                 torso_dtype: Optional[str] = None):
         super().__init__()
         self.resolution, self.in_channels, self.out_channels = resolution, in_channels, out_channels
         self.head_dim = model_channels // num_heads
@@ -152,12 +162,12 @@ class Trellis2FlowTransformer(ModelMixin):
 
     def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
                 coords: torch.Tensor) -> torch.Tensor:
-        dtype = self.input_layer.weight.dtype
-        x = self.input_layer(hidden_states.to(dtype))
+        dtype, torso = self.input_layer.weight.dtype, self.torso_dtype
+        x = self.input_layer(hidden_states.to(dtype)).to(torso)
         timestep = torch.as_tensor(timestep, device=x.device).reshape(-1).expand(x.shape[0])
-        mod = self.adaLN_modulation(self.t_embedder(timestep))
-        context = encoder_hidden_states.to(dtype)
-        phases = rope_phases(coords.to(x.device), self.head_dim)
+        mod = self.adaLN_modulation(self.t_embedder(timestep)).to(torso)
+        context = encoder_hidden_states.to(torso)
+        phases = rope_phases(coords, self.head_dim).to(x.device)
         for block in self.blocks:
             x = block(x, mod, context, phases)
         return self.out_layer(F.layer_norm(x.float(), x.shape[-1:]).to(dtype))

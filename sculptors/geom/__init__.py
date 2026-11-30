@@ -11,6 +11,7 @@ from .sdf import (
     unsigned_distance_band,
     watertight,
 )
-from .simplify import decimate
-from .topology import connected_components, edge_face_counts, fill_holes, is_watertight, merge_vertices, topology_report
+from .simplify import cluster_decimate, decimate
+from .topology import connected_components, edge_face_counts, fill_holes, is_watertight, merge_vertices, remove_small_components, topology_report
 from .uv import uv_unwrap
+from .voxels import sample_voxels

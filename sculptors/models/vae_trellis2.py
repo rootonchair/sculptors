@@ -59,10 +59,15 @@ class _Upsample3d(nn.Module):
 
 
 class Trellis2StructureDecoder(ModelMixin):
-    """Structure latent (B, latent_channels, R, R, R) -> occupancy logits (B, 1, 4R, 4R, 4R); positive means occupied."""
+    """Structure latent (B, latent_channels, R, R, R) -> occupancy logits (B, 1, 4R, 4R, 4R); positive means occupied.
+
+    ``torso_dtype`` records the precision the weights were released for (``"float16"``); ``cast`` to it
+    leaves the first and last layers in float32."""
+
+    _torso = ("middle_block", "blocks")
 
     def __init__(self, out_channels: int = 1, latent_channels: int = 8, num_res_blocks: int = 2,
-                 channels: Sequence[int] = (512, 128, 32), num_res_blocks_middle: int = 2):
+                 channels: Sequence[int] = (512, 128, 32), num_res_blocks_middle: int = 2, torso_dtype: Optional[str] = None):
         super().__init__()
         self.latent_channels = latent_channels
         self.input_layer = nn.Conv3d(latent_channels, channels[0], 3, padding=1)
@@ -76,10 +81,11 @@ class Trellis2StructureDecoder(ModelMixin):
         self.out_layer = nn.Sequential(_ChannelLayerNorm(channels[-1]), nn.SiLU(), nn.Conv3d(channels[-1], out_channels, 3, padding=1))
 
     def forward(self, latents: torch.Tensor) -> torch.Tensor:
-        h = self.middle_block(self.input_layer(latents.to(self.input_layer.weight.dtype)))
+        dtype = self.input_layer.weight.dtype
+        h = self.middle_block(self.input_layer(latents.to(dtype)).to(self.torso_dtype))
         for block in self.blocks:
             h = block(h)
-        return self.out_layer(h)
+        return self.out_layer(h.to(dtype))
 
 
 # -- sparse decoder -------------------------------------------------------------
@@ -159,11 +165,17 @@ class Trellis2SparseDecoder(ModelMixin):
     ``num_blocks`` ConvNeXt blocks run at each level, with an upsampling block between levels.
     ``latent_mean`` / ``latent_std``: per-channel statistics of the latent; the flow models work on
     ``(latent - mean) / std`` and the pipeline converts with ``normalize`` / ``denormalize``.
+    ``torso_dtype`` records the precision the weights were released for (``"float16"``); ``cast`` to it
+    leaves the first and last layers in float32.
     """
+
+    _torso = ("blocks",)
+    _torso_layers = (nn.Linear, _SubmConv3d)
 
     def __init__(self, out_channels: int = 7, model_channels: Sequence[int] = (1024, 512, 256, 128, 64), latent_channels: int = 32,
                  num_blocks: Sequence[int] = (4, 16, 8, 4, 0), pred_subdiv: bool = True,
-                 latent_mean: Optional[Sequence[float]] = None, latent_std: Optional[Sequence[float]] = None):
+                 latent_mean: Optional[Sequence[float]] = None, latent_std: Optional[Sequence[float]] = None,
+                 torso_dtype: Optional[str] = None):
         super().__init__()
         self.out_channels, self.latent_channels, self.pred_subdiv = out_channels, latent_channels, pred_subdiv
         self.register_buffer("latent_mean", torch.tensor(latent_mean or [0.0] * latent_channels), persistent=False)
@@ -186,7 +198,7 @@ class Trellis2SparseDecoder(ModelMixin):
     def _run(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]], levels: int) -> Tuple[SparseTensor, List[torch.Tensor]]:
         if not self.pred_subdiv and guide_subs is None:
             raise ValueError("this decoder does not predict subdivisions: pass guide_subs from the shape decoder")
-        h = x.replace(self.from_latent(x.feats.to(self.from_latent.weight.dtype)))
+        h = x.replace(self.from_latent(x.feats.to(self.from_latent.weight.dtype)).to(self.torso_dtype))
         subs: List[torch.Tensor] = []
         for i, level in enumerate(self.blocks[:levels]):
             for block in level:
@@ -200,7 +212,7 @@ class Trellis2SparseDecoder(ModelMixin):
     def forward(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]] = None) -> Tuple[SparseTensor, List[torch.Tensor]]:
         """Returns the decoded sparse tensor and the child logits of every upsampling step, coarse to fine."""
         h, subs = self._run(x, guide_subs, len(self.blocks))
-        return h.replace(self.output_layer(F.layer_norm(h.feats.float(), h.feats.shape[-1:]).to(h.feats.dtype))), subs
+        return h.replace(self.output_layer(F.layer_norm(h.feats.float(), h.feats.shape[-1:]).to(self.output_layer.weight.dtype))), subs
 
     def upsample(self, x: SparseTensor, times: int) -> torch.Tensor:
         """Voxel coordinates [batch, x, y, z] after ``times`` upsampling steps, without decoding the rest."""

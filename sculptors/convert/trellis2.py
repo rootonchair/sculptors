@@ -49,8 +49,10 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **
     from ..samplers import FlowMatchEulerSampler
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
-        return output_dir
+    if os.path.isfile(os.path.join(output_dir, "structure_flow", "config.json")) and os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
+        with open(os.path.join(output_dir, "structure_flow", "config.json")) as f:
+            if "torso_dtype" in json.load(f):  # folders converted before the key existed are written again
+                return output_dir
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
@@ -64,6 +66,9 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **
             original = json.load(f)["args"]
         cls = getattr(models, cls_name)
         config = {k: v for k, v in original.items() if k in inspect.signature(cls.__init__).parameters}
+        # the precision the weights were released for; ``from_pretrained(dtype="auto")`` applies it
+        released = {"bf16": "bfloat16", "fp16": "float16", "half": "float16"}.get(original.get("dtype"), original.get("dtype"))
+        config["torso_dtype"] = "float16" if original.get("use_fp16") else released if released in ("bfloat16", "float16") else None
         if name in _NORMALIZATION:
             stats = args[_NORMALIZATION[name]]
             config.update(latent_mean=stats["mean"], latent_std=stats["std"])

@@ -103,7 +103,7 @@ def test_decimate_hard_budget(sphere):
     assert decimate(sphere, 40, hard_budget=True).num_faces <= 40
 
 
-@pytest.mark.parametrize("method", ["per_triangle", "xatlas"])
+@pytest.mark.parametrize("method", ["per_triangle", "box", "xatlas"])
 def test_uv_unwrap_and_bake(sphere, method):
     if method == "xatlas":
         pytest.importorskip("xatlas")
@@ -116,6 +116,16 @@ def test_uv_unwrap_and_bake(sphere, method):
     # covered texels hold a point on the (decimated) sphere surface
     radius = (tex[hit] - 0.5).norm(dim=-1)
     assert (radius - 0.35).abs().max() < 0.02
+
+
+def test_box_unwrap_charts_do_not_overlap(sphere):
+    mesh = uv_unwrap(sphere, "box")
+    uv = mesh.uvs[mesh.faces]
+    area = ((uv[:, 1, 0] - uv[:, 0, 0]) * (uv[:, 2, 1] - uv[:, 0, 1]) - (uv[:, 1, 1] - uv[:, 0, 1]) * (uv[:, 2, 0] - uv[:, 0, 0])).abs().sum() / 2
+    fidx, _, _ = rasterize(torch.cat([mesh.uvs * 2 - 1, torch.zeros(mesh.num_vertices, 1)], 1), mesh.faces, 256, 256)
+    covered = (fidx >= 0).float().mean()
+    assert area > 0.3  # the atlas is used
+    assert abs(float(covered) - float(area)) < 0.05  # texels covered = summed triangle area: no chart lies on another
 
 
 def test_rasterize_triangle_and_depth():

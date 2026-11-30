@@ -7,6 +7,9 @@ CUDA extensions, so those tests run where such fixtures were written.
 Tolerances depend on the device. On an Apple GPU both implementations round alike and agree to 1e-6.
 On CUDA (measured on an RTX PRO 6000) one float32 call of a flow model differs from the same call
 repeated by about 1%, which is also its distance to the original; the CUDA tolerances are that noise.
+In the released precision mix (fixtures written with ``--dtype native``) the same GPU is deterministic:
+the flow models and whole samplings equal the original's bit for bit, and the float16 decoders differ
+from the original's by their own rounding (see ``DECODER``).
 """
 
 import json
@@ -24,6 +27,10 @@ FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_TRELLIS2_PARITY_DIR", "~
 CASES = range(5)
 #        one flow call, latents after 3 steps, voxel IoU after a full sampling
 TOLERANCES = {"cuda": (5e-2, 2e-2, 0.9), "default": (1e-3, 1e-4, 0.98)}
+# Decoders, fed with the original's latent: voxel IoU, relative difference of the values, share of equal edge flags,
+# mean vertex difference in voxels, relative difference of the face count. In float16 the two implementations sum
+# the convolution in a different order and land as far from each other as either is from float32 (4-9%).
+DECODER = {"float32": (0.9999, 1e-2, 0.9999, 1e-3, 1e-4), "native": (0.99, 0.15, 0.99, 1e-2, 1e-3)}
 
 
 def rel(a: torch.Tensor, b: torch.Tensor) -> float:
@@ -57,14 +64,23 @@ def pipe(meta):
     flow, decoder = Trellis2FlowTransformer(), Trellis2StructureDecoder()
     load_model(flow, flow_file)
     load_model(decoder, decoder_file)
-    pipe = Trellis2Pipeline(Trellis2ImageProcessor(), encoder, flow.float().eval(), decoder.float().eval(),
+    if meta.get("dtype") == "native":  # the released mix: bfloat16 flow blocks, float16 decoder blocks
+        flow.cast(torch.bfloat16), decoder.cast(torch.float16)
+    pipe = Trellis2Pipeline(Trellis2ImageProcessor(), encoder, flow.eval(), decoder.eval(),
                             sc.FlowMatchEulerSampler(timestep_scale=1000.0))
     return pipe.to(meta["device"])
 
 
 @pytest.fixture(scope="module")
 def tol(meta):
+    if meta.get("dtype") == "native":  # half-precision blocks are deterministic and the flow models match to the last bit
+        return 1e-6, 1e-6, 0.999
     return TOLERANCES.get(meta["device"].split(":")[0], TOLERANCES["default"])
+
+
+@pytest.fixture(scope="module")
+def dec_tol(meta):
+    return DECODER[meta.get("dtype", "float32")]
 
 
 @pytest.fixture(scope="module", params=CASES)
@@ -130,7 +146,7 @@ def full(meta):
     if "shape" not in meta["stages"]:
         pytest.skip("the fixtures hold the structure stage only")
     try:
-        pipe = sc.Pipeline.from_pretrained(meta["repo"], dtype=torch.float32, local_files_only=True)
+        pipe = sc.Pipeline.from_pretrained(meta["repo"], dtype="auto" if meta.get("dtype") == "native" else torch.float32, local_files_only=True)
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TRELLIS.2 weights not available locally: {e}")
     pipe.enable_model_cpu_offload(meta["device"])
@@ -186,30 +202,30 @@ def test_shape_latents(full, shape_case, meta, tol):
 
 
 @torch.no_grad()
-def test_cascade_voxels(full, shape_case, meta):
+def test_cascade_voxels(full, shape_case, meta, dec_tol):
     """The 512 latent upsampled through the decoder gives the voxels of the 1024 sampling."""
     _, st, sh = shape_case
     with full.on_device(full.shape_decoder) as decoder:
         up = decoder.upsample(sparse(st["coords_32"][:, 1:], sh["slat_lr"], 32, meta["device"]), 4)
-    assert shared(up, sh["upsampled_coords"])[0] > 0.9999
+    assert shared(up, sh["upsampled_coords"])[0] > dec_tol[0]
 
 
 @torch.no_grad()
-def test_shape_decoder_and_mesh(full, shape_case, meta):
+def test_shape_decoder_and_mesh(full, shape_case, meta, dec_tol):
     _, _, sh = shape_case
     resolution = int(sh["resolution"])
     mesh, subs, raw = full.decode_shape(sparse(sh["coords_hr"][:, 1:], sh["slat_hr"], resolution // 16, meta["device"]), resolution)
     iou, ours, theirs = shared(raw.coords, sh["decoded_coords"])
-    assert iou > 0.9999
+    assert iou > dec_tol[0]
     h, ref = raw.feats.float().cpu()[ours], sh["decoded"].float()[theirs]
-    assert rel(h, ref) < 1e-2 and ((h[:, 3:6] > 0) == (ref[:, 3:6] > 0)).float().mean() > 0.9999
+    assert rel(h, ref) < dec_tol[1] and ((h[:, 3:6] > 0) == (ref[:, 3:6] > 0)).float().mean() > dec_tol[2]
     # one vertex per voxel in both; differences are in units of a voxel
-    assert (mesh.vertices[ours] - sh["mesh_vertices"][theirs]).abs().mean() * resolution < 1e-3
-    assert abs(mesh.num_faces - sh["mesh_faces"].shape[0]) < 1e-4 * mesh.num_faces
+    assert (mesh.vertices[ours] - sh["mesh_vertices"][theirs]).abs().mean() * resolution < dec_tol[3]
+    assert abs(mesh.num_faces - sh["mesh_faces"].shape[0]) < dec_tol[4] * mesh.num_faces
 
 
 @torch.no_grad()
-def test_texture(full, shape_case, meta):
+def test_texture(full, shape_case, meta, dec_tol):
     i, _, sh = shape_case
     path = os.path.join(FIXTURES, f"texture_{i}.safetensors")
     if not os.path.isfile(path):
@@ -222,4 +238,4 @@ def test_texture(full, shape_case, meta):
     _, subs, _ = full.decode_shape(slat, resolution)
     coords, attrs = full.decode_texture(slat.replace(tx["slat"].to(device)), subs)
     iou, ours, theirs = shared(coords, tx["voxel_coords"])
-    assert iou > 0.9999 and (attrs[ours] - tx["voxels"].float()[theirs]).abs().mean() < 1e-3
+    assert iou > dec_tol[0] and (attrs[ours] - tx["voxels"].float()[theirs]).abs().mean() < 1e-3

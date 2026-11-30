@@ -65,6 +65,33 @@ def _stub_missing(roots) -> None:
     sys.meta_path.insert(0, Finder())
 
 
+def _attention_through_pytorch() -> None:
+    """Route the original's xformers attention calls to PyTorch's scaled_dot_product_attention.
+
+    xformers 0.0.30 sends half-precision attention to a flash-attention kernel that is not built for
+    every GPU ("no kernel image is available" on an RTX PRO 6000). The fixtures hold one shape per
+    call, so the block-diagonal mask of the sparse attention is a single block: plain attention.
+    """
+    import torch.nn.functional as F
+    import xformers.ops as xops
+
+    blocks = {}
+    from_seqlens = xops.fmha.BlockDiagonalMask.from_seqlens
+
+    def record(q_seqlen, kv_seqlen=None, *a, **k):
+        mask = from_seqlens(q_seqlen, kv_seqlen, *a, **k)
+        blocks[id(mask)] = len(q_seqlen)
+        return mask
+
+    def attention(q, k, v, attn_bias=None, **_):  # (B, L, H, C)
+        assert attn_bias is None or blocks.pop(id(attn_bias)) == 1, "one sequence per call expected"
+        blocks.clear()
+        return F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2)
+
+    xops.fmha.BlockDiagonalMask.from_seqlens = staticmethod(record)
+    xops.memory_efficient_attention = attention
+
+
 def _chunk_explicit_conv(budget: int = 2 << 30) -> None:
     """Replace FlexGEMM's explicit submanifold convolution by the same im2col + addmm over blocks of rows."""
     from flex_gemm.ops.spconv.submanifold_conv3d import SubMConv3dFunction
@@ -101,6 +128,8 @@ def main() -> None:
                         "plain PyTorch one, for machines where its Triton kernels do not compile; explicit_gemm_chunked is "
                         "the same arithmetic done here a block of rows at a time, because the original needs the whole "
                         "(voxels x 27 x channels) matrix at once, tens of GB at resolution 1024")
+    parser.add_argument("--attention", choices=["sdpa"], help="sdpa: compute the original's xformers attention calls with "
+                        "PyTorch instead, for GPUs the xformers half-precision kernels are not built for")
     parser.add_argument("--commit", help="reference commit, when the clone has no .git")
     args = parser.parse_args()
 
@@ -111,6 +140,8 @@ def main() -> None:
         torch.Tensor.cuda = lambda self, *a, **k: self.to(device)
         _stub_missing(("cumesh", "flex_gemm", "o_voxel", "nvdiffrast", "utils3d", "kornia", "cv2", "trimesh", "imageio"))
     sys.path.insert(0, args.reference)
+    if args.attention == "sdpa":
+        _attention_through_pytorch()
     from trellis2 import models
     from trellis2.modules.image_feature_extractor import DinoV3FeatureExtractor
     from trellis2.pipelines import samplers
@@ -269,7 +300,7 @@ def main() -> None:
 
     commit = args.commit or subprocess.run(["git", "-C", args.reference, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     with open(os.path.join(args.output, "meta.json"), "w") as f:
-        json.dump({"reference_commit": commit, "repo": REPO, "device": device, "dtype": args.dtype, "stages": stages, "conv_algorithm": args.conv_algorithm,
+        json.dump({"reference_commit": commit, "repo": REPO, "device": device, "dtype": args.dtype, "stages": stages, "conv_algorithm": args.conv_algorithm, "attention": args.attention,
                    "timestep": TIMESTEP, "early_steps": EARLY_STEPS, "structure_sampler": params,
                    "shape_sampler": config["shape_slat_sampler"]["params"], "texture_sampler": config["tex_slat_sampler"]["params"],
                    "shape_normalization": config["shape_slat_normalization"], "texture_normalization": config["tex_slat_normalization"],

@@ -47,6 +47,17 @@ def bake_texture(
     return dilate_texture(tex, hit, dilate) if dilate else tex, hit
 
 
+def bake_voxels(mesh: Mesh, coords: torch.Tensor, attrs: torch.Tensor, resolution: int, size: int = 2048,
+                aabb=((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)), dilate: int = 16) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Bake attributes stored on voxels (``coords`` (N, 3), ``attrs`` (N, C), see ``geom.sample_voxels``) into a
+    (size, size, C) texture of a UV-mapped mesh. Texels whose surface point has no voxel around it read the
+    nearest voxel, so the mesh may be a simplified version of the surface the voxels follow."""
+    from ..geom.voxels import sample_voxels
+
+    coords, attrs = coords.to(mesh.device), attrs.to(mesh.device)
+    return bake_texture(mesh, lambda points: sample_voxels(coords, attrs, resolution, points, aabb)[0], size, dilate=dilate)
+
+
 def bake_vertex_attribute(mesh: Mesh, attr: torch.Tensor, size: int = 1024, dilate: int = 16) -> Tuple[torch.Tensor, torch.Tensor]:
     """Bake a per-vertex attribute (V, C) into a texture by barycentric interpolation."""
     ndc = torch.cat([mesh.uvs * 2 - 1, torch.zeros_like(mesh.uvs[:, :1])], 1)

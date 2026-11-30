@@ -37,6 +37,24 @@ def _decimate_meshoptimizer(v: np.ndarray, f: np.ndarray, target: int, hard: boo
     return out.astype(np.int64)
 
 
+def _has_fast_simplification() -> bool:
+    try:
+        import fast_simplification  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def _has_pyfqmr() -> bool:
+    try:
+        import pyfqmr  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 def _decimate_numpy(v: np.ndarray, f: np.ndarray, target: int) -> tuple[np.ndarray, np.ndarray]:
     """Garland-Heckbert edge collapse with a link-condition and normal-flip check."""
     v = v.astype(np.float64).copy()
@@ -119,16 +137,98 @@ def _decimate_numpy(v: np.ndarray, f: np.ndarray, target: int) -> tuple[np.ndarr
     return v, f[alive]
 
 
+def _cluster(mesh: Mesh, cells: int) -> Mesh:
+    """Merge the vertices that share a cell of a ``cells``-wide grid over the bounding box into their mean."""
+    v = mesh.vertices
+    lo = v.min(0).values
+    extent = (v.max(0).values - lo).max().clamp(min=1e-12)
+    cell = ((v - lo) / extent * cells).long().clamp_(max=cells - 1)
+    key = (cell[:, 0] * cells + cell[:, 1]) * cells + cell[:, 2]
+    uniq, inv = torch.unique(key, return_inverse=True)
+    count = torch.zeros(uniq.numel(), device=v.device).index_add_(0, inv, torch.ones_like(v[:, 0]))
+    verts = torch.zeros(uniq.numel(), 3, device=v.device).index_add_(0, inv, v) / count[:, None]
+    f = inv[mesh.faces]
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+    # Faces that now share their three vertices: a pair facing opposite ways is a flattened fold and goes
+    # entirely; otherwise one face of the majority orientation stays.
+    srt, perm = torch.sort(f, 1)
+    even = ((perm[:, 0] < perm[:, 1]).long() + (perm[:, 1] < perm[:, 2]).long() + (perm[:, 0] < perm[:, 2]).long()) % 2 == 1
+    sign = even.long() * 2 - 1
+    _, group = torch.unique(srt, dim=0, return_inverse=True)
+    net = torch.zeros(int(group.max()) + 1 if f.shape[0] else 0, dtype=torch.long, device=f.device).index_add_(0, group, sign)
+    candidate = (sign * net[group] > 0).nonzero().squeeze(1)
+    first = torch.full_like(net, f.shape[0]).scatter_reduce_(0, group[candidate], candidate, reduce="amin")
+    return Mesh(verts, f[first[first < f.shape[0]].sort().values]).compact()
+
+
+def cluster_decimate(mesh: Mesh, face_count: int) -> Mesh:
+    """Reduce ``mesh`` to at most ``face_count`` triangles by vertex clustering on a grid.
+
+    Linear in the mesh size and without dependencies, so it handles meshes of millions of triangles;
+    less faithful than quadric collapse, and it can leave non-manifold edges. The finest grid whose
+    result fits the budget is found by bisection. Vertex attributes are dropped.
+    """
+    if mesh.num_faces <= face_count:
+        return mesh
+    lo, hi, best = 2, 4096, None
+    guess = int(max(2, min(4096, (face_count / 4) ** 0.5)))  # a closed surface crossing c^2 cells has about 4 c^2 triangles
+    while lo <= hi:
+        out = _cluster(mesh, guess)
+        if out.num_faces <= face_count:
+            best, lo = out, guess + 1
+            if out.num_faces > 0.9 * face_count:
+                break
+        else:
+            hi = guess - 1
+        guess = (lo + hi) // 2
+    return best if best is not None else _cluster(mesh, 2)
+
+
 def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Optional[str] = None) -> Mesh:
     """Reduce ``mesh`` towards ``face_count`` triangles with quadric error metrics.
 
     Topology-preserving collapse can stop above the target. ``hard_budget=True``
     guarantees ``num_faces <= face_count`` (meshoptimizer's sloppy pass; needs
-    the meshoptimizer backend). ``backend``: ``"meshoptimizer"``, ``"numpy"`` or
-    None for the fastest installed.
+    the meshoptimizer backend). ``backend``: ``"meshoptimizer"``, ``"pyfqmr"``, ``"fast_simplification"``,
+    ``"numpy"``, ``"cluster"`` (``cluster_decimate``) or None: meshoptimizer when installed; else, above
+    100,000 triangles, pyfqmr or fast-simplification when installed (they run after a clustering pass on meshes of more than
+    8 million triangles, and clustering finishes the job when the collapse stops more than 10% above the
+    target, as it does on meshes full of open borders and non-manifold edges; ``watertight`` first avoids that);
+    otherwise NumPy QEM, after a clustering pass down to ``max(2 * face_count, 100_000)`` triangles when
+    the mesh is larger than that.
     """
     if mesh.num_faces <= face_count:
         return mesh
+    if backend == "cluster":
+        return cluster_decimate(mesh, face_count)
+    if backend is None and not _has_meshoptimizer() and mesh.num_faces > 100_000:
+        # these two are fast but, unlike the NumPy collapse, can leave a few non-manifold edges on a closed mesh
+        backend = "pyfqmr" if _has_pyfqmr() else "fast_simplification" if _has_fast_simplification() else None
+    if backend in ("pyfqmr", "fast_simplification"):
+        device = mesh.device
+        coarse = max(4 * face_count, 4_000_000)
+        if mesh.num_faces > 2 * coarse:  # clustering first keeps the collapse to seconds
+            mesh = cluster_decimate(mesh, coarse)
+        v, f = mesh.vertices.cpu().numpy(), mesh.faces.cpu().numpy().astype(np.int32)
+        if backend == "pyfqmr":  # the same collapse, and it may move open borders
+            import pyfqmr
+
+            simplifier = pyfqmr.Simplify()
+            simplifier.setMesh(v.astype(np.float64), f)
+            simplifier.simplify_mesh(target_count=face_count, aggressiveness=7, preserve_border=False, verbose=False)
+            nv, nf = simplifier.getMesh()[:2]
+        else:
+            import fast_simplification
+
+            nv, nf = fast_simplification.simplify(v.astype(np.float32), f, target_count=face_count)
+        out = Mesh(nv, nf.astype(np.int64)).compact().to(device)
+        # the collapse does not move open borders, so a mesh full of them stops far above the target
+        return cluster_decimate(out, face_count) if out.num_faces > 1.1 * face_count else out
+    if backend is None and not _has_meshoptimizer():
+        if mesh.num_faces > max(2 * face_count, 100_000):
+            mesh = cluster_decimate(mesh, max(2 * face_count, 100_000))
+        if mesh.num_faces > 200_000:  # NumPy QEM would take minutes: finish with clustering
+            return cluster_decimate(mesh, face_count)
     backend = backend or ("meshoptimizer" if _has_meshoptimizer() else "numpy")
     v, f = mesh.vertices.cpu().numpy(), mesh.faces.cpu().numpy()
     if backend == "meshoptimizer":

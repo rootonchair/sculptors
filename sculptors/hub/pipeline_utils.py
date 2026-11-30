@@ -95,7 +95,8 @@ class Pipeline:
         Called on ``sculptors.Pipeline`` it builds the class named in the index;
         called on a specific class it loads only that class's components. Any
         component passed as a keyword (``image_encoder=other_pipe.image_encoder``)
-        is used as is instead of being loaded.
+        is used as is instead of being loaded. ``dtype="auto"`` loads every model in the precision its
+        weights were released for, where the config records one, and in float32 otherwise.
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         if not os.path.isdir(os.fspath(repo)):
@@ -126,7 +127,7 @@ class Pipeline:
                 # The dtype is applied after loading: the keyword for it differs between transformers versions.
                 extra = {"variant": variant} if variant is not None else {}
                 components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
-                if dtype is not None:
+                if dtype is not None and dtype != "auto":
                     components[name] = components[name].to(dtype)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, Pipeline):
                 components[name] = comp_cls.from_pretrained(os.path.join(root, name), dtype=dtype, variant=variant)
