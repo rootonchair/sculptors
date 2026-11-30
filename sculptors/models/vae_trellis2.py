@@ -96,6 +96,9 @@ def _norm32(x: torch.Tensor, norm: Optional[nn.LayerNorm] = None) -> torch.Tenso
     return F.layer_norm(x.float(), x.shape[-1:], norm.weight.float(), norm.bias.float(), norm.eps).to(x.dtype)
 
 
+_ROW_CHUNK = 1 << 19
+
+
 class _SubmConv3d(nn.Module):
     """3^3 submanifold convolution with the weight laid out as in the original checkpoint: (out, kx, ky, kz, in)."""
 
@@ -118,7 +121,14 @@ class _ConvNeXtBlock(nn.Module):
         self.mlp = nn.Sequential(nn.Linear(channels, int(channels * mlp_ratio)), nn.SiLU(), nn.Linear(int(channels * mlp_ratio), channels))
 
     def forward(self, x: SparseTensor) -> SparseTensor:
-        return x.replace(x.feats + self.mlp(_norm32(self.conv(x).feats, self.norm)))
+        h = self.conv(x).feats
+        # The MLP is four times wider than the features and the norm runs in float32: on the millions of voxels of
+        # the last levels that is most of the decoder's memory. Rows are independent, so they go through in pieces.
+        out = torch.empty_like(x.feats)
+        for start in range(0, h.shape[0], _ROW_CHUNK):
+            rows = slice(start, start + _ROW_CHUNK)
+            out[rows] = x.feats[rows] + self.mlp(_norm32(h[rows], self.norm))
+        return x.replace(out)
 
 
 def channel_to_space(x: SparseTensor, children: torch.Tensor) -> SparseTensor:

@@ -2,7 +2,7 @@
 
 Neighbour lookup is a ``searchsorted`` over sorted coordinate keys
 (``SparseTensor.lookup``); convolution is gather + matmul + ``index_add_`` per
-kernel offset; attention pads variable-length groups and calls PyTorch SDPA.
+kernel offset, from a cached int32 table of neighbours; attention pads variable-length groups and calls PyTorch SDPA.
 """
 
 from __future__ import annotations
@@ -30,16 +30,17 @@ def downsample_coords(coords: torch.Tensor, factor: int) -> Tuple[torch.Tensor, 
     return out, inverse
 
 
-def _neighbor_maps(x: SparseTensor, out_coords: torch.Tensor, kernel_size: int, stride: int, padding: int, dilation: int):
-    """For each kernel offset: (output rows, input rows) of the active pairs."""
-    maps: List[Tuple[torch.Tensor, torch.Tensor]] = []
-    for off in kernel_offsets(kernel_size, out_coords.device):
+def _neighbor_maps(x: SparseTensor, out_coords: torch.Tensor, kernel_size: int, stride: int, padding: int, dilation: int) -> torch.Tensor:
+    """(k^3, N_out) int32: for each kernel offset, the input row under every output row, or -1.
+
+    One int32 per pair, not two int64 lists: on the millions of voxels of a decoder's last level the maps of a
+    3^3 kernel are otherwise several GB."""
+    table = torch.empty(kernel_size ** 3, out_coords.shape[0], dtype=torch.int32, device=out_coords.device)
+    for k, off in enumerate(kernel_offsets(kernel_size, out_coords.device)):
         q = out_coords.clone()
         q[:, 1:] = q[:, 1:] * stride + ((off - padding) * dilation).to(q.dtype)
-        idx = x.lookup(q)
-        rows = (idx >= 0).nonzero().squeeze(1)
-        maps.append((rows, idx[rows]))
-    return maps
+        table[k] = x.lookup(q)
+    return table
 
 
 @register_op("sparse_conv3d")
@@ -72,9 +73,10 @@ def _sparse_conv3d_reference(
     if cache_key not in x._cache:
         x._cache[cache_key] = _neighbor_maps(x, out_coords, kernel_size, stride, padding, dilation)
     out = x.feats.new_zeros(out_coords.shape[0], weight.shape[-1])
-    for (rows, idx), w in zip(x._cache[cache_key], weight):
+    for idx, w in zip(x._cache[cache_key], weight):
+        rows = (idx >= 0).nonzero().squeeze(1)
         if rows.numel():
-            out.index_add_(0, rows, x.feats[idx] @ w)
+            out.index_add_(0, rows, x.feats[idx[rows].long()] @ w)
     if bias is not None:
         out = out + bias
     return SparseTensor(out_coords, out, out_res, x.batch_size, out_cache)
