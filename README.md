@@ -108,6 +108,8 @@ coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]  # base colour, metallic
 sc.export_to_glb(out.to_asset(device="cuda"), "object.glb")   # 200k faces, 2048 PBR textures
 ```
 
+`pipeline_type` is `"1024_cascade"` (default), `"512"`, `"1536_cascade"` or `"1024"`, the original's four types. `"1024"` samples once with the 1024 models on a 64³ structure; it ran on one photo (65 s, 15 GB peak) and was not compared with the original, though each model it uses was.
+
 Three flow-matching stages on voxels, as in the original: occupied voxels, then a shape latent decoded to a mesh (512, then 1024 on the voxels the 512 result points at), then a texture latent decoded to PBR attributes on the surface voxels. The image encoder is DINOv3, a gated repo: your Hugging Face account needs access to `facebook/dinov3-vitl16-pretrain-lvd1689m`.
 
 Against the original (`tests/parity/make_trellis2_fixtures.py`, `report_trellis2.py`), on 5 inputs, float32:
@@ -160,7 +162,7 @@ Bit-for-bit agreement needs the arithmetic around the models in the original's o
 
 From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 47 s to export on the same GPU.
 
-Limits: where two surfaces nearly touch (hair against a cheek), the rebuilt surface bridges the gap and the texels there take the nearest voxel of either side, which shows as dark speckles; `remesh=1024` narrows the bridges at a few times the cost. The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
+Limits: the baked texture has dark or wrongly coloured speckles where surfaces lie close together (hair over a shoulder, a cheek behind hair). They are there with and without the rebuild, so they come from the voxel colours or from how texels read them, not from the rebuilt surface; which of the two is not settled, because the export has not been compared with the original's. They are mild with the default `"1024_cascade"` type and strong with `"1024"`. The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
 
 ## Retopology on any mesh
 

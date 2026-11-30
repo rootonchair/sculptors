@@ -182,15 +182,15 @@ def test_dual_grid_of_a_sphere_is_closed():
 
 def test_full_pipeline_runs_with_tiny_models():
     torch.manual_seed(0)
-    flow = lambda cin, cout: Trellis2FlowTransformer(resolution=4, in_channels=cin, out_channels=cout, model_channels=48,  # noqa: E731
+    flow = lambda cin, cout, r=32: Trellis2FlowTransformer(resolution=r, in_channels=cin, out_channels=cout, model_channels=48,  # noqa: E731
                                                      cond_channels=24, num_blocks=1, num_heads=4, mlp_ratio=2.0).eval()
     pipe = Trellis2Pipeline(
         processor=Trellis2ImageProcessor(size=32),
         image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=tiny_flow(),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
-        shape_flow_512=flow(4, 4), shape_flow_1024=flow(4, 4), shape_decoder=tiny_decoder(out_channels=7),
-        texture_flow_512=flow(8, 4), texture_flow_1024=flow(8, 4), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
+        shape_flow_512=flow(4, 4), shape_flow_1024=flow(4, 4, 64), shape_decoder=tiny_decoder(out_channels=7),
+        texture_flow_512=flow(8, 4), texture_flow_1024=flow(8, 4, 64), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
         sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
     )
     # The tiny encoder is not a transformers model: give the stages their tokens directly.
@@ -205,6 +205,9 @@ def test_full_pipeline_runs_with_tiny_models():
     assert torch.equal(voxel_coords, raw.coords[:, 1:].cpu()) and attrs.shape == (raw.feats.shape[0], 6)
     cascade, res = pipe.sample_shape(cond, coords, cond, resolution=1024, num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert res == 1024 and cascade.feats.shape[1] == 4 and cascade.coords[:, 1:].max() < 64
+    # the "1024" type: one sampling with the 1024 model on a finer structure
+    single, res = pipe.sample_shape(cond, coords, num_inference_steps=2, generator=torch.Generator().manual_seed(0), flow=pipe.shape_flow_1024)
+    assert res == 1024 and single.feats.shape == (coords.shape[0], 4) and single.resolution == 64
 
 
 def test_half_precision_stays_inside_the_torso(tmp_path):

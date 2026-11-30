@@ -231,11 +231,12 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
                      max_num_tokens: int = 49152, num_inference_steps: int = 12, guidance_scale: float = 7.5,
                      guidance_rescale: float = 0.5, guidance_interval: Sequence[float] = (0.6, 1.0), shift: float = 3.0,
                      generator: Optional[torch.Generator] = None, latents: Optional[torch.Tensor] = None,
-                     latents_hr: Optional[torch.Tensor] = None, callback_on_step_end: Optional[Callable] = None
-                     ) -> Tuple[SparseTensor, int]:
+                     latents_hr: Optional[torch.Tensor] = None, callback_on_step_end: Optional[Callable] = None,
+                     flow=None) -> Tuple[SparseTensor, int]:
         """Occupied voxels -> (shape latent on a ``resolution // 16`` grid, the resolution it decodes at).
 
-        Without ``cond_hr`` the latent is sampled once with the 512 model on ``coords`` (a 32^3 grid).
+        Without ``cond_hr`` the latent is sampled once on ``coords`` with ``flow``: the 512 model by default
+        (``coords`` on a 32^3 grid), or ``shape_flow_1024`` with ``coords`` on a 64^3 grid and the 1024 tokens as ``cond``.
         With ``cond_hr`` (tokens of the 1024 image) it is a cascade: the 512 latent is upsampled through
         the decoder to find the surface more finely, and the 1024 model samples again on those voxels.
         If they exceed ``max_num_tokens``, the resolution drops in steps of 128, down to 1024 at least.
@@ -244,9 +245,10 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
         sampling = dict(num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, guidance_rescale=guidance_rescale,
                         guidance_interval=guidance_interval, shift=shift)
         decoder = self.shape_decoder
-        channels = self.shape_flow_512.in_channels
-        low = self._sample_latent(self.shape_flow_512, coords, cond, channels, None, generator, latents, callback_on_step_end, **sampling)
-        lr_resolution = 512
+        flow = self.shape_flow_512 if flow is None or cond_hr is not None else flow
+        channels = flow.in_channels
+        low = self._sample_latent(flow, coords, cond, channels, None, generator, latents, callback_on_step_end, **sampling)
+        lr_resolution = flow.resolution * 16
         batch = torch.zeros(coords.shape[0], 1, dtype=torch.int32, device=self.device)
         slat = SparseTensor(torch.cat([batch, coords.to(self.device).int()], 1), decoder.denormalize(low), lr_resolution // 16)
         if cond_hr is None:
@@ -322,7 +324,8 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
             slat, resolution = self.sample_shape(cond, coords, generator=generator)
             tex_flow, tex_cond = self.texture_flow_512, cond
         elif pipeline_type == "1024":
-            raise NotImplementedError("pipeline_type '1024' (single sampling on a 64^3 structure) is not ported yet")
+            slat, resolution = self.sample_shape(cond_hr, coords, generator=generator, flow=self.shape_flow_1024)
+            tex_flow, tex_cond = self.texture_flow_1024, cond_hr
         else:
             target = 1024 if pipeline_type == "1024_cascade" else 1536
             slat, resolution = self.sample_shape(cond, coords, cond_hr, target, max_num_tokens, generator=generator)

@@ -19,7 +19,7 @@ import sculptors as sc
 parser = argparse.ArgumentParser()
 parser.add_argument("image")
 parser.add_argument("output")
-parser.add_argument("--type", default="1024_cascade", choices=["512", "1024_cascade", "1536_cascade"])
+parser.add_argument("--type", default="1024_cascade", choices=["512", "1024", "1024_cascade", "1536_cascade"])
 parser.add_argument("--faces", type=int, default=200_000)
 parser.add_argument("--texture", type=int, default=2048, help="texture size in pixels")
 parser.add_argument("--seed", type=int, default=0)
