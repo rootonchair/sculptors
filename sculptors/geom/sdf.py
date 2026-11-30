@@ -61,6 +61,49 @@ def closest_point_on_triangle(p: torch.Tensor, a: torch.Tensor, b: torch.Tensor,
     return res
 
 
+def closest_point_on_mesh(mesh: Mesh, points: torch.Tensor, k: int = 2, max_incident: int = 12, chunk: int = 400_000,
+                          cache: Optional[dict] = None) -> torch.Tensor:
+    """For every point (M, 3), the closest point of ``mesh``'s surface among the triangles around its ``k`` nearest
+    vertices (at most ``max_incident`` triangles per vertex).
+
+    Exact when the closest triangle touches one of those vertices, which holds for points near a mesh whose
+    triangles are small against the distance between its sheets; a KD-tree over the vertices is all it builds,
+    so it works on meshes of tens of millions of triangles. Vertices no triangle uses are ignored.
+    ``cache``: a dict that keeps the tree between calls on the same mesh.
+    """
+    from scipy.spatial import cKDTree
+
+    device = points.device
+    verts, faces = mesh.vertices.to(device).float(), mesh.faces.to(device).long()
+    if cache is None or "tree" not in cache:
+        corner = faces.reshape(-1)
+        order = torch.argsort(corner, stable=True)
+        owner = corner[order]
+        used, counts = torch.unique_consecutive(owner, return_counts=True)
+        rank = torch.arange(owner.numel(), device=device) - torch.repeat_interleave(torch.cumsum(counts, 0) - counts, counts)
+        keep = rank < max_incident
+        slot = torch.full((used.numel(), max_incident), -1, dtype=torch.long, device=device)  # row per used vertex
+        slot[torch.repeat_interleave(torch.arange(used.numel(), device=device), counts)[keep], rank[keep]] = (order // 3)[keep]
+        built = {"tree": cKDTree(verts[used].cpu().numpy()), "slot": slot}
+        if cache is not None:
+            cache.update(built)
+    else:
+        built = cache
+    tree, slot = built["tree"], built["slot"].to(device)
+    k = min(k, slot.shape[0])
+    near = tree.query(points.cpu().numpy(), k=k, workers=-1)[1]
+    near = torch.as_tensor(near, device=device).reshape(points.shape[0], k)
+    out = torch.empty(points.shape[0], 3, device=device)
+    for start in range(0, points.shape[0], chunk):
+        p = points[start:start + chunk].float()
+        cand = slot[near[start:start + chunk]].reshape(p.shape[0], -1)  # (S, k * max_incident) triangle ids or -1
+        tri = verts[faces[cand.clamp(min=0)]]
+        closest = closest_point_on_triangle(p[:, None, :], tri[:, :, 0], tri[:, :, 1], tri[:, :, 2])
+        dist = (closest - p[:, None, :]).norm(dim=-1).masked_fill(cand < 0, float("inf"))
+        out[start:start + chunk] = closest[torch.arange(p.shape[0], device=device), dist.argmin(1)]
+    return out
+
+
 def _triangle_samples(tri: torch.Tensor, spacing: float) -> Tuple[torch.Tensor, torch.Tensor]:
     """Barycentric lattice points on every triangle, at most ``spacing`` apart. Returns points and triangle ids."""
     edges = torch.stack([tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 1], tri[:, 0] - tri[:, 2]], 1).norm(dim=-1)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Tuple
+from typing import Callable, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -48,14 +48,26 @@ def bake_texture(
 
 
 def bake_voxels(mesh: Mesh, coords: torch.Tensor, attrs: torch.Tensor, resolution: int, size: int = 2048,
-                aabb=((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)), dilate: int = 16) -> Tuple[torch.Tensor, torch.Tensor]:
+                aabb=((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)), dilate: int = 16, reference: Optional[Mesh] = None,
+                reference_cache: Optional[dict] = None) -> Tuple[torch.Tensor, torch.Tensor]:
     """Bake attributes stored on voxels (``coords`` (N, 3), ``attrs`` (N, C), see ``geom.sample_voxels``) into a
-    (size, size, C) texture of a UV-mapped mesh. Texels whose surface point has no voxel around it read the
-    nearest voxel, so the mesh may be a simplified version of the surface the voxels follow."""
+    (size, size, C) texture of a UV-mapped mesh.
+
+    ``reference``: the surface the voxels follow, when ``mesh`` is a simplified or rebuilt version of it. Every
+    texel is then read at the closest point of ``reference`` (``geom.closest_point_on_mesh``), as TRELLIS.2 does:
+    a point that left that surface has the voxels of whatever lies nearby around it, and their colours with them.
+    Without it, texels with no voxel around them read the nearest voxel."""
+    from ..geom.sdf import closest_point_on_mesh
     from ..geom.voxels import sample_voxels
 
     coords, attrs = coords.to(mesh.device), attrs.to(mesh.device)
-    return bake_texture(mesh, lambda points: sample_voxels(coords, attrs, resolution, points, aabb)[0], size, dilate=dilate)
+
+    def field(points: torch.Tensor) -> torch.Tensor:
+        if reference is not None:
+            points = closest_point_on_mesh(reference, points, cache=reference_cache)
+        return sample_voxels(coords, attrs, resolution, points, aabb)[0]
+
+    return bake_texture(mesh, field, size, dilate=dilate)
 
 
 def bake_vertex_attribute(mesh: Mesh, attr: torch.Tensor, size: int = 1024, dilate: int = 16) -> Tuple[torch.Tensor, torch.Tensor]:

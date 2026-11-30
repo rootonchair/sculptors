@@ -12,6 +12,7 @@ PBR attributes on voxels; baking those into textures is not ported yet.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import warnings
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -20,8 +21,8 @@ import torch.nn.functional as F
 
 from ...core.mesh import Asset, Material, Mesh
 from ...geom.dual_grid import flexible_dual_grid_to_mesh
-from ...geom.sdf import watertight
-from ...geom.simplify import cluster_decimate, decimate
+from ...geom.sdf import closest_point_on_mesh, watertight
+from ...geom.simplify import _has_fast_simplification, _has_meshoptimizer, _has_pyfqmr, cluster_decimate, decimate
 from ...geom.topology import fill_holes, remove_small_components
 from ...geom.uv import uv_unwrap
 from ...raster.bake import bake_voxels
@@ -89,30 +90,42 @@ class Trellis2Output(PipelineOutput):
     resolutions: List[int]
 
     def to_asset(self, index: int = 0, face_count: int = 200_000, texture_size: int = 2048, remesh: Optional[int] = 512,
-                 uv_method: Optional[str] = None, y_up: bool = True, device=None) -> Asset:
+                 project: float = 0.5, uv_method: Optional[str] = None, y_up: bool = True, device=None) -> Asset:
         """A textured, export-ready asset from the raw mesh and the PBR voxels of shape ``index``.
 
         The raw mesh has open and non-manifold edges that no edge collapse gets through, so it is first rebuilt
         as a closed surface on a ``remesh``^3 grid (``geom.watertight``: thin sheets become thin solids, about
         one grid cell thicker), then simplified to ``face_count`` triangles (``geom.decimate``) and small
-        floating pieces are dropped. ``remesh=None`` skips the rebuild; simplification then falls back to
+        floating pieces are dropped; its vertices are then moved the fraction ``project`` of the way back to the
+        raw surface. ``remesh=None`` skips the rebuild; simplification then falls back to
         vertex clustering, which breaks thin parts up. The result is UV-unwrapped (``geom.uv_unwrap``) and base
-        colour, metallic and roughness are baked from the voxels into ``texture_size`` textures.
+        colour, metallic and roughness are baked from the voxels into ``texture_size`` textures, each texel read
+        at the closest point of the raw mesh as in the original.
         ``y_up`` turns the shape from the model's z-up frame to glTF's y-up, as the original's export does.
         ``device``: where the mesh work and the baking run (default: the mesh's device).
         Without a texture stage the asset has no material.
         """
-        mesh = self.meshes[index].to(device) if device is not None else self.meshes[index]
+        raw = mesh = self.meshes[index].to(device) if device is not None else self.meshes[index]
         if remesh:
             # the rebuild samples every triangle; beyond a few triangles per grid cell they add nothing
             mesh = watertight(cluster_decimate(mesh, 3_000_000), remesh).to(mesh.device)
+        if mesh.num_faces > face_count and not (_has_meshoptimizer() or _has_pyfqmr() or _has_fast_simplification()):
+            warnings.warn("no edge-collapse simplifier is installed (pyfqmr, fast-simplification or meshoptimizer): the mesh "
+                          "is simplified by vertex clustering, which tears holes into it. pip install pyfqmr", stacklevel=2)
         mesh = remove_small_components(decimate(mesh, face_count))
+        nearest: dict = {}  # the raw mesh's vertex tree, shared by the two uses below
+        if remesh and project:
+            # Rebuilding and simplifying leave the surface a few voxels off the raw one. Where two sheets lie that
+            # close, a patch can end up nearer the wrong one and take its colour; pulling the vertices back avoids it.
+            v = mesh.vertices
+            mesh = Mesh(v + project * (closest_point_on_mesh(raw, v, cache=nearest) - v), mesh.faces)
         if not remesh:
             mesh = fill_holes(mesh, max_edges=64)
         material = None
         if self.voxel_attrs:
             mesh = uv_unwrap(mesh, uv_method)
-            tex, _ = bake_voxels(mesh, self.voxel_coords[index], self.voxel_attrs[index], self.resolutions[index], texture_size)
+            tex, _ = bake_voxels(mesh, self.voxel_coords[index], self.voxel_attrs[index], self.resolutions[index], texture_size,
+                                 reference=raw, reference_cache=nearest)
             tex = tex.clamp(0, 1).cpu()
             material = Material(**{k: tex[..., PBR_LAYOUT[k]] for k in ("base_color", "metallic", "roughness")})
         if y_up:

@@ -118,6 +118,17 @@ def test_uv_unwrap_and_bake(sphere, method):
     assert (radius - 0.35).abs().max() < 0.02
 
 
+def test_closest_point_on_mesh(sphere):
+    from sculptors.geom import closest_point_on_mesh
+
+    radius = float(sphere.vertices.norm(dim=1).mean())
+    direction = torch.nn.functional.normalize(torch.randn(2000, 3, generator=torch.Generator().manual_seed(0)), dim=1)
+    points = direction * radius * (1 + 0.1 * torch.rand(2000, 1, generator=torch.Generator().manual_seed(1)))
+    closest = closest_point_on_mesh(sphere, points)
+    assert (closest.norm(dim=1) - radius).abs().max() < 0.01 * radius  # on the surface
+    assert (torch.nn.functional.normalize(closest, dim=1) * direction).sum(1).min() > 0.999  # straight below the point
+
+
 def test_box_unwrap_charts_do_not_overlap(sphere):
     mesh = uv_unwrap(sphere, "box")
     uv = mesh.uvs[mesh.faces]
@@ -126,6 +137,27 @@ def test_box_unwrap_charts_do_not_overlap(sphere):
     covered = (fidx >= 0).float().mean()
     assert area > 0.3  # the atlas is used
     assert abs(float(covered) - float(area)) < 0.05  # texels covered = summed triangle area: no chart lies on another
+
+
+def test_box_unwrap_puts_stacked_sheets_in_separate_layers():
+    from sculptors.geom.uv import _depth_layers
+
+    # two plates facing up, the small one above the middle of the large one
+    def plate(n, lo, hi, z):
+        g = torch.linspace(lo, hi, n)
+        x, y = torch.meshgrid(g, g, indexing="ij")
+        i, j = torch.meshgrid(torch.arange(n - 1), torch.arange(n - 1), indexing="ij")
+        a = (i * n + j).reshape(-1)
+        return torch.stack([x, y, torch.full_like(x, z)], -1).reshape(-1, 3), torch.cat([torch.stack([a, a + n, a + 1], 1), torch.stack([a + 1, a + n, a + n + 1], 1)])
+
+    (v0, f0), (v1, f1) = plate(21, 0.0, 1.0, 0.0), plate(9, 0.3, 0.7, 0.02)
+    vertices, faces = torch.cat([v0, v1]), torch.cat([f0, f1 + v0.shape[0]])
+    layer = _depth_layers(vertices, faces, torch.full((faces.shape[0],), 2), size=256)  # every face looks along +z
+    centre = vertices[faces].mean(1)
+    under = (centre[:, :2] > 0.32).all(1) & (centre[:, :2] < 0.68).all(1) & (centre[:, 2] == 0)
+    assert (layer[f0.shape[0]:] == 0).all()  # the upper plate is in front
+    assert (layer[:f0.shape[0]][under[:f0.shape[0]]] == 1).all()  # what it hides is the second sheet
+    assert (layer[:f0.shape[0]][(centre[:f0.shape[0], :2] < 0.25).any(1)] == 0).all()  # what it does not hide is not
 
 
 def test_rasterize_triangle_and_depth():

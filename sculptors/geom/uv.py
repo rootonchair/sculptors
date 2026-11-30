@@ -41,13 +41,17 @@ def _unwrap_per_triangle(mesh: Mesh, margin: float = 0.08) -> Mesh:
 
 
 def _face_pairs(faces: torch.Tensor, num_vertices: int) -> torch.Tensor:
-    """(P, 2) faces that share an edge. An edge with more than two faces links them in a chain."""
+    """(P, 2) faces on either side of an edge that exactly two faces share.
+
+    An edge with more faces is where separate sheets touch; a chart that crossed it would hold two surfaces
+    lying on top of each other in the projection."""
     f = faces.long()
     e = torch.cat([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
     key, order = (e.min(1).values * num_vertices + e.max(1).values).sort()
-    same = (key[1:] == key[:-1]).nonzero().squeeze(1)
+    _, inverse, counts = torch.unique_consecutive(key, return_inverse=True, return_counts=True)
+    first = ((counts[inverse] == 2)[:-1] & (key[1:] == key[:-1])).nonzero().squeeze(1)
     face = order % f.shape[0]
-    return torch.stack([face[same], face[same + 1]], 1)
+    return torch.stack([face[first], face[first + 1]], 1)
 
 
 def _pack_shelves(w: np.ndarray, h: np.ndarray, pad_ratio: float):
@@ -74,6 +78,41 @@ def _pack_shelves(w: np.ndarray, h: np.ndarray, pad_ratio: float):
     return out_x, out_y, side
 
 
+def _depth_layers(vertices: torch.Tensor, faces: torch.Tensor, label: torch.Tensor, size: int = 1024, max_layers: int = 6) -> torch.Tensor:
+    """Per face, which sheet it lies on among the faces that look along the same axis, counted from the front.
+
+    A flap over a surface (hair over a shoulder) looks along the same axis as the surface under it and can be
+    joined to it at its root, so connectivity alone would put both in one chart, on top of each other. The faces
+    of each axis are drawn from the side they face; those seen at their centre are the first sheet, the rest is
+    drawn again for the next. A face counts as seen when the face drawn at its centre is itself or touches it.
+    """
+    from ..raster.rasterize import rasterize
+
+    lo = vertices.min(0).values
+    scale = 2.0 / (vertices.max(0).values - lo).max().clamp(min=1e-12)
+    unit = (vertices - lo) * scale - 1.0  # in [-1, 1], same scale on every axis
+    layer = torch.zeros(faces.shape[0], dtype=torch.long, device=faces.device)
+    for group in range(6):
+        axis, towards = group % 3, 1.0 if group < 3 else -1.0
+        ndc = torch.stack([unit[:, (axis + 1) % 3], unit[:, (axis + 2) % 3], -towards * unit[:, axis]], 1)
+        rest = (label == group).nonzero().squeeze(1)
+        for depth in range(max_layers):
+            if rest.numel() == 0:
+                break
+            layer[rest] = depth
+            sub = faces[rest]
+            drawn = rasterize(ndc, sub, size, size)[0]
+            centre = ndc[sub].mean(1)
+            pixel = ((centre[:, :2] + 1) * 0.5 * size).long().clamp(0, size - 1)
+            front = drawn[pixel[:, 1], pixel[:, 0]]
+            touches = (sub[front.clamp(min=0)][:, :, None] == sub[:, None, :]).any(2).any(1)
+            seen = (front < 0) | touches
+            if bool(seen.all()) or not bool(seen.any()):
+                break
+            rest = rest[~seen]
+    return layer
+
+
 def _unwrap_box(mesh: Mesh, min_facing: float = 0.2, smoothing: int = 8, pad_ratio: float = 1 / 2048, min_fill: float = 0.35,
                 split_rounds: int = 6) -> Mesh:
     """Charts of connected faces that look along the same axis, each projected along it and packed on shelves.
@@ -81,7 +120,8 @@ def _unwrap_box(mesh: Mesh, min_facing: float = 0.2, smoothing: int = 8, pad_rat
     Linear in the mesh size and indifferent to its topology. A face first takes the axis its normal is closest
     to; ``smoothing`` rounds of voting with its neighbours then merge small charts, a face only moving to an axis
     its normal makes at least ``min_facing`` with, which bounds the stretch to ``1 / min_facing``. Texel density
-    is uniform up to that stretch; there are more seams than a real parametrisation gives.
+    is uniform up to that stretch; there are more seams than a real parametrisation gives. Faces of one axis that
+    lie behind others of that axis go to separate charts (``_depth_layers``), so charts do not fold onto themselves.
     """
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
@@ -97,7 +137,8 @@ def _unwrap_box(mesh: Mesh, min_facing: float = 0.2, smoothing: int = 8, pad_rat
         votes.index_put_((both[:, 0], label[both[:, 1]]), torch.ones(both.shape[0], device=v.device), accumulate=True)
         votes[torch.arange(f.shape[0], device=v.device), label] += 0.5
         label = votes.masked_fill(facing < min_facing, -1).argmax(1)
-    linked = pairs[label[pairs[:, 0]] == label[pairs[:, 1]]].cpu().numpy()
+    sheet = label * 8 + _depth_layers(v, f, label)
+    linked = pairs[sheet[pairs[:, 0]] == sheet[pairs[:, 1]]].cpu().numpy()
     graph = coo_matrix((np.ones(linked.shape[0], dtype=bool), (linked[:, 0], linked[:, 1])), shape=(f.shape[0],) * 2)
     chart = torch.as_tensor(connected_components(graph, directed=False)[1], dtype=torch.long, device=v.device)
 

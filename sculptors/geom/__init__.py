@@ -4,6 +4,7 @@ from .extract import extract_surface, surface_nets
 from .field import sample_field
 from .sdf import (
     NormalizationTransform,
+    closest_point_on_mesh,
     closest_point_on_triangle,
     lathe_rebuild,
     mesh_to_sdf,

@@ -148,21 +148,29 @@ Bit-for-bit agreement needs the arithmetic around the models in the original's o
 
 ### Export
 
-`out.to_asset()` turns the raw mesh and the voxels into a textured `Asset`, in four steps:
+`out.to_asset()` turns the raw mesh and the voxels into a textured `Asset`, in five steps:
 
 1. **Rebuild.** The raw mesh has open and non-manifold edges (5% each on the test shapes) that stop every edge-collapse simplifier far above its target. It is rebuilt as a closed surface on a 512³ grid (`geom.watertight`); thin sheets come out as thin solids, about one grid cell thicker. `remesh=None` skips this and simplification falls back to vertex clustering, which breaks thin stems up.
 2. **Simplify** to `face_count` (200,000 by default) and drop floating specks.
-3. **Unwrap.** Above 50,000 faces `geom.uv_unwrap` uses its `"box"` method: connected faces that look along the same axis form a chart, projected along that axis. It takes under a second at any size. xatlas gives fewer seams and is the default below 50,000 faces when installed, but it did not finish in 100 minutes on a 1.5-million-face mesh.
-4. **Bake** base colour, metallic and roughness from the voxels (trilinear over the voxels that exist, as the original does; texels the rebuilt surface moved off the voxels take the nearest one).
+3. **Pull back.** The vertices move half of the way back to the raw surface (`project=0.5`), which takes back most of the thickening.
+4. **Unwrap.** Above 50,000 faces `geom.uv_unwrap` uses its `"box"` method: connected faces that look along the same axis form a chart, projected along that axis; faces hidden behind others of the same axis (a shoulder under hair) go to separate charts. It takes seconds at any size. xatlas gives fewer seams and is the default below 50,000 faces when installed, but it did not finish in 100 minutes on a 1.5-million-face mesh.
+5. **Bake** base colour, metallic and roughness from the voxels. Each texel is read at the closest point of the raw mesh, trilinearly over the voxels that exist, as the original does.
 
-| RTX PRO 6000, released precision | Generate | `to_asset` | Result |
-| --- | --- | --- | --- |
-| Crown, 14.7M raw faces | 27 s | 32 s | 199,904 faces, 15 MB GLB |
-| Plant with thin stems, 2.6M raw faces | 16 s | 17 s | 199,978 faces, 15 MB GLB |
+Against the original's export (`o_voxel.postprocess.to_glb`, with its CuMesh and nvdiffrast extensions, which do run on this GPU), on a bust generated with both the `"1024_cascade"` and `"1024"` types:
 
-From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 47 s to export on the same GPU.
+| Check | Result |
+| --- | --- |
+| Reading the voxels at 200,000 points of the raw surface | within 5e-7 of the original's `grid_sample_3d` |
+| This library's baking on the original's exported mesh and UVs, against the original's texture | 0.003 mean difference; 0.01% of 2 million texels differ by more than 0.1 |
+| Whole export, same face budget and texture size | no visible difference in four views; 48 s here, 31–42 s for the original |
 
-Limits: the baked texture has dark or wrongly coloured speckles where surfaces lie close together (hair over a shoulder, a cheek behind hair). They are there with and without the rebuild, so they come from the voxel colours or from how texels read them, not from the rebuilt surface; which of the two is not settled, because the export has not been compared with the original's. They are mild with the default `"1024_cascade"` type and strong with `"1024"`. The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size. The export was checked by eye on those two shapes and by a unit test on a sphere; it was not compared with the original's export, which needs its CuMesh and nvdiffrast extensions.
+The meshes themselves differ (another rebuild, another simplifier, another unwrap), so the last row is a comparison by eye.
+
+On the RTX PRO 6000 the export of that bust (19–22 million raw faces to 200,000, 2048 textures) takes 48 s. Two more shapes were exported and checked by eye before the last two fixes, a crown (14.7M raw faces) and a plant with thin stems (2.6M).
+
+From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 48 s to export on the same GPU.
+
+The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size: without them `to_asset` warns and falls back to vertex clustering, which tears holes into the mesh.
 
 ## Retopology on any mesh
 
