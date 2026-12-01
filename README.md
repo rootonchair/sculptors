@@ -15,7 +15,7 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
-| Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TRELLIS.2, Pixal3D, TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
+| Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
 | Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 92 tests plus 80 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
@@ -25,6 +25,7 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
 | TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
+| Pixal3D | image → mesh + PBR attributes on voxels, aligned with the image | MIT; DINOv3 as above; the NAF upsampler is Apache-2.0 | `TencentARC/Pixal3D` (single-view files), converted on first load | Conditioning, the four flow models and their samplings on 5 inputs, on CUDA in float32 and in the released half-precision mix. Decoders are TRELLIS.2's files |
 
 A model counts as supported only with a parity test against its reference repo. The SparseFlow family is not a model: it is a small two-stage sparse flow architecture on the same building blocks, with no trained weights, that exercises and documents the pipeline contract.
 
@@ -171,6 +172,35 @@ On the RTX PRO 6000 the export of that bust (19–22 million raw faces to 200,00
 From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 48 s to export on the same GPU.
 
 The box unwrap cuts intricate shapes into many charts (about 30,000 on both test shapes, filling a third of the atlas), so use `texture_size=4096` for close-ups. Simplification needs `pyfqmr` or `fast-simplification` (or meshoptimizer) at this size: without them `to_asset` warns and falls back to vertex clustering, which tears holes into the mesh.
+
+## Pixal3D: image to mesh aligned with the image
+
+```python
+import math
+
+pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto")   # 24 GB plus DINOv3 and NAF, converted on first load
+pipe.enable_model_cpu_offload("cuda")
+out = pipe(image=PIL.Image.open("cutout.png"), fov=math.radians(40), generator=torch.Generator("cpu").manual_seed(0))
+sc.export_to_glb(out.to_asset(device="cuda"), "out.glb")
+```
+
+Pixal3D is TRELLIS.2 with one change: every voxel token also receives the image features found where the voxel lands in the picture, for a pinhole camera in front of the object. The decoders are the same files, and `out` is used like a TRELLIS.2 output (see Export above). `examples/pixal3d_image_to_glb.py` is the photo → GLB script.
+
+- **`fov`** is the horizontal field of view of the camera that took the picture, in radians. The original estimates it from the image with MoGe-2, which is not ported: without `fov` the original's default of 49° is assumed.
+- **`pipeline_type`** is `"1536_cascade"` (default, as in the original) or `"1024_cascade"`.
+- **No compiled extension.** The original upsamples the image features with NAF through the NATTEN extension; here that attention is plain PyTorch and is evaluated only at the pixels the voxels project to.
+- **Not ported:** the multi-view weights and pipeline.
+
+Measured against the original on an RTX PRO 6000, on 5 images, each step fed with the original's output of the step before:
+
+| Step | Released precision (`dtype="auto"`) | float32 |
+| --- | --- | --- |
+| Preprocessed image, image tokens, structure-stage projection | equal | equal |
+| NAF upsampling and the projected features of the later stages | within 4e-7 | within 4e-7 |
+| One call of each of the four flow models | equal | 0.6–2.6% |
+| Latents after each full sampling; structure voxels | equal; identical | 0.3–18%; 95–99% overlap |
+
+The float32 differences are the size of that GPU's own run-to-run differences in float32, as for TRELLIS.2.
 
 ## Retopology on any mesh
 

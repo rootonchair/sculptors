@@ -8,6 +8,7 @@ from .hub import Pipeline, PipelineOutput
 from .models import (
     BackgroundRemoverMixin,
     ModelMixin,
+    NAFUpsampler,
     PatchImageEncoder,
     BiRefNet,
     PatchMattingModel,
@@ -27,6 +28,7 @@ from .pipelines import (
     ImageToCleanAssetPipeline,
     LatentOutput,
     MeshOutput,
+    Pixal3DPipeline,
     RetopologyOutput,
     SDFOutput,
     SparseFlowPipeline,

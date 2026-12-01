@@ -38,4 +38,4 @@ def converted_cache_dir(repo_id: str) -> str:
     return os.path.join(base, repo_id.replace("/", "--"))
 
 
-from . import trellis2, triposg  # noqa: E402,F401  (register the converters)
+from . import pixal3d, trellis2, triposg  # noqa: E402,F401  (register the converters)

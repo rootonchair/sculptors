@@ -24,12 +24,14 @@ class Trellis2ImageProcessor(ImageProcessor):
     The foreground comes from the ``masks`` argument, else from the image's alpha channel
     when that is not opaque everywhere, else the whole image is used and a warning says so.
     The model is conditioned at two sizes (512 and 1024), so ``__call__`` takes ``size``.
+    ``crop_scale`` widens the crop around the object (1 for TRELLIS.2, 1.1 for Pixal3D).
     """
 
     def __init__(self, size: int = 512, max_image_size: int = 1024, alpha_threshold: float = 0.8, background: str = "auto",
-                 image_mean: Sequence[float] = (0.485, 0.456, 0.406), image_std: Sequence[float] = (0.229, 0.224, 0.225)):
+                 image_mean: Sequence[float] = (0.485, 0.456, 0.406), image_std: Sequence[float] = (0.229, 0.224, 0.225),
+                 crop_scale: float = 1.0):
         self.register_to_config(size=size, max_image_size=max_image_size, alpha_threshold=alpha_threshold, background=background,
-                                image_mean=list(image_mean), image_std=list(image_std))
+                                image_mean=list(image_mean), image_std=list(image_std), crop_scale=crop_scale)
 
     def prepare(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> PIL.Image.Image:
         """The cropped RGB image the encoder sees before resizing: the object premultiplied by its alpha."""
@@ -53,7 +55,7 @@ class Trellis2ImageProcessor(ImageProcessor):
         if not len(xs):
             raise ValueError("the foreground mask is empty")
         x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
-        cx, cy, half = (x0 + x1) / 2, (y0 + y1) / 2, int(max(x1 - x0, y1 - y0)) // 2
+        cx, cy, half = (x0 + x1) / 2, (y0 + y1) / 2, int(max(x1 - x0, y1 - y0) * cfg.get("crop_scale", 1.0)) // 2
         arr = np.asarray(pil.crop((cx - half, cy - half, cx + half, cy + half))).astype(np.float32) / 255
         return PIL.Image.fromarray((arr[..., :3] * arr[..., 3:4] * 255).astype(np.uint8))
 

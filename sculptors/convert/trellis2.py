@@ -42,25 +42,16 @@ def _locate(path: str, main: str, **hub_kwargs) -> str:
     return os.path.join(resolve_repo(f"{org}/{name}", allow_patterns=[rest + ".json", rest + ".safetensors"], **hub_kwargs), rest)
 
 
-def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **hub_kwargs) -> str:
-    """Convert an original TRELLIS.2 repo (Hub id or local folder) and return the sculptors pipeline folder."""
+def _convert_components(args: dict, src: str, output_dir: str, models_map: dict, **hub_kwargs) -> dict:
+    """Write the models, the image encoder and the sampler of an original TRELLIS.2-style ``pipeline.json``
+    into ``output_dir`` and return their index entries. Pixal3D's repo has the same layout."""
     from .. import models
-    from ..pipelines.trellis2 import Trellis2ImageProcessor
     from ..samplers import FlowMatchEulerSampler
 
-    output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if os.path.isfile(os.path.join(output_dir, "structure_flow", "config.json")) and os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
-        with open(os.path.join(output_dir, "structure_flow", "config.json")) as f:
-            if "torso_dtype" in json.load(f):  # folders converted before the key existed are written again
-                return output_dir
-    src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
-    with open(os.path.join(src, "pipeline.json")) as f:
-        args = json.load(f)["args"]
     if args["image_cond_model"]["name"] != "DinoV3FeatureExtractor":
         raise ValueError(f"unsupported image encoder {args['image_cond_model']['name']}")
-
     components = {}
-    for name, (key, cls_name) in _MODELS.items():
+    for name, (key, cls_name) in models_map.items():
         base = _locate(args["models"][key], src, **hub_kwargs)
         with open(base + ".json") as f:
             original = json.load(f)["args"]
@@ -74,8 +65,19 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **
             config.update(latent_mean=stats["mean"], latent_std=stats["std"])
             if set(original.get("block_type", [])) - {"SparseConvNeXtBlock3d"} or set(original["up_block_type"]) - {"SparseResBlockC2S3d"}:
                 raise ValueError(f"{name}: only ConvNeXt blocks with channel-to-space upsampling are supported")
-        elif cls_name == "Trellis2FlowTransformer" and not (original.get("pe_mode") == "rope" and original.get("share_mod")):
-            raise ValueError(f"{name}: only rotary position embeddings with shared modulation are supported")
+        elif cls_name == "Trellis2FlowTransformer":
+            if not (original.get("pe_mode") == "rope" and original.get("share_mod")):
+                raise ValueError(f"{name}: only rotary position embeddings with shared modulation are supported")
+            mode = original.get("image_attn_mode", "cross")
+            if mode == "proj":  # Pixal3D: features projected onto the voxels, the image tokens' width by default
+                config["proj_channels"] = original.get("proj_in_channels") or original["cond_channels"]
+            elif mode != "cross":
+                raise ValueError(f"{name}: unsupported image attention {mode!r}")
+            from safetensors import safe_open
+
+            with safe_open(base + ".safetensors", "pt") as f:
+                if "rope_phases" in f.keys():
+                    config["stored_phases"] = True
         os.makedirs(os.path.join(output_dir, name), exist_ok=True)
         with open(os.path.join(output_dir, name, "config.json"), "w") as f:
             json.dump(config, f, indent=2)
@@ -93,14 +95,28 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **
             raise ValueError(f"unsupported sampler {args[stage]['name']}")
     # Shift, steps and guidance differ per stage; they are the defaults of the pipeline's stage methods.
     FlowMatchEulerSampler(timestep_scale=1000.0).save_pretrained(os.path.join(output_dir, "sampler"))
-    Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
+    return {"image_encoder": ["transformers", "DINOv3ViTModel"], **components, "sampler": ["sculptors", "FlowMatchEulerSampler"]}
 
+
+def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **hub_kwargs) -> str:
+    """Convert an original TRELLIS.2 repo (Hub id or local folder) and return the sculptors pipeline folder."""
+    from ..pipelines.trellis2 import Trellis2ImageProcessor
+
+    output_dir = output_dir or converted_cache_dir(REPO_ID)
+    if os.path.isfile(os.path.join(output_dir, "structure_flow", "config.json")) and os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
+        with open(os.path.join(output_dir, "structure_flow", "config.json")) as f:
+            if "torso_dtype" in json.load(f):  # folders converted before the key existed are written again
+                return output_dir
+    src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
+    with open(os.path.join(src, "pipeline.json")) as f:
+        args = json.load(f)["args"]
+    components = _convert_components(args, src, output_dir, _MODELS, **hub_kwargs)
+    Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
     index = {
         "_class_name": "Trellis2Pipeline",
         "_sculptors_version": library_version(),
         "_converted_from": REPO_ID,
-        "components": {"processor": ["sculptors", "Trellis2ImageProcessor"], "image_encoder": ["transformers", "DINOv3ViTModel"],
-                       **components, "sampler": ["sculptors", "FlowMatchEulerSampler"], "background_remover": None},
+        "components": {"processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None},
     }
     with open(os.path.join(output_dir, INDEX_NAME), "w") as f:  # written last: its presence marks a finished conversion
         json.dump(index, f, indent=2)

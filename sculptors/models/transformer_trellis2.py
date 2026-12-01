@@ -92,6 +92,19 @@ class _CrossAttention(nn.Module):
         return self.to_out(out.transpose(1, 2).reshape(b, n, -1))
 
 
+class _ProjectedAttention(nn.Module):
+    """Pixal3D's image attention: cross-attention to the global tokens plus, for each voxel token, a linear map of
+    the image features found where that voxel projects into the image. Named as in the original checkpoints."""
+
+    def __init__(self, dim: int, context_dim: int, heads: int, proj_channels: int):
+        super().__init__()
+        self.cross_attn_block = _CrossAttention(dim, context_dim, heads)
+        self.proj_linear = nn.Linear(proj_channels, dim)
+
+    def forward(self, x: torch.Tensor, context: torch.Tensor, projected: torch.Tensor) -> torch.Tensor:
+        return self.proj_linear(projected) + self.cross_attn_block(x, context)
+
+
 class _FeedForward(nn.Module):
     def __init__(self, dim: int, hidden: int):
         super().__init__()
@@ -105,18 +118,21 @@ class _Block(nn.Module):
     """Self-attention, cross-attention to the image tokens, MLP. The timestep sets shift, scale and gate
     of the first and last through one modulation shared by all blocks plus a learned offset per block."""
 
-    def __init__(self, dim: int, context_dim: int, heads: int, mlp_ratio: float):
+    def __init__(self, dim: int, context_dim: int, heads: int, mlp_ratio: float, proj_channels: Optional[int] = None):
         super().__init__()
         self.norm2 = nn.LayerNorm(dim, eps=1e-6)  # the other two norms have no parameters
         self.self_attn = _SelfAttention(dim, heads)
-        self.cross_attn = _CrossAttention(dim, context_dim, heads)
+        self.cross_attn = (_CrossAttention(dim, context_dim, heads) if proj_channels is None
+                           else _ProjectedAttention(dim, context_dim, heads, proj_channels))
         self.mlp = _FeedForward(dim, int(dim * mlp_ratio))
         self.modulation = nn.Parameter(torch.randn(6 * dim) / dim ** 0.5)
 
-    def forward(self, x: torch.Tensor, mod: torch.Tensor, context: torch.Tensor, phases: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, mod: torch.Tensor, context: torch.Tensor, phases: torch.Tensor,
+                projected: Optional[torch.Tensor] = None) -> torch.Tensor:
         shift_a, scale_a, gate_a, shift_m, scale_m, gate_m = (self.modulation + mod).to(mod.dtype)[:, None].chunk(6, -1)
         x = x + gate_a * self.self_attn(_layer_norm32(x) * (1 + scale_a) + shift_a, phases)
-        x = x + self.cross_attn(_layer_norm32(x, self.norm2), context)
+        h = _layer_norm32(x, self.norm2)
+        x = x + (self.cross_attn(h, context) if projected is None else self.cross_attn(h, context, projected))
         return x + gate_m * self.mlp(_layer_norm32(x) * (1 + scale_m) + shift_m)
 
 
@@ -139,35 +155,57 @@ class Trellis2FlowTransformer(ModelMixin):
     """Velocity prediction for a set of voxel tokens.
 
     ``forward(tokens (B, L, in_channels), timestep, context (B, T, cond_channels), coords (L, 3))
-    -> (B, L, out_channels)``. ``coords`` are integer voxel coordinates, the same for every
+    -> (B, L, out_channels)``. With ``proj_channels`` (Pixal3D) the blocks also take
+    ``projected_states (B, L, proj_channels)``: image features at each token's projection into the image. ``coords`` are integer voxel coordinates, the same for every
     sample of the batch (the pipeline runs shapes one at a time). ``timestep`` is in [0, 1000].
     ``resolution`` records the grid the model was trained on; the network does not use it.
     ``torso_dtype`` records the precision the weights were released for (``"bfloat16"``): ``cast`` to it
     puts the blocks' linear layers in that dtype and keeps the input, timestep and output layers in float32.
+    ``stored_phases``: the checkpoint carries the rotary phases of the whole ``resolution``^3 grid, in the order of
+    ``meshgrid(indexing="ij")`` (Pixal3D's structure model), and they are used for a call on exactly that grid.
+    In the released checkpoint they equal the computed ones.
     """
 
     _torso = ("blocks",)
 
     def __init__(self, resolution: int = 16, in_channels: int = 8, out_channels: int = 8, model_channels: int = 1536,
                  cond_channels: int = 1024, num_blocks: int = 30, num_heads: int = 12, mlp_ratio: float = 5.3334,
-                 torso_dtype: Optional[str] = None):
+                 torso_dtype: Optional[str] = None, proj_channels: Optional[int] = None, stored_phases: bool = False):
         super().__init__()
         self.resolution, self.in_channels, self.out_channels = resolution, in_channels, out_channels
+        self.proj_channels = proj_channels
         self.head_dim = model_channels // num_heads
         self.t_embedder = _TimestepEmbedder(model_channels)
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(model_channels, 6 * model_channels))
         self.input_layer = nn.Linear(in_channels, model_channels)
-        self.blocks = nn.ModuleList(_Block(model_channels, cond_channels, num_heads, mlp_ratio) for _ in range(num_blocks))
+        self.blocks = nn.ModuleList(_Block(model_channels, cond_channels, num_heads, mlp_ratio, proj_channels)
+                                    for _ in range(num_blocks))
         self.out_layer = nn.Linear(model_channels, out_channels)
+        if stored_phases:
+            g = torch.arange(resolution)
+            grid = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
+            self.register_buffer("rope_phases", rope_phases(grid, self.head_dim))
+
+    def _apply(self, fn, recurse=True):
+        # ``Module.to(dtype)`` would turn the complex phases into real numbers: move them, never cast them
+        phases = self._buffers.pop("rope_phases", None)
+        super()._apply(fn, recurse)
+        if phases is not None:
+            self._buffers["rope_phases"] = phases.to(self.input_layer.weight.device)
+        return self
 
     def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
-                coords: torch.Tensor) -> torch.Tensor:
+                coords: torch.Tensor, projected_states: Optional[torch.Tensor] = None) -> torch.Tensor:
+        if (projected_states is None) != (self.proj_channels is None):
+            raise ValueError("projected_states is required by, and only by, a model with proj_channels")
         dtype, torso = self.input_layer.weight.dtype, self.torso_dtype
         x = self.input_layer(hidden_states.to(dtype)).to(torso)
         timestep = torch.as_tensor(timestep, device=x.device).reshape(-1).expand(x.shape[0])
         mod = self.adaLN_modulation(self.t_embedder(timestep)).to(torso)
         context = encoder_hidden_states.to(torso)
-        phases = rope_phases(coords, self.head_dim).to(x.device)
+        stored = self._buffers.get("rope_phases")
+        phases = stored if stored is not None and stored.shape[0] == coords.shape[0] else rope_phases(coords, self.head_dim).to(x.device)
+        projected = None if projected_states is None else projected_states.to(torso)
         for block in self.blocks:
-            x = block(x, mod, context, phases)
+            x = block(x, mod, context, phases, projected)
         return self.out_layer(F.layer_norm(x.float(), x.shape[-1:]).to(dtype))
