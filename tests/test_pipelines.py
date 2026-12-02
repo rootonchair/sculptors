@@ -13,7 +13,7 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors.core import Asset, Mesh
+from sculptors import Asset, Mesh
 from sculptors.samplers import FlowMatchEulerSampler, FlowMatchHeunSampler
 from sculptors.serve import make_server
 

@@ -8,8 +8,8 @@ from typing import Optional, Tuple
 import numpy as np
 import torch
 
-from ..core.mesh import Mesh
-from ..core.sdf import SDFGrid
+from ..utils.mesh import Mesh
+from ..utils.sdf import SDFGrid
 
 
 @dataclass

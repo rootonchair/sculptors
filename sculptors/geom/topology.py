@@ -7,7 +7,7 @@ from typing import Dict
 import numpy as np
 import torch
 
-from ..core.mesh import Mesh
+from ..utils.mesh import Mesh
 
 
 def edge_face_counts(faces: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

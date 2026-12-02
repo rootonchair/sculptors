@@ -15,10 +15,10 @@ from typing import Callable, List, Optional, Sequence, Union
 
 import torch
 
-from ...core.sdf import SDFGrid
+from ...utils.sdf import SDFGrid
 from ...geom.extract import extract_surface
 from ...geom.field import sample_field
-from ...hub.pipeline_utils import Pipeline
+from ..pipeline_utils import Pipeline
 from ...samplers.guidance import classifier_free_guidance
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin

@@ -9,7 +9,7 @@ from typing import Optional
 import numpy as np
 import torch
 
-from ..core.mesh import Mesh
+from ..utils.mesh import Mesh
 
 
 def _has_meshoptimizer() -> bool:

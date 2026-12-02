@@ -12,8 +12,8 @@ from typing import Tuple
 
 import torch
 
-from ..core.mesh import Mesh
-from ..core.sdf import SDFGrid
+from ..utils.mesh import Mesh
+from ..utils.sdf import SDFGrid
 
 _CORNERS = torch.tensor([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]])
 _EDGES = torch.tensor([[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]])

@@ -39,8 +39,8 @@ from typing import Any, Dict, Tuple
 import PIL.Image
 import torch
 
-from ..core.mesh import Asset, Mesh
-from ..hub.pipeline_utils import Pipeline
+from ..utils.mesh import Asset, Mesh
+from ..pipelines.pipeline_utils import Pipeline
 from ..utils.export import export_to_glb, export_to_obj, export_to_ply
 from ..utils.loading import _LOADERS
 

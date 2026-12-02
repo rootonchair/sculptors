@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
-from ..core.mesh import Mesh
+from ..utils.mesh import Mesh
 from ..geom import decimate, extract_surface, fill_holes, lathe_rebuild, mesh_to_sdf, uv_unwrap, watertight
 from ..raster import bake_texture, bake_vertex_attribute
 from ..utils.export import export_to_glb, export_to_obj, export_to_ply

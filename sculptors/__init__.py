@@ -3,8 +3,10 @@
 __version__ = "0.1.0.dev0"
 
 from . import eval, geom, raster, sparse, stages  # noqa: A004
-from .core import Asset, Material, Mesh, SDFGrid, SparseTensor
-from .hub import Pipeline, PipelineOutput
+from .pipelines.pipeline_utils import Pipeline, PipelineOutput
+from .sparse import SparseTensor
+from .utils.mesh import Asset, Material, Mesh
+from .utils.sdf import SDFGrid
 from .models import (
     BackgroundRemoverMixin,
     ModelMixin,

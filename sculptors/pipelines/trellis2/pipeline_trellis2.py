@@ -19,14 +19,14 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ...core.mesh import Asset, Material, Mesh
+from ...utils.mesh import Asset, Material, Mesh
 from ...geom.dual_grid import flexible_dual_grid_to_mesh
 from ...geom.sdf import closest_point_on_mesh, watertight
 from ...geom.simplify import _has_fast_simplification, _has_meshoptimizer, _has_pyfqmr, cluster_decimate, decimate
 from ...geom.topology import fill_holes, remove_small_components
 from ...geom.uv import uv_unwrap
 from ...raster.bake import bake_voxels
-from ...hub.pipeline_utils import Pipeline, PipelineOutput
+from ..pipeline_utils import Pipeline, PipelineOutput
 from ...samplers import FlowMatchEulerSampler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor

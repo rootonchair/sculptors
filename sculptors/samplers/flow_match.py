@@ -15,7 +15,7 @@ from typing import Optional, Tuple, Union
 
 import torch
 
-from ..hub.utils import ConfigMixin
+from ..configuration_utils import ConfigMixin
 
 
 @dataclass

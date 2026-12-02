@@ -6,7 +6,7 @@ from typing import Any, Optional, Union
 
 import torch
 
-from ..hub.pipeline_utils import Pipeline
+from .pipeline_utils import Pipeline
 from ..utils.loading import load_image, load_mesh
 
 # task -> (default model repo or None, input kind). "image-to-3d" is a Hub task tag;

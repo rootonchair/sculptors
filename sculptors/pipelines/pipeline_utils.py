@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 
-from .utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_repo
+from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_repo
 
 
 @dataclass

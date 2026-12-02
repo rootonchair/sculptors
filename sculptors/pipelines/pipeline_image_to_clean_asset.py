@@ -6,7 +6,7 @@ from typing import Optional
 
 import torch
 
-from ..hub.pipeline_utils import Pipeline
+from .pipeline_utils import Pipeline
 from .classical import ClassicalRetopologyPipeline
 from .outputs import AssetOutput
 

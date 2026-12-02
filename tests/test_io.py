@@ -8,7 +8,7 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors.core import Asset, Material, Mesh
+from sculptors import Asset, Material, Mesh
 from sculptors.geom import uv_unwrap
 
 

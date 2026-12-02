@@ -7,7 +7,7 @@ from typing import Callable, Optional, Tuple
 import torch
 import torch.nn.functional as F
 
-from ..core.mesh import Mesh
+from ..utils.mesh import Mesh
 from .rasterize import interpolate, rasterize
 
 

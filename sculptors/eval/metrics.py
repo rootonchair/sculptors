@@ -13,7 +13,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 import torch
 
-from ..core.mesh import Mesh
+from ..utils.mesh import Mesh
 from ..geom.topology import topology_report
 
 

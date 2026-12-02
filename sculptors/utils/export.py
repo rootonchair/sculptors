@@ -12,7 +12,7 @@ import numpy as np
 import PIL.Image
 import torch
 
-from ..core.mesh import Asset, Material, Mesh
+from .mesh import Asset, Material, Mesh
 
 
 def _split(obj: Union[Mesh, Asset]) -> tuple[Mesh, Optional[Material]]:

@@ -12,7 +12,7 @@ import numpy as np
 import PIL.Image
 import PIL.ImageOps
 
-from ..core.mesh import Mesh
+from .mesh import Mesh
 
 
 def _read_bytes(source: str) -> bytes:

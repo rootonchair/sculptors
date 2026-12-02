@@ -13,12 +13,12 @@ from typing import List, Optional, Union
 
 import torch
 
-from ...core.mesh import Mesh
+from ...utils.mesh import Mesh
 from ...geom.extract import extract_surface
 from ...geom.simplify import decimate
 from ...geom.topology import fill_holes as _fill_holes
 from ...geom.topology import is_watertight, topology_report
-from ...hub.pipeline_utils import Pipeline
+from ..pipeline_utils import Pipeline
 from ...processors.mesh_processing import MeshProcessor
 from ..outputs import RetopologyOutput
 

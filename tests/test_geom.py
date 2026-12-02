@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors.core import Mesh, SDFGrid
+from sculptors import Mesh, SDFGrid
 from sculptors.eval import evaluate_mesh, surface_metrics
 from sculptors.geom import (
     closest_point_on_triangle,

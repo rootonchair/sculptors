@@ -17,7 +17,7 @@ import torch
 import torch.nn as nn
 from huggingface_hub import PyTorchModelHubMixin
 
-from ..hub.utils import HUB_KWARGS, resolve_repo
+from ..utils.hub_utils import HUB_KWARGS, resolve_repo
 
 
 class ModelMixin(nn.Module, PyTorchModelHubMixin, library_name="sculptors", tags=["sculptors", "3d"]):

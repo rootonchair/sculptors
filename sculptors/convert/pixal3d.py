@@ -12,7 +12,7 @@ import os
 import urllib.request
 from typing import Optional
 
-from ..hub.utils import INDEX_NAME, library_version, resolve_repo
+from ..utils.hub_utils import INDEX_NAME, library_version, resolve_repo
 from . import converted_cache_dir, register_converter
 from .trellis2 import _MODELS, _convert_components
 

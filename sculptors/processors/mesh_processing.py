@@ -6,8 +6,8 @@ from typing import List, Optional, Union
 
 import torch
 
-from ..core.mesh import Mesh
-from ..core.sdf import SDFGrid
+from ..utils.mesh import Mesh
+from ..utils.sdf import SDFGrid
 from ..geom.sdf import mesh_to_sdf, normalize_to_unit_cube
 from ..sparse.tensor import SparseTensor
 from .processing_utils import BatchFeature, ProcessorMixin

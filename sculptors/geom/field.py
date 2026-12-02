@@ -14,7 +14,7 @@ from typing import Callable, Sequence, Union
 
 import torch
 
-from ..core.sdf import SDFGrid
+from ..utils.sdf import SDFGrid
 
 _OFFSETS = torch.stack(torch.meshgrid(*[torch.arange(-1, 2)] * 3, indexing="ij"), -1).reshape(-1, 3)
 

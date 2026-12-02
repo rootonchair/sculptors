@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import torch
 
-from .core.mesh import Mesh
-from .core.sdf import SDFGrid
+from .utils.mesh import Mesh
+from .utils.sdf import SDFGrid
 from .geom.extract import extract_surface
 
 

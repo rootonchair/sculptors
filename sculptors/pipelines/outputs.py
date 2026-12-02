@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from ..core.mesh import Asset, Mesh
-from ..hub.pipeline_utils import PipelineOutput
+from ..utils.mesh import Asset, Mesh
+from .pipeline_utils import PipelineOutput
 
 
 @dataclass

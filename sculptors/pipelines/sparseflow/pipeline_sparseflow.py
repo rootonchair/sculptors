@@ -17,12 +17,12 @@ from typing import Callable, List, Optional, Union
 
 import torch
 
-from ...core.mesh import Asset, Material, Mesh
-from ...core.sdf import SDFGrid
+from ...utils.mesh import Asset, Material, Mesh
+from ...utils.sdf import SDFGrid
 from ...geom.extract import extract_surface
 from ...geom.sdf import _triangle_samples, normalize_to_unit_cube
 from ...geom.uv import uv_unwrap
-from ...hub.pipeline_utils import Pipeline
+from ..pipeline_utils import Pipeline
 from ...raster.bake import bake_texture
 from ...samplers.guidance import classifier_free_guidance
 from ...sparse import SparseTensor, sample_sparse_field
