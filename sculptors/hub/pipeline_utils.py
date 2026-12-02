@@ -12,6 +12,11 @@ A pipeline repo is a folder per component plus ``sculptors_index.json``::
       }
     }
 
+A third item names another repo to load the component from, for weights this repo may not redistribute
+(a gated encoder: the user accepts its licence on its own page)::
+
+        "image_encoder": ["transformers", "DINOv3ViTModel", "org/gated-encoder"]
+
 Each pipeline class declares the components it uses and loads only those.
 Components may come from ``sculptors``, ``transformers`` or ``diffusers``.
 """
@@ -51,8 +56,9 @@ COMPONENT_LIBRARIES = ("sculptors", "transformers", "diffusers")
 
 
 def _resolve_class(entry):
-    """Class for an index entry: ``[library, class]``, or a bare class name meaning sculptors."""
-    library, name = ("sculptors", entry) if isinstance(entry, str) else entry
+    """Class for an index entry: ``[library, class]``, ``[library, class, repo]``, or a bare class name
+    meaning sculptors."""
+    library, name = ("sculptors", entry) if isinstance(entry, str) else entry[:2]
     if library not in COMPONENT_LIBRARIES:
         raise ValueError(f"components can only come from {COMPONENT_LIBRARIES}, got {library!r}")
     try:
@@ -118,17 +124,27 @@ class Pipeline:
                    if n not in overrides and not declared.get(n) and n not in cls.optional_components]
         if missing:
             raise ValueError(f"{repo!r} has no component(s) {missing} required by {cls.__name__}; pass them to from_pretrained")
-        if to_load and not os.path.isdir(os.path.join(root, to_load[0])):
-            root = resolve_repo(repo, allow_patterns=[INDEX_NAME] + [f"{n}/*" for n in to_load], **hub_kwargs)
+        external = {n: declared[n][2] for n in to_load if not isinstance(declared[n], str) and len(declared[n]) > 2}
+        local = [n for n in to_load if n not in external]
+        if local and not os.path.isdir(os.path.join(root, local[0])):
+            root = resolve_repo(repo, allow_patterns=[INDEX_NAME] + [f"{n}/*" for n in local], **hub_kwargs)
+        other_repo = {k: v for k, v in hub_kwargs.items() if k != "revision"}  # the revision is this repo's, not theirs
         components = dict(overrides)
         for name in to_load:
             library, comp_cls = _resolve_class(declared[name])
+            if name in external and not (isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module)):
+                raise ValueError(f"{name}: only models can be loaded from another repo")
             if library != "sculptors":  # transformers / diffusers models load from their own folder
                 # The dtype is applied after loading: the keyword for it differs between transformers versions.
                 extra = {"variant": variant} if variant is not None else {}
-                components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
+                if name in external:  # weights only: a repo named by downloaded data must not be unpickled
+                    components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra).eval()
+                else:
+                    components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
                 if dtype is not None and dtype != "auto":
                     components[name] = components[name].to(dtype)
+            elif name in external:
+                components[name] = comp_cls.from_pretrained(external[name], dtype=dtype, variant=variant, **other_repo)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, Pipeline):
                 components[name] = comp_cls.from_pretrained(os.path.join(root, name), dtype=dtype, variant=variant)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module):

@@ -42,9 +42,12 @@ def _locate(path: str, main: str, **hub_kwargs) -> str:
     return os.path.join(resolve_repo(f"{org}/{name}", allow_patterns=[rest + ".json", rest + ".safetensors"], **hub_kwargs), rest)
 
 
-def _convert_components(args: dict, src: str, output_dir: str, models_map: dict, **hub_kwargs) -> dict:
+def _convert_components(args: dict, src: str, output_dir: str, models_map: dict, link_encoder: bool = False, **hub_kwargs) -> dict:
     """Write the models, the image encoder and the sampler of an original TRELLIS.2-style ``pipeline.json``
-    into ``output_dir`` and return their index entries. Pixal3D's repo has the same layout."""
+    into ``output_dir`` and return their index entries. Pixal3D's repo has the same layout.
+
+    ``link_encoder``: leave the image encoder out and name its repo in the index instead. For a folder that
+    will be published: DINOv3 is gated under its own licence and is not ours to redistribute."""
     from .. import models
     from ..samplers import FlowMatchEulerSampler
 
@@ -85,21 +88,28 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
         components[name] = ["sculptors", cls_name]
 
     # DINOv3 stays a transformers model in its own folder.
-    encoder = resolve_repo(args["image_cond_model"]["args"]["model_name"], allow_patterns=["config.json", "model.safetensors"], **hub_kwargs)
-    os.makedirs(os.path.join(output_dir, "image_encoder"), exist_ok=True)
-    for file in ("config.json", "model.safetensors"):
-        _place(os.path.join(encoder, file), os.path.join(output_dir, "image_encoder", file))
+    encoder_entry = ["transformers", "DINOv3ViTModel"]
+    encoder_repo = args["image_cond_model"]["args"]["model_name"]
+    if link_encoder:
+        encoder_entry.append(encoder_repo)
+    else:
+        encoder = resolve_repo(encoder_repo, allow_patterns=["config.json", "model.safetensors"], **hub_kwargs)
+        os.makedirs(os.path.join(output_dir, "image_encoder"), exist_ok=True)
+        for file in ("config.json", "model.safetensors"):
+            _place(os.path.join(encoder, file), os.path.join(output_dir, "image_encoder", file))
 
     for stage in ("sparse_structure_sampler", "shape_slat_sampler", "tex_slat_sampler"):
         if args[stage]["name"] != "FlowEulerGuidanceIntervalSampler":
             raise ValueError(f"unsupported sampler {args[stage]['name']}")
     # Shift, steps and guidance differ per stage; they are the defaults of the pipeline's stage methods.
     FlowMatchEulerSampler(timestep_scale=1000.0).save_pretrained(os.path.join(output_dir, "sampler"))
-    return {"image_encoder": ["transformers", "DINOv3ViTModel"], **components, "sampler": ["sculptors", "FlowMatchEulerSampler"]}
+    return {"image_encoder": encoder_entry, **components, "sampler": ["sculptors", "FlowMatchEulerSampler"]}
 
 
-def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **hub_kwargs) -> str:
-    """Convert an original TRELLIS.2 repo (Hub id or local folder) and return the sculptors pipeline folder."""
+def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, link_encoder: bool = False, **hub_kwargs) -> str:
+    """Convert an original TRELLIS.2 repo (Hub id or local folder) and return the sculptors pipeline folder.
+
+    ``link_encoder``: see ``_convert_components``; pass it with an ``output_dir`` of its own."""
     from ..pipelines.trellis2 import Trellis2ImageProcessor
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
@@ -110,7 +120,7 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, **
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
-    components = _convert_components(args, src, output_dir, _MODELS, **hub_kwargs)
+    components = _convert_components(args, src, output_dir, _MODELS, link_encoder, **hub_kwargs)
     Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
     index = {
         "_class_name": "Trellis2Pipeline",

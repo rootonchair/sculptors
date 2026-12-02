@@ -291,6 +291,32 @@ def test_transformers_image_encoder_component(tiny_pipe, image, tmp_path):
     assert sc.SparseFlowShapePipeline.from_pretrained(str(tmp_path), dtype=torch.float64).image_encoder.dtype == torch.float64
 
 
+def test_component_from_another_repo(tiny_pipe, image, tmp_path):
+    """An index entry with a third item loads that component from the repo it names, not from this one."""
+    import shutil
+
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Dinov2Config(hidden_size=48, num_hidden_layers=1, num_attention_heads=4, image_size=32, patch_size=8)
+    torch.manual_seed(0)
+    dino = transformers.Dinov2Model(config).eval()
+    shape = sc.SparseFlowShapePipeline(**{**tiny_pipe.shape_pipeline.components, "image_encoder": dino})
+    run = lambda p: p(image=image, generator=torch.Generator().manual_seed(0), **STEPS).meshes[0]
+    repo, encoder = tmp_path / "repo", tmp_path / "encoder"
+    shape.save_pretrained(str(repo))
+    shutil.move(repo / "image_encoder", encoder)
+    path = repo / "sculptors_index.json"
+    index = json.load(open(path))
+    index["components"]["image_encoder"] = ["transformers", "Dinov2Model", str(encoder)]
+    path.write_text(json.dumps(index))
+    loaded = sc.SparseFlowShapePipeline.from_pretrained(str(repo))
+    assert isinstance(loaded.image_encoder, transformers.Dinov2Model) and not loaded.image_encoder.training
+    assert torch.equal(run(loaded).vertices, run(shape).vertices)
+    index["components"]["sampler"] = ["sculptors", "FlowMatchEulerSampler", str(encoder)]
+    path.write_text(json.dumps(index))
+    with pytest.raises(ValueError, match="only models"):
+        sc.SparseFlowShapePipeline.from_pretrained(str(repo))
+
+
 def test_index_rejects_unknown_library(tiny_repo, tmp_path):
     import shutil
 

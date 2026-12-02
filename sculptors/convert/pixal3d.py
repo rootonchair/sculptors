@@ -39,10 +39,11 @@ def convert_naf(output_dir: str, checkpoint: Optional[str] = None) -> None:
 
 
 def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf_checkpoint: Optional[str] = None,
-                    **hub_kwargs) -> str:
+                    link_encoder: bool = False, **hub_kwargs) -> str:
     """Convert an original Pixal3D repo (Hub id or local folder) and return the sculptors pipeline folder.
 
-    ``naf_checkpoint``: a local copy of NAF's ``naf_release.pth``, for machines without access to GitHub."""
+    ``naf_checkpoint``: a local copy of NAF's ``naf_release.pth``, for machines without access to GitHub.
+    ``link_encoder``: leave DINOv3 out and name its repo in the index (for a folder that will be published)."""
     from ..pipelines.trellis2 import Trellis2ImageProcessor
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
@@ -54,7 +55,7 @@ def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
     models = {name: entry for name, entry in _MODELS.items() if entry[0] in args["models"]}
-    components = _convert_components(args, src, output_dir, models, **hub_kwargs)
+    components = _convert_components(args, src, output_dir, models, link_encoder, **hub_kwargs)
     convert_naf(os.path.join(output_dir, "feature_upsampler"), naf_checkpoint)
     Trellis2ImageProcessor(crop_scale=1.1).save_pretrained(os.path.join(output_dir, "processor"))
     index = {
