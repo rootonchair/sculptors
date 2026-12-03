@@ -337,6 +337,7 @@ class BiRefNet(BackgroundRemoverMixin, ModelMixin):
         self.decoder = _Decoder(channels)
 
     def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
+        """Normalised images (B, 3, H, W), sides multiples of 32 -> foreground logits (B, 1, H, W)."""
         x = pixel_values.to(self.bb.patch_embed.proj.weight.dtype)
         if x.shape[-2] % 32 or x.shape[-1] % 32:
             raise ValueError(f"height and width must be multiples of 32, got {tuple(x.shape[-2:])}")

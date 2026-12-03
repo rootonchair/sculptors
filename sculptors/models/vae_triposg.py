@@ -139,4 +139,5 @@ class TripoSGVAE(ModelMixin):
         return torch.cat(out, 1)
 
     def decode(self, latents: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:
+        """Signed field values (B, Q) at ``points`` (B, Q, 3) for latents (B, T, C): ``decode_latents`` then ``query``."""
         return self.query(self.decode_latents(latents), points, chunk_size)

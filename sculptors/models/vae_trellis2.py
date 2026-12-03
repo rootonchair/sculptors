@@ -81,6 +81,7 @@ class Trellis2StructureDecoder(ModelMixin):
         self.out_layer = nn.Sequential(_ChannelLayerNorm(channels[-1]), nn.SiLU(), nn.Conv3d(channels[-1], out_channels, 3, padding=1))
 
     def forward(self, latents: torch.Tensor) -> torch.Tensor:
+        """Structure latent (B, latent_channels, R, R, R) -> occupancy logits (B, 1, 4R, 4R, 4R), float32."""
         dtype = self.input_layer.weight.dtype
         h = self.middle_block(self.input_layer(latents.to(dtype)).to(self.torso_dtype))
         for block in self.blocks:
@@ -200,9 +201,11 @@ class Trellis2SparseDecoder(ModelMixin):
             self.blocks.append(nn.ModuleList(level))
 
     def normalize(self, latents: torch.Tensor) -> torch.Tensor:
+        """Decoder latents -> the normalised latents the flow models work on (``latent_mean``, ``latent_std``)."""
         return (latents.float() - self.latent_mean.float().to(latents.device)) / self.latent_std.float().to(latents.device)
 
     def denormalize(self, latents: torch.Tensor) -> torch.Tensor:
+        """Normalised latents from a flow model -> the latents this decoder takes."""
         return latents.float() * self.latent_std.float().to(latents.device) + self.latent_mean.float().to(latents.device)
 
     def _run(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]], levels: int) -> Tuple[SparseTensor, List[torch.Tensor]]:

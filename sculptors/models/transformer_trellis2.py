@@ -196,6 +196,17 @@ class Trellis2FlowTransformer(ModelMixin):
 
     def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
                 coords: torch.Tensor, projected_states: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        Args:
+            hidden_states: (B, L, in_channels) noisy voxel tokens.
+            timestep: scalar or (B,), in [0, 1000].
+            encoder_hidden_states: (B, T, cond_channels) image tokens.
+            coords: (L, 3) integer voxel coordinates of the tokens, shared by the batch.
+            projected_states: (B, L, proj_channels) image features at each token's projection into the
+                image; required by, and only by, a model built with ``proj_channels`` (Pixal3D).
+
+        Returns the predicted velocity, (B, L, out_channels).
+        """
         if (projected_states is None) != (self.proj_channels is None):
             raise ValueError("projected_states is required by, and only by, a model with proj_channels")
         dtype, torso = self.input_layer.weight.dtype, self.torso_dtype

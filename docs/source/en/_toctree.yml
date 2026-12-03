@@ -1,0 +1,48 @@
+- sections:
+  - local: index
+    title: sculptors
+  - local: installation
+    title: Installation
+  - local: quicktour
+    title: Quicktour
+  title: Get started
+- sections:
+  - local: api/pipelines/overview
+    title: Overview
+  - local: api/pipelines/triposg
+    title: TripoSG
+  - local: api/pipelines/trellis2
+    title: TRELLIS.2
+  - local: api/pipelines/pixal3d
+    title: Pixal3D
+  - local: api/pipelines/classical_retopology
+    title: Classical retopology
+  - local: api/pipelines/image_to_clean_asset
+    title: Image to clean asset
+  title: Pipelines
+- sections:
+  - local: api/models/overview
+    title: Overview
+  - local: api/models/triposg_transformer
+    title: TripoSGTransformer
+  - local: api/models/triposg_vae
+    title: TripoSGVAE
+  - local: api/models/trellis2_flow_transformer
+    title: Trellis2FlowTransformer
+  - local: api/models/trellis2_decoders
+    title: TRELLIS.2 decoders
+  - local: api/models/naf_upsampler
+    title: NAFUpsampler
+  - local: api/models/birefnet
+    title: BiRefNet
+  title: Models
+- sections:
+  - local: api/mesh
+    title: Mesh and Material
+  - local: api/outputs
+    title: Outputs
+  - local: api/processors
+    title: Processors
+  - local: api/samplers
+    title: Samplers
+  title: Main classes
