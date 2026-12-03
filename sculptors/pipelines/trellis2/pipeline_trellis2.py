@@ -6,7 +6,7 @@ voxels and decodes it to a mesh; stage 3 samples a texture latent and decodes it
 PBR attributes on the surface voxels.
 
 The three stages are checked against the original (see the README). The output is a mesh plus
-PBR attributes on voxels; baking those into textures is not ported yet.
+PBR attributes on voxels; ``Trellis2Output.to_asset`` (or ``output_type="asset"``) bakes those into textures.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ...geom.simplify import _has_fast_simplification, _has_meshoptimizer, _has_
 from ...geom.topology import fill_holes, remove_small_components
 from ...geom.uv import uv_unwrap
 from ...raster.bake import bake_voxels
+from ..outputs import AssetOutput
 from ..pipeline_utils import Pipeline, PipelineOutput
 from ...samplers import FlowMatchEulerSampler
 from ...sparse.tensor import SparseTensor
@@ -330,42 +331,72 @@ class Trellis2Pipeline(ImageConditionMixin, Pipeline):
             out, _ = dec(tex_slat.replace(tex_slat.feats.to(dec.dtype)), guide_subs=subs)
         return out.coords[:, 1:].cpu(), (out.feats.float() * 0.5 + 0.5).cpu()
 
+    output_types = ("mesh", "asset")
+
+    @staticmethod
+    def _overrides(output_type: str, num_inference_steps: Optional[int], guidance_scale: Optional[float],
+                   callback_on_step_end: Optional[Callable]) -> Tuple[dict, dict]:
+        """Keyword arguments for the stage methods from the ``__call__`` settings: (for every sampling, for the
+        structure and shape samplings). A setting left at None is not passed, so each stage keeps its default."""
+        if output_type not in Trellis2Pipeline.output_types:
+            raise ValueError(f"unknown output_type {output_type!r}")
+        common = {} if num_inference_steps is None else {"num_inference_steps": num_inference_steps}
+        if callback_on_step_end is not None:
+            common["callback_on_step_end"] = callback_on_step_end
+        return common, common if guidance_scale is None else {**common, "guidance_scale": guidance_scale}
+
+    def _output(self, out: "Trellis2Output", output_type: str, face_count: int, texture_size: int, return_dict: bool):
+        if output_type == "asset":
+            out = AssetOutput([out.to_asset(i, face_count, texture_size, device=self.device) for i in range(len(out.meshes))])
+        return out if return_dict else out.to_tuple()
+
     @torch.no_grad()
-    def __call__(self, image, pipeline_type: str = "1024_cascade", generator: Optional[torch.Generator] = None,
-                 max_num_tokens: int = 49152, texture: bool = True, return_dict: bool = True):
+    def __call__(self, image, pipeline_type: str = "1024_cascade", num_inference_steps: Optional[int] = None,
+                 guidance_scale: Optional[float] = None, generator: Optional[torch.Generator] = None,
+                 max_num_tokens: int = 49152, texture: bool = True, output_type: str = "mesh", face_count: int = 200_000,
+                 texture_size: int = 2048, return_dict: bool = True, callback_on_step_end: Optional[Callable] = None):
         """
         Args:
             image: one image (PIL, array or tensor). RGBA images use their alpha as the object mask; other images
                 get one from the ``background_remover`` component when the pipeline has it.
             pipeline_type: ``"512"`` (one sampling at 512), ``"1024"`` (one sampling at 1024 on a 64^3 structure),
                 ``"1024_cascade"`` (512 then 1024, the original's default) or ``"1536_cascade"``.
+            num_inference_steps: steps of every sampling (structure, shape, texture). Default: the original's 12.
+            guidance_scale: guidance of the structure and shape samplings. Default: the original's 7.5. The
+                texture sampling is unguided in the original and stays so; call ``sample_texture`` to change it.
             max_num_tokens: token limit of the cascade's second sampling; see ``sample_shape``.
             texture: also run the texture stage. Without it ``voxel_coords`` and ``voxel_attrs`` are empty.
+            output_type: ``"mesh"`` returns a ``Trellis2Output``: the decoder's raw mesh and the PBR voxels.
+                ``"asset"`` returns an ``AssetOutput`` with the export-ready result of ``Trellis2Output.to_asset``
+                (``face_count`` triangles, ``texture_size`` textures); it adds the export time to the call.
+            callback_on_step_end: ``fn(pipe, step, timestep, {"latents"})`` after every step of every sampling;
+                ``step`` restarts at 0 for each sampling. May return ``{"latents": ...}``.
 
-        Sampling settings are the original's defaults; call the stage methods to change them.
+        Other sampling settings (rescale, interval, shift) are the original's; call the stage methods to change them.
         """
         if pipeline_type not in ("512", "1024", "1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
+        every, guided = self._overrides(output_type, num_inference_steps, guidance_scale, callback_on_step_end)
         if len(self.processor.as_list(image)) != 1:
             raise ValueError("TRELLIS.2 generates one shape per call: pass a single image")
         masks = self.remove_background(self.processor.as_list(image))  # once for both conditioning sizes
         cond = self.encode_image(image, 512, masks)
         cond_hr = self.encode_image(image, 1024, masks) if pipeline_type != "512" else None
-        coords, _ = self.sample_structure(cond, 64 if pipeline_type == "1024" else 32, generator=generator)
+        coords, _ = self.sample_structure(cond, 64 if pipeline_type == "1024" else 32, generator=generator, **guided)
         if pipeline_type == "512":
-            slat, resolution = self.sample_shape(cond, coords, generator=generator)
+            slat, resolution = self.sample_shape(cond, coords, generator=generator, **guided)
             tex_flow, tex_cond = self.texture_flow_512, cond
         elif pipeline_type == "1024":
-            slat, resolution = self.sample_shape(cond_hr, coords, generator=generator, flow=self.shape_flow_1024)
+            slat, resolution = self.sample_shape(cond_hr, coords, generator=generator, flow=self.shape_flow_1024, **guided)
             tex_flow, tex_cond = self.texture_flow_1024, cond_hr
         else:
             target = 1024 if pipeline_type == "1024_cascade" else 1536
-            slat, resolution = self.sample_shape(cond, coords, cond_hr, target, max_num_tokens, generator=generator)
+            slat, resolution = self.sample_shape(cond, coords, cond_hr, target, max_num_tokens, generator=generator, **guided)
             tex_flow, tex_cond = self.texture_flow_1024, cond_hr
         mesh, subs, _ = self.decode_shape(slat, resolution)
         voxel_coords, voxel_attrs = [], []
         if texture:
-            c, a = self.decode_texture(self.sample_texture(tex_cond, slat, tex_flow, generator=generator), subs)
+            c, a = self.decode_texture(self.sample_texture(tex_cond, slat, tex_flow, generator=generator, **every), subs)
             voxel_coords, voxel_attrs = [c], [a]
-        out = Trellis2Output([mesh], voxel_coords, voxel_attrs, [resolution])
-        return out if return_dict else out.to_tuple()
+        return self._output(Trellis2Output([mesh], voxel_coords, voxel_attrs, [resolution]), output_type, face_count,
+                            texture_size, return_dict)

@@ -7,7 +7,7 @@ account needs access to) and converts them. An image with an alpha channel is us
 For any other image the background is removed with BiRefNet (another 0.4 GB on first use).
 ``--fov`` is the horizontal field of view of the camera that took the picture, in degrees: the model was
 trained with the true one, and the original estimates it with MoGe-2. Without it 49 degrees is assumed.
-Needs a CUDA GPU; ``pip install -e ".[mesh,transformers]"`` for the simplifier.
+Measured on a CUDA GPU (6-11 GB peak); ``pip install -e ".[mesh,transformers]"`` for the simplifier and the image encoder.
 """
 
 import argparse

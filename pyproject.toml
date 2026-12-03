@@ -22,8 +22,8 @@ dependencies = [
 # (it compiles locally), so it stays optional and a NumPy QEM is the default.
 mesh = ["xatlas", "trimesh", "scikit-image", "pyfqmr"]
 fast = ["meshoptimizer", "xatlas"]
-# Pipelines whose image encoder is a transformers model (TripoSG: DINOv2).
-transformers = ["transformers>=4.45"]
+# Pipelines whose image encoder is a transformers model: TripoSG (DINOv2), TRELLIS.2 and Pixal3D (DINOv3, added in 4.56).
+transformers = ["transformers>=4.56"]
 dev = ["pytest", "xatlas", "trimesh"]
 
 [project.scripts]

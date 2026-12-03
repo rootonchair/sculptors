@@ -364,6 +364,26 @@ def test_serve_generate(server, image, tmp_path):
     assert a["outputs"][0]["data"] == b["outputs"][0]["data"]  # same seed, same bytes
 
 
+def test_serve_asks_for_the_asset(image, sphere):
+    """A pipeline that can return an export-ready asset is asked for it: its default output is a raw mesh."""
+    from sculptors.pipelines.pipeline_utils import Pipeline
+    from sculptors.serve.server import describe, run_request
+
+    class Raw(Pipeline):
+        output_types = ("mesh", "asset")
+
+        def __call__(self, image, face_count: int = 100, output_type: str = "mesh", return_dict: bool = True):
+            assert output_type == "asset" and face_count == 7
+            return sc.AssetOutput([Asset(sphere)])
+
+    buf = io.BytesIO()
+    image.save(buf, "PNG")
+    body = {"inputs": {"image": base64.b64encode(buf.getvalue()).decode()}, "parameters": {"face_count": 7}}
+    assert "output_type" not in describe(Raw())["parameters"]
+    out = run_request(Raw(), body)["outputs"]
+    assert len(out) == 1 and out[0]["num_faces"] == sphere.num_faces
+
+
 def test_serve_rejects_bad_requests(server):
     assert post(server + "/v1/generate", {"inputs": {}})[0] == 400
     assert post(server + "/v1/generate", {"inputs": {"image": "/etc/passwd"}})[0] == 400

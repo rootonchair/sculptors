@@ -125,6 +125,8 @@ def run_request(pipe: Pipeline, body: Dict[str, Any]) -> Dict[str, Any]:
     fmt = str(body.get("output_format", "glb")).lower()
     if fmt not in info["output_formats"]:
         raise RequestError(f"unknown output_format {fmt!r}")
+    if "asset" in getattr(pipe, "output_types", ()):  # the export-ready result, not a raw intermediate mesh
+        kwargs["output_type"] = "asset"
     start = time.time()
     results = pipe(**kwargs).to_tuple()[0]
     outputs = [_encode(r, fmt) for r in results if isinstance(r, (Mesh, Asset))]

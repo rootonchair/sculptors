@@ -1,9 +1,10 @@
 # sculptors
 
 One diffusers-style API for open 3D generation models, from `from_pretrained` to an exported mesh.
-Installs on a stock PyTorch with nothing compiled: every sparse and mesh op has a pure PyTorch / NumPy / SciPy implementation.
+None of the models needs a compiled extension of its original repo: every sparse and mesh op has a pure PyTorch / NumPy / SciPy implementation, and the base install is pure Python on a stock PyTorch.
+The ported models load their image encoder through `transformers` (an extra), and exporting a TRELLIS.2 or Pixal3D shape needs an edge-collapse simplifier such as `pyfqmr`, which ships compiled wheels (the `mesh` extra).
 
-This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`) and the first ported model, TripoSG.
+This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`) and three ported generators: TripoSG, TRELLIS.2 and Pixal3D, plus BiRefNet for background removal.
 The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 
 ## Status
@@ -14,9 +15,9 @@ The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 | Sparse backend | Reference backend: submanifold and strided conv, down/up-sampling, reference-guided subdivide, full / windowed / serialized self-attention, cross-attention; backend registry and `set_backend` | Accelerated backends (spconv, FlexGEMM, fVDB, flash-attention) |
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
-| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, converters for original checkpoints (TripoSG) | LoRA |
-| Pipelines | **`TripoSGPipeline`** (image → mesh, original weights), `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 92 tests plus 80 parity tests (`pytest -m parity`) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
+| Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `ClassicalRetopologyPipeline` (no weights), the SparseFlow reference family, `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)` | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
+| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 107 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -35,11 +36,12 @@ A model counts as supported only with a parity test against its reference repo. 
 pip install -e .            # torch, numpy, scipy, pillow, huggingface_hub, safetensors
 pip install -e ".[mesh]"    # + xatlas, trimesh, scikit-image, pyfqmr
 pip install -e ".[fast]"    # + meshoptimizer (see the note below)
-pip install -e ".[transformers]"   # for pipelines with a transformers image encoder (TripoSG)
+pip install -e ".[transformers]"   # the image encoders of TripoSG (DINOv2), TRELLIS.2 and Pixal3D (DINOv3)
 sculptors env               # versions, accelerator, optional packages found
 ```
 
 Without the extras, UV unwrapping uses the built-in projection charts and decimation a NumPy QEM (vertex clustering on meshes too large for it).
+For TRELLIS.2 and Pixal3D install `".[mesh,transformers]"`: their raw meshes have millions of faces, and without `pyfqmr` the export falls back to vertex clustering, which tears holes.
 
 ## TripoSG: image to mesh
 
@@ -102,12 +104,14 @@ On CUDA the lattice is built and queried on the GPU; it gives the same mesh as t
 
 ```python
 pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")   # 15 GB plus DINOv3, converted on first load
-pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–11 GB
+pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–9 GB
 out  = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0))
 mesh = out.meshes[0]                                     # geometry in [-0.5, 0.5]^3, several million faces at 1024
 coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]  # base colour, metallic, roughness, alpha on a 1024^3 grid
 sc.export_to_glb(out.to_asset(device="cuda"), "object.glb")   # 200k faces, 2048 PBR textures
 ```
+
+`pipe(image=..., output_type="asset").assets[0]` does the last step inside the call and returns the textured asset alone. `num_inference_steps` and `guidance_scale` change the samplings (12 steps and 7.5 by default, as in the original); one image per call.
 
 `pipeline_type` is `"1024_cascade"` (default), `"512"`, `"1536_cascade"` or `"1024"`, the original's four types. `"1024"` samples once with the 1024 models on a 64³ structure; it ran on one photo (65 s, 15 GB peak) and was not compared with the original, though each model it uses was.
 
@@ -223,7 +227,7 @@ import torch, sculptors as sc
 
 pipe  = sc.Pipeline.from_pretrained("path/or/repo", dtype=torch.bfloat16).to("cuda")   # class read from sculptors_index.json
 image = sc.load_image("chair.png")
-asset = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).assets[0]
+asset = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).assets[0]   # a SparseFlow repo; see the table below
 sc.export_to_glb(asset, "chair.glb")
 
 # Stage by stage; each pipeline loads only its own components.
@@ -243,7 +247,13 @@ To try this without weights, `examples/sparseflow_random_weights.py` builds a ti
 
 Models with weights are pipeline components, as in diffusers: the image encoder (`image_encoder`, e.g. a DINO model loaded from `transformers`) and the optional background remover (`background_remover`, anything with `predict_masks`). The processor holds no weights. The remover runs only on images without an alpha channel.
 
-Every generator pipeline takes `num_inference_steps`, `guidance_scale`, `generator`, `output_type`, `return_dict` and `callback_on_step_end`. There is no `seed` argument.
+Every generator pipeline takes `num_inference_steps`, `guidance_scale`, `generator`, `return_dict` and `callback_on_step_end`. There is no `seed` argument. What differs:
+
+| Pipeline | Images per call | `output_type` | Result |
+| --- | --- | --- | --- |
+| TripoSG | one or a list | `"mesh"` (default), `"sdf"`, `"latent"` | `.meshes` |
+| TRELLIS.2, Pixal3D | one | `"mesh"` (default), `"asset"` | `.meshes` with `.voxel_coords` and `.voxel_attrs`, or `.assets` with `"asset"` |
+| SparseFlow (no trained weights) | one or a list | none on the combined pipeline | `.assets` |
 
 ## Processors, one-liner, server
 
@@ -262,7 +272,7 @@ clean  = retopo("scan.obj", face_count=6000)
 sculptors serve path/or/repo --port 8000        # or: sculptors serve classical-retopology
 ```
 
-`POST /v1/generate` takes `{"inputs": {"image" | "mesh": <base64>}, "parameters": {...}, "seed": 0, "output_format": "glb"}` for every pipeline; `GET /v1/pipeline` lists what the loaded pipeline accepts. Files travel inline; the server does not read paths or fetch URLs from requests.
+`POST /v1/generate` takes `{"inputs": {"image" | "mesh": <base64>}, "parameters": {...}, "seed": 0, "output_format": "glb"}` for every pipeline; `GET /v1/pipeline` lists what the loaded pipeline accepts. A TRELLIS.2 or Pixal3D pipeline answers with the exported asset (`face_count` and `texture_size` are parameters); the server was tested with the small reference pipelines, not with those two. Files travel inline; the server does not read paths or fetch URLs from requests.
 
 ## Sparse backend
 
@@ -278,7 +288,7 @@ Sparse conv and attention are tested against dense `Conv3d` and SDPA to 1e-5. `e
 
 ## Adding a model
 
-TripoSG is the worked example. Model classes with a config (`ModelMixin`), a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card.
+TripoSG is the worked example. Model classes with a config (`ModelMixin`), a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
 
 ## Tests
 

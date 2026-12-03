@@ -10,7 +10,7 @@ the same features upsampled by NAF. The generated shape therefore lines up with 
 from __future__ import annotations
 
 import math
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import numpy as np
 import PIL.Image
@@ -143,8 +143,10 @@ class Pixal3DPipeline(Trellis2Pipeline):
 
     @torch.no_grad()
     def __call__(self, image, fov: Optional[float] = None, mesh_scale: float = 1.0, pipeline_type: str = "1536_cascade",
+                 num_inference_steps: Optional[int] = None, guidance_scale: Optional[float] = None,
                  generator: Optional[torch.Generator] = None, max_num_tokens: int = 49152, texture: bool = True,
-                 return_dict: bool = True):
+                 output_type: str = "mesh", face_count: int = 200_000, texture_size: int = 2048, return_dict: bool = True,
+                 callback_on_step_end: Optional[Callable] = None):
         """
         Args:
             image: one image (PIL, array or tensor). RGBA images use their alpha as the object mask; other images
@@ -155,9 +157,12 @@ class Pixal3DPipeline(Trellis2Pipeline):
             pipeline_type: ``"1024_cascade"`` or ``"1536_cascade"`` (the original's default).
             max_num_tokens: token limit of the second shape sampling; see ``Trellis2Pipeline.sample_shape``.
             texture: also run the texture stage. Without it ``voxel_coords`` and ``voxel_attrs`` are empty.
+            num_inference_steps, guidance_scale, output_type, face_count, texture_size, callback_on_step_end:
+                as in ``Trellis2Pipeline.__call__``.
         """
         if pipeline_type not in ("1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
+        every, guided = self._overrides(output_type, num_inference_steps, guidance_scale, callback_on_step_end)
         fov = DEFAULT_FOV if fov is None else float(fov)
         if not 0 < fov < math.pi:
             raise ValueError("fov is the horizontal field of view in radians")
@@ -169,20 +174,20 @@ class Pixal3DPipeline(Trellis2Pipeline):
         g = torch.arange(r)
         grid = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
         cond = self.project_features(self.encode_image(image, 512, masks), grid, r, **camera)
-        coords, _ = self.sample_structure(cond, 32, generator=generator)
+        coords, _ = self.sample_structure(cond, 32, generator=generator, **guided)
 
         cond = self.project_features(self.encode_image(image, 512, masks, upsample=512), coords, 32, **camera)
         hr = self.encode_image(image, 1024, masks, upsample=512)
         slat, resolution = self.sample_shape(
             cond, coords, lambda voxels, res: self.project_features(hr, voxels, res // 16, **camera),
-            1024 if pipeline_type == "1024_cascade" else 1536, max_num_tokens, generator=generator)
+            1024 if pipeline_type == "1024_cascade" else 1536, max_num_tokens, generator=generator, **guided)
         del cond, hr
         mesh, subs, _ = self.decode_shape(slat, resolution)
         voxel_coords, voxel_attrs = [], []
         if texture:
             cond = self.project_features(self.encode_image(image, 1024, masks, upsample=1024), slat.coords[:, 1:],
                                          resolution // 16, **camera)
-            c, a = self.decode_texture(self.sample_texture(cond, slat, generator=generator), subs)
+            c, a = self.decode_texture(self.sample_texture(cond, slat, generator=generator, **every), subs)
             voxel_coords, voxel_attrs = [c], [a]
-        out = Pixal3DOutput([mesh], voxel_coords, voxel_attrs, [resolution])
-        return out if return_dict else out.to_tuple()
+        return self._output(Pixal3DOutput([mesh], voxel_coords, voxel_attrs, [resolution]), output_type, face_count,
+                            texture_size, return_dict)

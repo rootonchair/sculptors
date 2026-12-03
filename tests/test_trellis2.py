@@ -210,6 +210,51 @@ def test_full_pipeline_runs_with_tiny_models():
     assert res == 1024 and single.feats.shape == (coords.shape[0], 4) and single.resolution == 64
 
 
+def test_call_takes_the_common_settings(monkeypatch):
+    """``__call__`` passes steps, guidance and the callback to the samplings, and ``output_type="asset"`` exports."""
+    from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
+
+    torch.manual_seed(0)
+    flow = lambda cin, cout: Trellis2FlowTransformer(resolution=32, in_channels=cin, out_channels=cout, model_channels=48,  # noqa: E731
+                                                     cond_channels=24, num_blocks=1, num_heads=4, mlp_ratio=2.0).eval()
+    pipe = Trellis2Pipeline(
+        processor=Trellis2ImageProcessor(size=32),
+        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        structure_flow=tiny_flow(),
+        structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
+        shape_flow_512=flow(4, 4), shape_decoder=tiny_decoder(out_channels=7),
+        texture_flow_512=flow(8, 4), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
+        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+    )
+    cond = torch.randn(1, 6, 24)
+    pipe.encode_image = lambda image, size=512, masks=None: cond  # the tiny encoder is not a transformers model
+    seen, sample = [], pipe._sample
+
+    def spy(model, latents, cond, coords, num_inference_steps, guidance_scale, *args, **kwargs):
+        seen.append((num_inference_steps, guidance_scale))
+        return sample(model, latents, cond, coords, num_inference_steps, guidance_scale, *args, **kwargs)
+
+    pipe._sample = spy
+    steps = []
+    run = lambda **kw: pipe(image=cutout(), pipeline_type="512", generator=torch.Generator().manual_seed(0), **kw)  # noqa: E731
+    out = run(num_inference_steps=2, guidance_scale=3.0, callback_on_step_end=lambda p, i, t, d: steps.append(i))
+    assert isinstance(out, Trellis2Output) and len(out.voxel_attrs) == 1
+    assert seen == [(2, 3.0), (2, 3.0), (2, 1.0)]  # structure, shape, texture: the texture sampling stays unguided
+    assert steps == [0, 1] * 3
+    seen.clear()
+    run()
+    assert seen == [(12, 7.5), (12, 7.5), (12, 1.0)]  # nothing passed: the stage defaults
+
+    calls = []
+    monkeypatch.setattr(Trellis2Output, "to_asset", lambda self, *a, **kw: calls.append((a, kw)) or "asset")
+    out = run(num_inference_steps=2, output_type="asset", face_count=500, texture_size=64)
+    assert isinstance(out, sc.AssetOutput) and out.assets == ["asset"]
+    assert calls == [((0, 500, 64), {"device": pipe.device})]
+    assert run(num_inference_steps=2, output_type="asset", return_dict=False) == (["asset"],)
+    with pytest.raises(ValueError, match="output_type"):
+        run(output_type="latent")
+
+
 def test_half_precision_stays_inside_the_torso(tmp_path):
     flow = tiny_flow(torso_dtype="bfloat16")
     coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)

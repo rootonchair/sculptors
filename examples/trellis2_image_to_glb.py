@@ -5,7 +5,8 @@
 The first run downloads the original weights (15 GB, plus DINOv3: a gated repo your Hugging Face
 account needs access to) and converts them. An image with an alpha channel is used as a cut-out.
 For any other image the background is removed with BiRefNet (another 0.4 GB on first use).
-Needs a CUDA GPU with about 12 GB; ``pip install -e ".[mesh,transformers]"`` for the simplifier.
+Measured on a CUDA GPU, where generating peaks at 3-9 GB; not run end to end on other devices.
+``pip install -e ".[mesh,transformers]"`` for the simplifier and the image encoder.
 """
 
 import argparse
