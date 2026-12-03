@@ -161,7 +161,7 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
                 The number of latent tokens. The released model was trained with 2048.
             resolution (`int`, *optional*, defaults to 512):
                 The number of cells per axis of the lattice the field is sampled on. 512 is the original's setting;
-                256 is several times faster and enough for a preview.
+                256 extracts faster, uses less memory and is enough for a preview.
             bounds (`float` or `Sequence[float]`, *optional*, defaults to 1.005):
                 The half extent of the sampled cube. The model's shapes lie in `[-1, 1]^3`.
             output_type (`str`, *optional*, defaults to `"mesh"`):

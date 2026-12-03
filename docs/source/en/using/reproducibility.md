@@ -71,8 +71,9 @@ The same call on the same machine with the same precision does not always give t
 
 | Setting | Result of repeating a call |
 |---|---|
-| TRELLIS.2 or Pixal3D with `dtype="auto"` | Identical. This precision is deterministic on that GPU |
-| TripoSG in float16 | Single model calls are identical |
+| TRELLIS.2 with `dtype="auto"`, `output_type="raw"` | Identical: the same raw mesh and the same voxels, bit for bit |
+| TRELLIS.2 with `dtype="auto"`, finished mesh | Not identical: the export step on CUDA is not repeatable to the bit. See below |
+| TripoSG in float16 | Identical: the same mesh, vertex for vertex |
 | Any model in float32 on CUDA | Not identical: two calls of the same model on the same input differ by about 0.4% to 1.4%, and the sampling loop amplifies that |
 | Across devices (CUDA, Apple GPU, CPU) | The same starting noise, but different rounding: similar shapes, not the same vertices |
 
@@ -80,6 +81,24 @@ Sampling amplifies small differences. For TripoSG, changing the starting noise b
 
 So for a repeatable asset, fix the generator, the precision and the device, and keep the exported file. For a test, compare shapes with a tolerance, not vertex by vertex; [`evaluate_mesh`](../api/evaluation) gives surface metrics for that.
 
-## What is not random
+## The export step
 
-Everything after sampling is deterministic given the latents: decoding, surface extraction, simplification, UV unwrapping and baking. The same raw output exported twice with the same settings gives the same mesh.
+Sampling and decoding are repeatable in the released precision, so the same seed gives the same raw output. The export step of TRELLIS.2 and Pixal3D is repeatable on the CPU and not on CUDA.
+
+Measured on one shape, exporting the same raw output twice to 100,000 faces:
+
+| Device of the export | Two exports of the same raw output | Time per export |
+|---|---|---|
+| CUDA | Close, not identical: 99,896 and 99,902 faces | 47 s |
+| CPU | Identical: the same vertices and the same texture | 329 s |
+
+Which step differs on CUDA has not been isolated. The face counts differ by a few triangles in 100,000, so the two meshes describe the same surface.
+
+For a result that is the same to the bit, generate with `output_type="raw"` and export on the CPU:
+
+```py
+out = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0), output_type="raw")
+mesh = out.postprocess()   # no device: runs on the CPU
+```
+
+For TripoSG everything after sampling is repeatable on CUDA: the same seed gave the same mesh twice.

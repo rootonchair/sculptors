@@ -204,3 +204,20 @@ def test_build_lods(sphere):
     assert lods[0] is sphere
     assert [m.num_faces for m in lods] == sorted((m.num_faces for m in lods), reverse=True)
     assert lods[2].num_faces <= sphere.num_faces * 0.26
+
+
+def test_sample_field_stays_sparse_on_a_truncated_field():
+    """A field that is flat away from the surface, with rounding noise on the plateau, must not pull the whole
+    lattice in: the automatic band is capped below the plateau."""
+    from sculptors.geom import sample_field
+
+    torch.manual_seed(0)
+
+    def field(p):
+        return (((p.norm(dim=1) - 0.6) / 0.02).clamp(-1, 1) + 1e-3 * torch.randn(p.shape[0])).half().float()
+
+    grid = sample_field(field, 1.005, 128)
+    exact = sample_field(lambda p: p.norm(dim=1) - 0.6, 1.005, 128)
+    assert grid.values.shape[0] < 1.5 * exact.values.shape[0] < 0.2 * 129 ** 3
+    mesh = sc.geom.extract_surface(grid)
+    assert sc.geom.is_watertight(mesh) and abs(float(mesh.vertices.norm(dim=1).mean()) - 0.6) < 0.01

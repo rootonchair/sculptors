@@ -40,7 +40,7 @@ sc.export_to_glb(mesh, "object.glb")
 `examples/triposg_image_to_mesh.py` is a command-line version.
 
 > [!TIP]
-> Use `torch.float16` on CUDA: sampling is about nine times faster than in float32 and uses half the memory. On an Apple GPU keep float32.
+> Use `torch.float16` on CUDA: a sampling step takes 0.16 s against 1.4 s in float32. On an Apple GPU keep float32.
 
 ### From a photo
 
@@ -99,9 +99,11 @@ With 2048 tokens and guidance on:
 
 | Device and precision | Per sampling step | Extraction at 512 | Peak memory |
 |---|---|---|---|
-| RTX PRO 6000, float16 | 0.16 s | 1–4 s (7 s at 1024) | 4.3 GB (10 GB at 1024) |
-| RTX PRO 6000, float32 | 1.4 s | 18–33 s | 8.4 GB |
-| Apple M-series laptop with 24 GB, float32 | 7 s | 180 s (100 s at 256) | not measured |
+| RTX PRO 6000, float16 | 0.16 s | 0.5 s at 256, 1.1 s at 512, 4.3 s at 1024 | 5.4 GB at 256, 6.0 GB at 512, 12.4 GB at 1024 |
+| RTX PRO 6000, float32 | 1.4 s | 18–33 s at 512, measured before the sampler fix of 2026-12-04 | 8.4 GB, likewise |
+| Apple M-series laptop with 24 GB, float32 | 7 s | 180 s at 512, 100 s at 256, measured before the same fix | not measured |
+
+The float16 figures are for one image, measured alone in a fresh process; sampling by itself peaks at 4.0 GB and the rest is the extraction lattice. A whole default call took 5.0 s at resolution 512 and 4.1 s at 256.
 
 ## TripoSGPipeline
 

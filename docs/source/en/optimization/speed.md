@@ -27,7 +27,7 @@ For TripoSG, which has no recorded release precision, pass `torch.float16`:
 | | float16 | float32 |
 |---|---|---|
 | Time per sampling step | 0.16 s | 1.4 s |
-| Surface extraction at 512 | 1–4 s | 18–33 s |
+| Surface extraction at 512 | 1.1 s | 18–33 s, measured before the sampler fix of 2026-12-04 |
 
 ## What a call costs
 
@@ -39,7 +39,7 @@ One sampling of 50 steps, then surface extraction.
 | Part | Cost | Scales with |
 |---|---|---|
 | Sampling | 0.16 s per step in float16 | `num_inference_steps`; doubled by guidance |
-| Surface extraction | 1–4 s at 512, 7 s at 1024 | `resolution` |
+| Surface extraction | 0.5 s at 256, 1.1 s at 512, 4.3 s at 1024 | `resolution` |
 | Simplification, with `face_count` | not measured | the size of the extracted mesh |
 
 </hfoption>
@@ -55,6 +55,8 @@ Three or four samplings of 12 steps each, two decoders, then the export step.
 
 Pixal3D takes 31–43 s for `"1024_cascade"` and 73 s for `"1536_cascade"`, before the export.
 
+A default call, export included, took 73 s for TRELLIS.2 and 67 s for Pixal3D with `"1024_cascade"`, on one image each.
+
 </hfoption>
 </hfoptions>
 
@@ -65,7 +67,7 @@ Pixal3D takes 31–43 s for `"1024_cascade"` and 73 s for `"1536_cascade"`, befo
 | `dtype="auto"` or float16 | 2–9 times faster | none on CUDA |
 | Fewer steps | Proportional | Quality: below the released count the result is untested |
 | `guidance_scale=1` | Half the model calls of a guided stage | Weaker adherence to the image |
-| `resolution=256` (TripoSG) | Extraction several times faster | Less surface detail |
+| `resolution=256` (TripoSG) | Extraction in 0.5 s in place of 1.1 s; sampling is unchanged | Less surface detail |
 | `pipeline_type="512"` (TRELLIS.2) | One shape sampling in place of two | Less detail |
 | `output_type="raw"` (TRELLIS.2, Pixal3D) | Skips the export step, about half the time | You export later, or use the raw output |
 | `texture=False` | Skips the texture sampling and decoder | No material |

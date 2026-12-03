@@ -37,6 +37,10 @@ def _near_surface(values: torch.Tensor, known: torch.Tensor, band: Union[None, f
     if band == "auto" and active.any():
         # How far from zero the field gets one cell away from the surface, measured where the surface was found.
         band = float(torch.quantile(values[active].abs()[:1_000_000], 0.9))
+        # A truncated field is flat beyond its truncation distance. Where a cell is wider than that, the values
+        # next to the surface are already on the plateau, and a band that high takes in every far point whose
+        # value rounding has put a hair below it: the whole lattice. Half the plateau stays inside the truncation.
+        band = min(band, 0.5 * float(values[known].abs().max()))
     if isinstance(band, float):
         active |= known & (values.abs() < band)
     return active

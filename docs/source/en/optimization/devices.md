@@ -18,7 +18,7 @@ The measurements in this documentation were taken on an RTX PRO 6000 (Blackwell)
 pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
 ```
 
-On CUDA, TripoSG builds and queries its extraction lattice on the GPU, which is where its 1–4 s extraction time comes from.
+On CUDA, TripoSG builds and queries its extraction lattice on the GPU, which is why extraction takes about a second there.
 
 ## Apple GPUs
 

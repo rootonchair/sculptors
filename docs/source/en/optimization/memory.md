@@ -4,9 +4,10 @@ The image-to-3D models are large: TRELLIS.2 has several flow transformers of 30 
 
 | Pipeline | Setting | Peak GPU memory |
 |---|---|---|
-| TripoSG | float16, resolution 512 | 4.3 GB |
-| TripoSG | float16, resolution 1024 | 10 GB |
-| TripoSG | float32, resolution 512 | 8.4 GB |
+| TripoSG | float16, resolution 256 | 5.4 GB |
+| TripoSG | float16, resolution 512 | 6.0 GB |
+| TripoSG | float16, resolution 1024 | 12.4 GB |
+| TripoSG | float32, resolution 512 | 8.4 GB, measured before the sampler fix of 2026-12-04 |
 | TRELLIS.2 | `dtype="auto"`, offloading, `"1024_cascade"` | 3–9 GB, depending on the shape |
 | TRELLIS.2 | float32, offloading, `"1024_cascade"` | 6–12 GB |
 | TRELLIS.2 | offloading, `"1024"` | 15 GB on the one shape measured |
@@ -26,7 +27,7 @@ pipe.enable_model_cpu_offload("cuda")
 
 Call it in place of `pipe.to("cuda")`, not after it. Set optional components such as `background_remover` first, so that they are offloaded as well.
 
-Use offloading for TRELLIS.2 and Pixal3D. For TripoSG, whose transformer and VAE fit together in 4.3 GB, it only costs time.
+Use offloading for TRELLIS.2 and Pixal3D. For TripoSG, whose models take 3.7 GB together in float16, it only costs time.
 
 > [!TIP]
 > Offloading needs enough CPU memory to hold every model of the pipeline at once.
@@ -50,12 +51,13 @@ Knowing which step sets the peak tells you which argument lowers it.
 <hfoptions id="peak">
 <hfoption id="TripoSG">
 
-The peak is in surface extraction, not in sampling: the VAE is queried at the points of a lattice, and both the lattice and the query batches grow with `resolution`.
+The peak is in surface extraction, not in sampling. Sampling peaks at 4.0 GB in float16, of which 3.7 GB are the weights. Extraction adds the lattice the VAE is queried on, which grows with `resolution`: 1.1 million points at 256, 4.2 million at 512, 16 million at 1024.
 
 | To lower it | Do |
 |---|---|
 | Fewer lattice points | `resolution=256` |
-| Smaller query batches | `pipe.decode_latents(latents, query_chunk_size=16_384)` after `output_type="latent"` |
+
+A smaller `query_chunk_size` in `pipe.decode_latents` did not lower the peak at 1024 in the one measurement taken: the lattice, not the query batch, sets it there.
 
 </hfoption>
 <hfoption id="TRELLIS.2 and Pixal3D">
@@ -77,8 +79,10 @@ For TRELLIS.2 and Pixal3D the export step runs on the pipeline's device. It work
 
 ```py
 out = pipe(image=image, output_type="raw")
-mesh = out.postprocess()      # on the CPU: slower, and no GPU memory
+mesh = out.postprocess()      # on the CPU: no GPU memory
 ```
+
+On the CPU the export is much slower: 329 s against 47 s on CUDA for one shape exported to 100,000 faces. It is also repeatable to the bit there, which it is not on CUDA; see [Reproducibility](../using/reproducibility#the-export-step).
 
 ## Several images
 

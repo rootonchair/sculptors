@@ -148,6 +148,10 @@ The export was compared on a bust generated with two pipeline types:
 
 The export of a bust of 19–22 million raw faces to 200,000 faces with 2048 px textures takes 48 s. The original's export takes 31–42 s on the same shape.
 
+A default call, generation and export together, took 73 s on one image whose raw mesh had 14.7 million faces, with a peak of 8.3 GB.
+
+The same seed gives the same raw output, bit for bit. The export step is repeatable on the CPU and not on CUDA; see [Reproducibility](../../using/reproducibility#the-export-step).
+
 ## Trellis2Pipeline
 
 [[autodoc]] Trellis2Pipeline

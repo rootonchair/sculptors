@@ -105,7 +105,7 @@ Measured on three images, in the released precision with offloading:
 | `"1024_cascade"` | 31–43 s | 6–8 GB |
 | `"1536_cascade"` | 73 s | 11 GB |
 
-The export step adds 38–53 s.
+The export step adds 38–53 s. A default call with `"1024_cascade"`, generation and export together, took 67 s on one image, with a peak of 5.6 GB.
 
 ## Pixal3DPipeline
 

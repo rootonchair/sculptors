@@ -51,6 +51,7 @@ A port may improve on a step where the original depends on something the library
 Stating the gaps is part of the method. At the time of writing:
 
 - `TripoSGVAE.encode` was not compared with the original.
+- The export step of TRELLIS.2 and Pixal3D is not repeatable to the bit on CUDA, so two exports of one generation differ slightly there. It is repeatable on the CPU.
 - The `"1024"` pipeline type of TRELLIS.2 ran, and each model it uses was compared, but the type as a whole was not.
 - The orientation of Pixal3D's export was reproduced from the original's code and not checked against a file exported by the original.
 - For TRELLIS.2 the reference ran with the plain PyTorch path of the original's sparse convolution, because its compiled kernels did not build on the test machine.

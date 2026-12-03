@@ -20,8 +20,8 @@ sc.export_to_glb(mesh, "object.glb")
 | Representation | a set of latent tokens decoded to a signed distance field | latents on sparse voxels | latents on sparse voxels |
 | Relation to the image | the model's canonical pose | the model's canonical pose | aligned with the image, as seen by its camera |
 | Download | 8 GB | 15 GB, plus the gated DINOv3 | 24 GB, plus the gated DINOv3 |
-| Peak GPU memory | 4.3 GB in float16 | 3–9 GB with offloading | 6–11 GB with offloading |
-| Generation time on an RTX PRO 6000 | about 8 s of sampling at 50 steps, plus 1–4 s of extraction | 37–60 s, plus about 48 s of export | 31–73 s, plus the export |
+| Peak GPU memory | 6.0 GB in float16 | 3–9 GB with offloading | 6–11 GB with offloading |
+| Generation time on an RTX PRO 6000 | 5 s for a default call | 37–60 s, plus about 48 s of export | 31–73 s, plus the export |
 | Surface | closed | closed after the export step | closed after the export step |
 
 The figures are measurements on one GPU, reported on each pipeline's page with their conditions.
@@ -103,7 +103,7 @@ TripoSG generates a list as one batch, so memory grows with its length. TRELLIS.
 
 `meshes[0]` is a [`Mesh`] that is ready to export:
 
-- It lies inside the cube `[-1, 1]^3`, y up, whichever model made it.
+- It lies inside the cube `[-1, 1]^3`, y up, whichever model made it. This was checked by eye on one result of each model.
 - It is on the CPU.
 - With TRELLIS.2 and Pixal3D it has `uvs` and a `material` with base colour, metallic and roughness textures.
 - Its `metadata` records the pipeline and the settings.
