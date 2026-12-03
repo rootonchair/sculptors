@@ -7,6 +7,7 @@ import torch
 import torch.nn.functional as F
 
 import sculptors as sc
+import sculptors.testing
 from sculptors.models.transformer_trellis2 import Trellis2FlowTransformer
 from sculptors.models.upsampler_naf import NAFUpsampler
 from sculptors.models.vae_trellis2 import Trellis2StructureDecoder
@@ -109,7 +110,7 @@ def test_stages_run_with_tiny_models():
         mlp_ratio=2.0, proj_channels=proj).eval()
     pipe = Pixal3DPipeline(
         processor=Trellis2ImageProcessor(size=32, crop_scale=1.1),
-        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=flow(8, 8, 4, 24),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4, 32, 48), shape_flow_1024=flow(4, 4, 64, 48), shape_decoder=tiny_decoder(out_channels=7),

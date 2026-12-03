@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from ..sparse import SparseCrossAttention, SparseSelfAttention, SparseTensor, coord_embedding, sinusoidal_embedding
-from .modeling_utils import ModelMixin
+from ..models.modeling_utils import ModelMixin
 
 
 class TimestepEmbedding(nn.Module):

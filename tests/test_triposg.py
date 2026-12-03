@@ -11,17 +11,18 @@ import pytest
 import torch
 
 import sculptors as sc
+import sculptors.testing
 from sculptors.geom import extract_surface, sample_field
 from sculptors.models.transformer_triposg import Attention
 from sculptors.models.vae_triposg import farthest_point_sample
-from sculptors.pipelines.outputs import LatentOutput
+from sculptors.pipelines.triposg.pipeline_triposg import TripoSGOutput
 
 
 def tiny_triposg():
     torch.manual_seed(0)
     pipe = sc.TripoSGPipeline(
         processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36),
-        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         transformer=sc.TripoSGTransformer(num_attention_heads=4, width=32, in_channels=8, num_layers=5, cross_attention_dim=24),
         vae=sc.TripoSGVAE(latent_channels=8, num_attention_heads=4, width_encoder=32, width_decoder=32,
                           num_layers_encoder=1, num_layers_decoder=1),
@@ -151,10 +152,10 @@ def test_image_processor_masks_and_no_alpha(cutout):
 
 def test_pipeline_outputs(pipe, cutout, gen):
     out = pipe(image=cutout, num_inference_steps=2, generator=gen, num_tokens=16, resolution=32, output_type="latent")
-    assert isinstance(out, LatentOutput) and out.latents.shape == (1, 16, 8)
+    assert isinstance(out, TripoSGOutput) and out.meshes is None and out.latents.shape == (1, 16, 8)
     steps = []
     grids = pipe(image=cutout, num_inference_steps=3, guidance_scale=1.0, latents=torch.randn(1, 16, 8), resolution=32,
-                 output_type="sdf", callback_on_step_end=lambda p, i, t, kw: steps.append(float(t))).sdfs
+                 output_type="sdf", callback_on_step_end=lambda p, stage, i, t, kw: steps.append(float(t))).sdfs
     assert steps == pytest.approx([1000.0, 2000 / 3, 1000 / 3]) and grids[0].is_sparse and grids[0].resolution == 33
     mesh = pipe(image=[cutout, cutout], num_inference_steps=2, generator=gen, num_tokens=16, resolution=32, return_dict=False)[0]
     assert len(mesh) == 2 and all(isinstance(m, sc.Mesh) for m in mesh)

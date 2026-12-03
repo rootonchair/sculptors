@@ -8,7 +8,7 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors import Asset, Material, Mesh
+from sculptors import Material, Mesh
 from sculptors.geom import uv_unwrap
 
 
@@ -16,21 +16,22 @@ from sculptors.geom import uv_unwrap
 def asset(sphere):
     mesh = uv_unwrap(sc.geom.decimate(sphere, 300), "per_triangle")
     mat = Material(base_color=torch.rand(16, 16, 3), metallic=torch.rand(16, 16, 1), roughness=torch.rand(16, 16, 1))
-    return Asset(mesh, mat, {"repo": "test"})
+    mesh.material, mesh.metadata = mat, {"repo": "test"}
+    return mesh
 
 
 def test_glb_roundtrip(asset, tmp_path):
     path = sc.export_to_glb(asset, str(tmp_path / "a.glb"))
     back = sc.load_mesh(path)
-    assert torch.allclose(back.vertices, asset.mesh.vertices) and torch.equal(back.faces, asset.mesh.faces)
-    assert torch.allclose(back.uvs, asset.mesh.uvs)
+    assert torch.allclose(back.vertices, asset.vertices) and torch.equal(back.faces, asset.faces)
+    assert torch.allclose(back.uvs, asset.uvs)
     data = open(path, "rb").read()
     magic, version, length = struct.unpack_from("<4sII", data)
     assert (magic, version, length) == (b"glTF", 2, len(data))
     jlen = struct.unpack_from("<I", data, 12)[0]
     gltf = json.loads(data[20 : 20 + jlen])
     assert len(gltf["images"]) == 2 and gltf["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"] == 0
-    assert gltf["asset"]["extras"]["provenance"] == {"repo": "test"}
+    assert gltf["asset"]["extras"]["metadata"] == {"repo": "test"}
     assert sc.export_to_glb(asset) == data  # bytes when no path is given
 
 
@@ -38,16 +39,16 @@ def test_glb_is_readable_by_trimesh(asset, tmp_path):
     trimesh = pytest.importorskip("trimesh")
     scene = trimesh.load(sc.export_to_glb(asset, str(tmp_path / "a.glb")))
     geom = next(iter(scene.geometry.values()))
-    assert len(geom.faces) == asset.mesh.num_faces
+    assert len(geom.faces) == asset.num_faces
 
 
 def test_obj_ply_roundtrip(asset, tmp_path):
     obj = sc.load_mesh(sc.export_to_obj(asset, str(tmp_path / "a.obj")))
-    assert torch.allclose(obj.vertices, asset.mesh.vertices, atol=1e-5) and torch.equal(obj.faces, asset.mesh.faces)
+    assert torch.allclose(obj.vertices, asset.vertices, atol=1e-5) and torch.equal(obj.faces, asset.faces)
     assert (tmp_path / "a.mtl").exists() and (tmp_path / "a_base_color.png").exists()
-    colored = Mesh(asset.mesh.vertices, asset.mesh.faces, vertex_attrs={"color": torch.rand(asset.mesh.num_vertices, 3)})
+    colored = Mesh(asset.vertices, asset.faces, vertex_attrs={"color": torch.rand(asset.num_vertices, 3)})
     ply = sc.load_mesh(sc.export_to_ply(colored, str(tmp_path / "a.ply")))
-    assert torch.allclose(ply.vertices, asset.mesh.vertices) and torch.equal(ply.faces, asset.mesh.faces)
+    assert torch.allclose(ply.vertices, asset.vertices) and torch.equal(ply.faces, asset.faces)
 
 
 def test_load_ascii_formats(tmp_path):
@@ -86,6 +87,6 @@ def test_load_image(tmp_path):
 
 def test_asset_npz_roundtrip(asset, tmp_path):
     asset.save(str(tmp_path / "a.npz"))
-    back = Asset.load(str(tmp_path / "a.npz"))
-    assert torch.equal(back.mesh.faces, asset.mesh.faces) and torch.allclose(back.material.base_color, asset.material.base_color)
-    assert back.provenance == asset.provenance
+    back = Mesh.load(str(tmp_path / "a.npz"))
+    assert torch.equal(back.faces, asset.faces) and torch.allclose(back.uvs, asset.uvs)
+    assert torch.allclose(back.material.base_color, asset.material.base_color) and back.metadata == asset.metadata

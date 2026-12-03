@@ -228,6 +228,8 @@ def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Op
         if mesh.num_faces > max(2 * face_count, 100_000):
             mesh = cluster_decimate(mesh, max(2 * face_count, 100_000))
         if mesh.num_faces > 200_000:  # NumPy QEM would take minutes: finish with clustering
+            warnings.warn("no edge-collapse simplifier could be imported (pyfqmr, fast-simplification or meshoptimizer): the "
+                          "mesh is simplified by vertex clustering, which tears holes into it. pip install pyfqmr", stacklevel=2)
             return cluster_decimate(mesh, face_count)
     backend = backend or ("meshoptimizer" if _has_meshoptimizer() else "numpy")
     v, f = mesh.vertices.cpu().numpy(), mesh.faces.cpu().numpy()

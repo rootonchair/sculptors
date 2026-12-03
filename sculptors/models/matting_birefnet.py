@@ -20,7 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .matting_patch import BackgroundRemoverMixin
+from .matting_utils import BackgroundRemoverMixin
 from .modeling_utils import ModelMixin
 
 

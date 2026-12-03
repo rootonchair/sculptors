@@ -1,12 +1,20 @@
-"""Helpers for tests and demos: tiny randomly-initialised pipelines and analytic shapes."""
+"""Helpers for tests and demos: dummy models and pipelines with random weights, and analytic shapes.
+
+Nothing here is a supported model. The SparseFlow classes exist so that loading, saving, serving and each
+task's call contract can be tested without downloading weights."""
 
 from __future__ import annotations
 
 import torch
 
-from .utils.mesh import Mesh
-from .utils.sdf import SDFGrid
-from .geom.extract import extract_surface
+from ..geom.extract import extract_surface
+from ..utils.mesh import Mesh
+from ..utils.sdf import SDFGrid
+from .image_encoder_patch import PatchImageEncoder
+from .matting_patch import PatchMattingModel
+from .pipeline_sparseflow import SparseFlowPipeline, SparseFlowShapePipeline, SparseFlowTexturePipeline
+from .transformer_sparseflow import SparseFlowTransformer, StructureFlowTransformer
+from .vae_sparseflow import SparsePBRDecoder, SparseSDFVAE
 
 
 def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
@@ -16,10 +24,8 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
     the stage plumbing, not to judge quality. ``background_remover=True`` adds
     the optional matting component (also random).
     """
-    from .models import PatchImageEncoder, PatchMattingModel, SparseFlowTransformer, SparsePBRDecoder, SparseSDFVAE, StructureFlowTransformer
-    from .pipelines import SparseFlowPipeline
-    from .processors import ImageProcessor
-    from .samplers import FlowMatchEulerSampler
+    from ..processors import ImageProcessor
+    from ..samplers import FlowMatchEulerSampler
 
     torch.manual_seed(seed)
     dim = 48

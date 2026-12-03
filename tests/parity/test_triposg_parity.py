@@ -101,7 +101,7 @@ def test_sampling_from_image(pipe, case, meta, tol):
     i, ref = case
     early = {}
 
-    def grab(p, step, t, kwargs):
+    def grab(p, stage, step, t, kwargs):
         if step == meta["early_steps"] - 1:
             early["latents"] = kwargs["latents"].clone()
 

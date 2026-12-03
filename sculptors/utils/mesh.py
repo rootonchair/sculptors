@@ -1,4 +1,4 @@
-"""Mesh, Material and Asset: the surface types every stage accepts and returns."""
+"""Mesh and Material: the surface types every stage accepts and returns."""
 
 from __future__ import annotations
 
@@ -16,14 +16,41 @@ def _as_tensor(x, dtype) -> torch.Tensor:
 
 
 @dataclass
+class Material:
+    """PBR maps as (H, W, C) float tensors in [0, 1]. Row 0 is v=0."""
+
+    base_color: Optional[torch.Tensor] = None  # (H, W, 3)
+    metallic: Optional[torch.Tensor] = None  # (H, W, 1)
+    roughness: Optional[torch.Tensor] = None  # (H, W, 1)
+    alpha: Optional[torch.Tensor] = None  # (H, W, 1)
+
+    _fields = ("base_color", "metallic", "roughness", "alpha")
+
+    def to(self, device) -> "Material":
+        return Material(**{k: None if getattr(self, k) is None else getattr(self, k).to(device) for k in self._fields})
+
+    def to_dict(self) -> Dict[str, np.ndarray]:
+        return {k: getattr(self, k).cpu().numpy() for k in self._fields if getattr(self, k) is not None}
+
+    @classmethod
+    def from_dict(cls, d) -> "Material":
+        return cls(**{k: torch.as_tensor(np.asarray(d[k])) for k in cls._fields if k in d})
+
+
+@dataclass
 class Mesh:
-    """Triangle mesh. ``vertices`` (V, 3) float, ``faces`` (F, 3) long."""
+    """Triangle mesh. ``vertices`` (V, 3) float, ``faces`` (F, 3) long.
+
+    ``material``: PBR textures addressed by ``uvs``; a textured result is a mesh that has one.
+    ``metadata``: where the mesh came from (pipeline, repo, settings)."""
 
     vertices: torch.Tensor
     faces: torch.Tensor
     normals: Optional[torch.Tensor] = None  # (V, 3)
     uvs: Optional[torch.Tensor] = None  # (V, 2), v=0 is texture row 0 (glTF convention)
     vertex_attrs: Dict[str, torch.Tensor] = field(default_factory=dict)
+    material: Optional[Material] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         self.vertices = _as_tensor(self.vertices, torch.float32).reshape(-1, 3)
@@ -61,6 +88,8 @@ class Mesh:
             None if self.normals is None else self.normals.to(device),
             None if self.uvs is None else self.uvs.to(device),
             {k: v.to(device) for k, v in self.vertex_attrs.items()},
+            None if self.material is None else self.material.to(device),
+            dict(self.metadata),
         )
 
     def clone(self) -> "Mesh":
@@ -70,6 +99,8 @@ class Mesh:
             None if self.normals is None else self.normals.clone(),
             None if self.uvs is None else self.uvs.clone(),
             {k: v.clone() for k, v in self.vertex_attrs.items()},
+            self.material,
+            dict(self.metadata),
         )
 
     # -- geometry helpers -------------------------------------------------
@@ -96,13 +127,16 @@ class Mesh:
         return out
 
     def select_vertices(self, index: torch.Tensor, faces: torch.Tensor) -> "Mesh":
-        """New mesh whose vertex ``i`` is old vertex ``index[i]``; attributes follow."""
+        """New mesh whose vertex ``i`` is old vertex ``index[i]``; attributes follow, and the material when the
+        mesh has UVs (they still address it)."""
         return Mesh(
             self.vertices[index],
             faces,
             None if self.normals is None else self.normals[index],
             None if self.uvs is None else self.uvs[index],
             {k: v[index] for k, v in self.vertex_attrs.items()},
+            self.material if self.uvs is not None else None,
+            dict(self.metadata),
         )
 
     def compact(self) -> "Mesh":
@@ -126,6 +160,27 @@ class Mesh:
         attrs = {k[5:]: d[k] for k in d if k.startswith("attr:")}
         return cls(d["vertices"], d["faces"], d.get("normals"), d.get("uvs"), attrs)
 
+    def save(self, path: str) -> None:
+        """Lossless .npz dump, material and metadata included (use ``export_to_glb`` for interchange)."""
+        import json
+
+        d = {f"mesh/{k}": v for k, v in self.to_dict().items()}
+        if self.material is not None:
+            d.update({f"material/{k}": v for k, v in self.material.to_dict().items()})
+        d["metadata"] = np.frombuffer(json.dumps(self.metadata, default=str).encode(), dtype=np.uint8)
+        np.savez_compressed(path, **d)
+
+    @classmethod
+    def load(cls, path: str) -> "Mesh":
+        import json
+
+        z = np.load(path)
+        mesh = cls.from_dict({k[5:]: z[k] for k in z.files if k.startswith("mesh/")})
+        mat = {k[9:]: z[k] for k in z.files if k.startswith("material/")}
+        mesh.material = Material.from_dict(mat) if mat else None
+        mesh.metadata = json.loads(z["metadata"].tobytes().decode()) if "metadata" in z.files else {}
+        return mesh
+
     def to_trimesh(self):
         import trimesh
 
@@ -137,62 +192,6 @@ class Mesh:
 
     def __repr__(self) -> str:
         extra = "".join(f", {k}" for k in (["uvs"] if self.uvs is not None else []) + list(self.vertex_attrs))
-        return f"Mesh(vertices={self.num_vertices}, faces={self.num_faces}{extra})"
-
-
-@dataclass
-class Material:
-    """PBR maps as (H, W, C) float tensors in [0, 1]. Row 0 is v=0."""
-
-    base_color: Optional[torch.Tensor] = None  # (H, W, 3)
-    metallic: Optional[torch.Tensor] = None  # (H, W, 1)
-    roughness: Optional[torch.Tensor] = None  # (H, W, 1)
-    alpha: Optional[torch.Tensor] = None  # (H, W, 1)
-
-    _fields = ("base_color", "metallic", "roughness", "alpha")
-
-    def to(self, device) -> "Material":
-        return Material(**{k: None if getattr(self, k) is None else getattr(self, k).to(device) for k in self._fields})
-
-    def to_dict(self) -> Dict[str, np.ndarray]:
-        return {k: getattr(self, k).cpu().numpy() for k in self._fields if getattr(self, k) is not None}
-
-    @classmethod
-    def from_dict(cls, d) -> "Material":
-        return cls(**{k: torch.as_tensor(np.asarray(d[k])) for k in cls._fields if k in d})
-
-
-@dataclass
-class Asset:
-    """A mesh, its PBR material, and where it came from."""
-
-    mesh: Mesh
-    material: Optional[Material] = None
-    provenance: Dict[str, Any] = field(default_factory=dict)
-
-    def to(self, device) -> "Asset":
-        return Asset(self.mesh.to(device), None if self.material is None else self.material.to(device), dict(self.provenance))
-
-    def save(self, path: str) -> None:
-        """Lossless .npz dump (use ``export_to_glb`` for interchange)."""
-        import json
-
-        d = {f"mesh/{k}": v for k, v in self.mesh.to_dict().items()}
         if self.material is not None:
-            d.update({f"material/{k}": v for k, v in self.material.to_dict().items()})
-        d["provenance"] = np.frombuffer(json.dumps(self.provenance, default=str).encode(), dtype=np.uint8)
-        np.savez_compressed(path, **d)
-
-    @classmethod
-    def load(cls, path: str) -> "Asset":
-        import json
-
-        z = np.load(path)
-        mesh = Mesh.from_dict({k[5:]: z[k] for k in z.files if k.startswith("mesh/")})
-        mat = {k[9:]: z[k] for k in z.files if k.startswith("material/")}
-        prov = json.loads(z["provenance"].tobytes().decode()) if "provenance" in z.files else {}
-        return cls(mesh, Material.from_dict(mat) if mat else None, prov)
-
-    def __repr__(self) -> str:
-        maps = [] if self.material is None else list(self.material.to_dict())
-        return f"Asset({self.mesh!r}, material={maps})"
+            extra += f", material={list(self.material.to_dict())}"
+        return f"Mesh(vertices={self.num_vertices}, faces={self.num_faces}{extra})"

@@ -124,7 +124,7 @@ def test_structure_from_image(pipe, case, meta, tol):
     i, ref = case
     early = {}
 
-    def grab(p, step, t, kwargs):
+    def grab(p, stage, step, t, kwargs):
         if step == meta["early_steps"] - 1:
             early["latents"] = kwargs["latents"].clone()
 
@@ -193,7 +193,7 @@ def test_shape_latents(full, shape_case, meta, tol):
             (full.shape_flow_1024, sh["coords_hr"][:, 1:], sh["cond_1024"], sh["noise_hr"], sh["slat_hr_early"])):
         early = {}
 
-        def grab(p, step, t, kwargs):
+        def grab(p, stage, step, t, kwargs):
             if step == meta["early_steps"] - 1:
                 early["latents"] = kwargs["latents"][0].clone()
 

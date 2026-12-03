@@ -1,4 +1,4 @@
-"""ImageToCleanAssetPipeline: shape -> retopology -> texture as one ready-made pipeline."""
+"""ImageToCleanAssetPipeline: generation -> retopology -> texturing as one image-to-3D pipeline."""
 
 from __future__ import annotations
 
@@ -6,60 +6,62 @@ from typing import Optional
 
 import torch
 
-from .pipeline_utils import Pipeline
 from .classical import ClassicalRetopologyPipeline
-from .outputs import AssetOutput
+from .outputs import ImageTo3DOutput
+from .pipeline_utils import ImageTo3DPipeline, Pipeline
 
 
-class ImageToCleanAssetPipeline(Pipeline):
-    """Wraps a family's image-to-asset pipeline and inserts a retopology pipeline between its two stages.
+class ImageToCleanAssetPipeline(ImageTo3DPipeline):
+    """A composite: an image-to-3D pipeline, a mesh-to-mesh pipeline on its result, and optionally a
+    mesh-texturing pipeline on that.
 
-    ``base`` is any pipeline exposing ``shape_pipeline`` and ``texture_pipeline``
-    (e.g. ``SparseFlowPipeline``). ``retopology`` is any pipeline called as
-    ``retopology(mesh=..., face_count=...)`` and returning ``.meshes``; it is
-    passed as a loaded object, the way diffusers takes ``controlnet=``.
+    ``base`` is any image-to-3D pipeline. ``retopology`` is any mesh-to-mesh pipeline (the classical one by
+    default). ``texture`` is any mesh-texturing pipeline, or None for an untextured result: retopology changes
+    the faces, so a material made by ``base`` does not survive it. The components are passed as loaded
+    pipelines, the way diffusers takes ``controlnet=``.
     """
 
-    component_names = ("base", "retopology")
-    optional_components = ("retopology",)
+    component_names = ("base", "retopology", "texture")
+    optional_components = ("retopology", "texture")
 
-    def __init__(self, base: Pipeline, retopology: Optional[Pipeline] = None):
-        if not (hasattr(base, "shape_pipeline") and hasattr(base, "texture_pipeline")):
-            raise TypeError(f"{type(base).__name__} does not expose shape_pipeline and texture_pipeline")
-        self.register_components(base=base, retopology=retopology or ClassicalRetopologyPipeline())
+    def __init__(self, base: Pipeline, retopology: Optional[Pipeline] = None, texture: Optional[Pipeline] = None):
+        for pipe, task in ((base, "image-to-3d"), (retopology, "mesh-to-mesh"), (texture, "mesh-texturing")):
+            if pipe is not None and getattr(pipe, "task", None) != task:
+                raise TypeError(f"{type(pipe).__name__} is not a {task} pipeline")
+        self.register_components(base=base, retopology=retopology or ClassicalRetopologyPipeline(), texture=texture)
 
     @classmethod
-    def from_pretrained(cls, repo: str, *, retopology: Optional[Pipeline] = None, **kwargs):
-        return cls(Pipeline.from_pretrained(repo, **kwargs), retopology)
+    def from_pretrained(cls, repo: str, *, retopology: Optional[Pipeline] = None, texture: Optional[Pipeline] = None, **kwargs):
+        return cls(Pipeline.from_pretrained(repo, **kwargs), retopology, texture)
 
     def save_pretrained(self, save_directory: str, **kwargs) -> None:
-        """Saves the base pipeline; the retopology component is passed again at load time."""
+        """Saves the base pipeline; the other components are passed again at load time."""
         self.base.save_pretrained(save_directory, **kwargs)
 
     @torch.no_grad()
     def __call__(
         self,
         image,
+        *,
+        output_type: str = "mesh",
         face_count: Optional[int] = None,
-        num_inference_steps: int = 25,
-        guidance_scale: float = 3.0,
-        generator: Optional[torch.Generator] = None,
-        texture_size: int = 1024,
         return_dict: bool = True,
-        callback_on_step_end=None,
+        base_kwargs: Optional[dict] = None,
         retopology_kwargs: Optional[dict] = None,
+        texture_kwargs: Optional[dict] = None,
     ):
         """
         Args:
+            image: one image or a list, as the base pipeline takes it.
             face_count: target triangle count handed to the retopology pipeline.
-            retopology_kwargs: extra arguments for the retopology call (e.g. ``{"hard_budget": True}``).
+            base_kwargs, retopology_kwargs, texture_kwargs: extra arguments for each component's call, e.g.
+                ``base_kwargs={"num_inference_steps": 30, "generator": g}``.
         """
-        common = dict(num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, generator=generator,
-                      callback_on_step_end=callback_on_step_end)
-        meshes = self.base.shape_pipeline(image=image, **common).meshes
-        clean = self.retopology(mesh=meshes, face_count=face_count, **(retopology_kwargs or {})).meshes
-        images = image if isinstance(image, (list, tuple)) else [image] * len(clean)
-        assets = self.base.texture_pipeline(mesh=clean, image=list(images), texture_size=texture_size, **common).assets
-        for a in assets:
-            a.provenance.update(retopology=type(self.retopology).__name__, target_face_count=face_count)
-        return AssetOutput(assets) if return_dict else (assets,)
+        if output_type != "mesh":
+            raise ValueError(f"unknown output_type {output_type!r}")
+        meshes = self.base(image=image, **(base_kwargs or {})).meshes
+        meshes = self.retopology(mesh=[m.to("cpu") for m in meshes], face_count=face_count, **(retopology_kwargs or {})).meshes
+        if self.texture is not None:
+            images = image if isinstance(image, (list, tuple)) else [image] * len(meshes)
+            meshes = self.texture(mesh=meshes, image=list(images), **(texture_kwargs or {})).meshes
+        return ImageTo3DOutput(meshes=meshes) if return_dict else (meshes, None)

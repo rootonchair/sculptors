@@ -18,12 +18,12 @@ from ...geom.extract import extract_surface
 from ...geom.simplify import decimate
 from ...geom.topology import fill_holes as _fill_holes
 from ...geom.topology import is_watertight, topology_report
-from ..pipeline_utils import Pipeline
+from ..pipeline_utils import MeshToMeshPipeline
 from ...processors.mesh_processing import MeshProcessor
-from ..outputs import RetopologyOutput
+from ..outputs import MeshOutput
 
 
-class ClassicalRetopologyPipeline(Pipeline):
+class ClassicalRetopologyPipeline(MeshToMeshPipeline):
     component_names = ("processor",)
     optional_components = ("processor",)
 
@@ -41,6 +41,7 @@ class ClassicalRetopologyPipeline(Pipeline):
     def __call__(
         self,
         mesh: Union[Mesh, List[Mesh]],
+        *,
         face_count: Optional[int] = None,
         remesh: Union[bool, str] = "auto",
         resolution: Optional[int] = None,
@@ -51,9 +52,10 @@ class ClassicalRetopologyPipeline(Pipeline):
     ):
         """
         Args:
-            mesh: one mesh or a list. Scale and position are kept.
+            mesh: one mesh or a list. Scale and position are kept. UVs and a material are not: the faces
+                change, so a mesh that has a material loses it, with a warning.
             face_count: target triangle count. A target, not a guarantee: the achieved
-                count is in ``output.face_counts``. None keeps the (remeshed) density.
+                count is ``output.reports[i]["face_count"]``. None keeps the (remeshed) density.
             remesh: ``"auto"`` remeshes only meshes that are not watertight (with a warning),
                 ``True`` always, ``False`` never.
             resolution: SDF grid resolution of the remesh (default: the processor's).
@@ -65,11 +67,14 @@ class ClassicalRetopologyPipeline(Pipeline):
         if output_type != "mesh":
             raise ValueError("ClassicalRetopologyPipeline only supports output_type='mesh'")
         meshes = [mesh] if isinstance(mesh, Mesh) else list(mesh)
-        results, counts, reports = [], [], []
+        results, reports = [], []
         for m in meshes:
             if m.num_faces == 0:
                 raise ValueError("cannot retopologize an empty mesh")
-            device, m = m.device, m.to("cpu")
+            if m.material is not None:
+                warnings.warn("retopology changes the faces: the result has no UVs and no material", stacklevel=2)
+            metadata = dict(m.metadata)
+            device, m = m.device, Mesh(m.vertices.cpu(), m.faces.cpu())
             closed = is_watertight(m)
             do_remesh = remesh is True or (remesh == "auto" and not closed and not fill_holes)
             if do_remesh:
@@ -83,7 +88,8 @@ class ClassicalRetopologyPipeline(Pipeline):
                 m = _fill_holes(m)
             if face_count is not None:
                 m = decimate(m, face_count, hard_budget=hard_budget)
+            m = Mesh(m.vertices, m.faces, metadata={**metadata, "retopology": type(self).__name__, "target_face_count": face_count})
             results.append(m.to(device))
-            counts.append(m.num_faces)
-            reports.append({"remeshed": bool(do_remesh), "target_face_count": face_count, **topology_report(m)})
-        return RetopologyOutput(results, counts, reports) if return_dict else (results, counts, reports)
+            reports.append({"face_count": m.num_faces, "remeshed": bool(do_remesh), "target_face_count": face_count,
+                            **topology_report(m)})
+        return MeshOutput(results, reports) if return_dict else (results, reports)

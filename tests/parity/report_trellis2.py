@@ -94,7 +94,7 @@ def main() -> None:
             # the two samplings, from stored noise
             early = {}
 
-            def grab(p, step, t, kw):
+            def grab(p, stage, step, t, kw):
                 if step == meta["early_steps"] - 1:
                     early["x"] = kw["latents"][0].clone()
 

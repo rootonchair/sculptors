@@ -13,7 +13,8 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors import Asset, Mesh
+import sculptors.testing as st
+from sculptors import Mesh
 from sculptors.samplers import FlowMatchEulerSampler, FlowMatchHeunSampler
 from sculptors.serve import make_server
 
@@ -92,21 +93,21 @@ def test_auto_processor(tiny_repo, tmp_path):
 
 # -- models ---------------------------------------------------------------------
 def test_model_save_load_variant_dtype(tmp_path):
-    model = sc.SparseSDFVAE(latent_channels=4, channels=16, num_levels=1)
+    model = st.SparseSDFVAE(latent_channels=4, channels=16, num_levels=1)
     model.save_pretrained(str(tmp_path / "repo" / "shape_vae"))
-    loaded = sc.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", dtype=torch.float64)
+    loaded = st.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", dtype=torch.float64)
     assert loaded.dtype == torch.float64 and loaded.num_levels == 1 and not loaded.training
     for a, b in zip(model.parameters(), loaded.parameters()):
         assert torch.equal(a.double(), b)
     with pytest.raises(FileNotFoundError):
-        sc.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", variant="fp16")
+        st.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", variant="fp16")
     (tmp_path / "repo" / "shape_vae" / "model.safetensors").rename(tmp_path / "repo" / "shape_vae" / "model.fp16.safetensors")
-    assert sc.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", variant="fp16").num_levels == 1
+    assert st.SparseSDFVAE.from_pretrained(str(tmp_path / "repo"), subfolder="shape_vae", variant="fp16").num_levels == 1
 
 
 def test_sdf_vae_roundtrip_shapes(sphere):
     inputs = sc.MeshProcessor(resolution=32)(meshes=sphere)
-    vae = sc.SparseSDFVAE(latent_channels=4, channels=16, num_levels=2).eval()
+    vae = st.SparseSDFVAE(latent_channels=4, channels=16, num_levels=2).eval()
     latent, logvar = vae.encode(inputs.sdf)
     assert latent.resolution == 8 and latent.feats.shape[1] == 4 and logvar.feats.shape == latent.feats.shape
     recon = vae.decode(latent, reference=inputs.sdf)
@@ -117,11 +118,13 @@ def test_sdf_vae_roundtrip_shapes(sphere):
 
 # -- pipelines ------------------------------------------------------------------
 def test_one_call_generation(tiny_pipe, image, gen, tmp_path):
-    asset = tiny_pipe(image=image, generator=gen, texture_size=64, resolution=16, **STEPS).assets[0]
-    assert isinstance(asset, Asset) and asset.mesh.uvs is not None
-    assert asset.material.base_color.shape == (64, 64, 3) and asset.material.roughness.shape == (64, 64, 1)
-    assert 0 <= float(asset.material.base_color.min()) and float(asset.material.base_color.max()) <= 1
-    assert sc.load_mesh(sc.export_to_glb(asset, str(tmp_path / "a.glb"))).num_faces == asset.mesh.num_faces
+    mesh = tiny_pipe(image=image, generator=gen, texture_size=64, resolution=16, **STEPS).meshes[0]
+    assert isinstance(mesh, Mesh) and mesh.uvs is not None
+    assert mesh.material.base_color.shape == (64, 64, 3) and mesh.material.roughness.shape == (64, 64, 1)
+    assert 0 <= float(mesh.material.base_color.min()) and float(mesh.material.base_color.max()) <= 1
+    assert mesh.metadata["pipeline"] == "SparseFlowTexturePipeline"
+    assert sc.load_mesh(sc.export_to_glb(mesh, str(tmp_path / "a.glb"))).num_faces == mesh.num_faces
+    assert tiny_pipe(image=image, generator=gen, texture=False, **STEPS).meshes[0].material is None
 
 
 def test_generator_reproducibility_and_tuple(tiny_pipe, image):
@@ -139,13 +142,13 @@ def test_output_types_and_callback(tiny_pipe, image, gen):
     shape = tiny_pipe.shape_pipeline
     seen = []
 
-    def callback(pipe, step, timestep, kwargs):
-        seen.append((kwargs["stage"], step))
+    def callback(pipe, stage, step, timestep, kwargs):
+        seen.append((stage, step))
         return {"latents": kwargs["latents"]}
 
     latents = shape(image=image, generator=gen, output_type="latent", callback_on_step_end=callback, **STEPS).latents
     assert isinstance(latents, sc.SparseTensor) and latents.feats.shape[1] == 4
-    assert seen == [("structure", i) for i in range(3)] + [("latent", i) for i in range(3)]
+    assert seen == [("structure", i) for i in range(3)] + [("shape", i) for i in range(3)]
     sdfs = shape(image=image, generator=torch.Generator().manual_seed(0), output_type="sdf", **STEPS).sdfs
     assert isinstance(sdfs[0], sc.SDFGrid) and sdfs[0].is_sparse and sdfs[0].resolution == 24
 
@@ -160,30 +163,31 @@ def test_from_pretrained_roundtrip(tiny_pipe, tiny_repo, image):
     assert index["_class_name"] == "SparseFlowPipeline" and index["components"]["sampler"] == ["sculptors", "FlowMatchEulerSampler"]
     assert index["components"]["background_remover"] is None and pipe_has_no_remover(tiny_repo)
     pipe = sc.Pipeline.from_pretrained(tiny_repo)
-    assert isinstance(pipe, sc.SparseFlowPipeline)
+    assert isinstance(pipe, st.SparseFlowPipeline)
     run = lambda p: p.shape_pipeline(image=image, generator=torch.Generator().manual_seed(0), **STEPS).meshes[0]
     assert torch.equal(run(pipe).vertices, run(tiny_pipe).vertices)
-    assert set(pipe.components) == set(sc.SparseFlowPipeline.component_names)
+    assert set(pipe.components) == set(st.SparseFlowPipeline.component_names)
 
 
 def test_stage_pipelines_load_only_their_components(tiny_repo, image, gen, sphere):
-    shape = sc.SparseFlowShapePipeline.from_pretrained(tiny_repo)
-    tex = sc.SparseFlowTexturePipeline.from_pretrained(tiny_repo, image_encoder=shape.image_encoder)
+    shape = st.SparseFlowShapePipeline.from_pretrained(tiny_repo)
+    tex = st.SparseFlowTexturePipeline.from_pretrained(tiny_repo, image_encoder=shape.image_encoder)
     assert not hasattr(shape, "texture_flow") and not hasattr(tex, "shape_vae")
     assert tex.image_encoder is shape.image_encoder  # shared, not reloaded
-    asset = tex(mesh=sc.geom.decimate(sphere, 500), image=image, generator=gen, texture_size=64, resolution=16, **STEPS).assets[0]
-    assert asset.mesh.num_faces <= 510 and asset.material.metallic.shape == (64, 64, 1)
+    low = sc.geom.decimate(sphere, 500)
+    mesh = tex(mesh=low, image=image, generator=gen, texture_size=64, resolution=16, **STEPS).meshes[0]
+    assert mesh.num_faces == low.num_faces and mesh.material.metallic.shape == (64, 64, 1)
     with pytest.raises(TypeError):
-        sc.SparseFlowShapePipeline.from_pretrained(tiny_repo, not_a_component=1)
+        st.SparseFlowShapePipeline.from_pretrained(tiny_repo, not_a_component=1)
     with pytest.raises(ValueError):
         tex(mesh=[sphere, sphere], image=image, **STEPS)
 
 
 def test_missing_component_and_bad_repo(tiny_repo, tmp_path):
-    shape = sc.SparseFlowShapePipeline.from_pretrained(tiny_repo)
+    shape = st.SparseFlowShapePipeline.from_pretrained(tiny_repo)
     shape.save_pretrained(str(tmp_path / "shape_only"))
     with pytest.raises(ValueError, match="texture_flow"):
-        sc.SparseFlowTexturePipeline.from_pretrained(str(tmp_path / "shape_only"))
+        st.SparseFlowTexturePipeline.from_pretrained(str(tmp_path / "shape_only"))
     with pytest.raises(FileNotFoundError):
         sc.Pipeline.from_pretrained(str(tmp_path))
 
@@ -203,7 +207,7 @@ def test_retopology_any_mesh(sphere):
     retopo = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))
     moved = sphere.transformed(4.0, [1.0, 2.0, 3.0])
     out = retopo(mesh=moved, face_count=600)
-    assert out.face_counts == [out.meshes[0].num_faces] and out.face_counts[0] <= 612
+    assert out.reports[0]["face_count"] == out.meshes[0].num_faces <= 612
     assert not out.reports[0]["remeshed"] and out.reports[0]["watertight"]
     assert torch.allclose(out.meshes[0].bounds, moved.bounds, atol=0.05)  # scale and position kept
     half = Mesh(sphere.vertices, sphere.faces[sphere.vertices[sphere.faces][:, :, 0].mean(1) > 0]).compact()
@@ -212,30 +216,47 @@ def test_retopology_any_mesh(sphere):
     assert out.reports[0]["remeshed"] and out.reports[0]["watertight"]
     filled = retopo(mesh=half, fill_holes=True)
     assert filled.reports[0]["watertight"] and not filled.reports[0]["remeshed"]
+    textured = Mesh(sphere.vertices, sphere.faces, material=sc.Material(base_color=torch.rand(4, 4, 3)), metadata={"from": "test"})
+    with pytest.warns(UserWarning, match="no material"):
+        out = retopo(mesh=textured, face_count=600, return_dict=False)
+    assert out[0][0].material is None and out[0][0].metadata["from"] == "test" and out[1][0]["face_count"] <= 612
 
 
 def test_image_to_clean_asset(tiny_repo, image, gen):
     retopo = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))
-    pipe = sc.ImageToCleanAssetPipeline.from_pretrained(tiny_repo, retopology=retopo)
-    assert pipe.retopology is retopo
+    tiny = sc.Pipeline.from_pretrained(tiny_repo)
+    pipe = sc.ImageToCleanAssetPipeline(tiny.shape_pipeline, retopo, tiny.texture_pipeline)
+    assert pipe.retopology is retopo and pipe.task == "image-to-3d"
     pipe.enable_model_cpu_offload("cpu")
     with pytest.warns(UserWarning):  # the random-weight mesh is not watertight
-        asset = pipe(image=image, face_count=300, generator=gen, texture_size=64, **STEPS).assets[0]
+        mesh = pipe(image=image, face_count=300, base_kwargs=dict(generator=gen, **STEPS),
+                    texture_kwargs=dict(generator=gen, texture_size=64, **STEPS)).meshes[0]
     from sculptors.geom.simplify import _has_meshoptimizer
 
-    # The NumPy fallback keeps topology, so it cannot always reach the budget on a noisy multi-component mesh.
-    assert asset.mesh.num_faces <= 310 or not _has_meshoptimizer()
-    assert asset.provenance["retopology"] == "ClassicalRetopologyPipeline"
-    assert isinstance(sc.ImageToCleanAssetPipeline.from_pretrained(tiny_repo).retopology, sc.ClassicalRetopologyPipeline)
+    # Without meshoptimizer the collapse keeps topology, so it cannot always reach the budget on a noisy multi-component mesh.
+    assert mesh.num_faces <= 310 or not _has_meshoptimizer()
+    assert mesh.metadata["retopology"] == "ClassicalRetopologyPipeline" and mesh.material.base_color.shape == (64, 64, 3)
+    plain = sc.ImageToCleanAssetPipeline.from_pretrained(tiny_repo)  # the base alone: no texturing pipeline
+    assert isinstance(plain.retopology, sc.ClassicalRetopologyPipeline) and plain.texture is None
+    with pytest.raises(TypeError, match="not a mesh-to-mesh"):
+        sc.ImageToCleanAssetPipeline(tiny, tiny.texture_pipeline)
 
 
 def test_task_one_liner(tiny_repo, tiny_pipe, sphere, image, tmp_path):
-    retopo = sc.pipeline("mesh-retopology")
+    retopo = sc.pipeline("mesh-to-mesh")
+    assert sc.pipeline("mesh-retopology").task == "mesh-to-mesh"  # the earlier name
     path = sc.export_to_ply(sphere, str(tmp_path / "s.ply"))
     assert retopo(path, face_count=400).num_faces <= 408  # path in, Mesh out
     to3d = sc.pipeline("image-to-3d", model=tiny_repo)
-    image.save(tmp_path / "i.png")
-    assert isinstance(to3d(str(tmp_path / "i.png"), texture_size=32, resolution=16, **STEPS), Asset)
+    image.convert("RGBA").save(tmp_path / "i.png")
+    from sculptors.pipelines.task import _open_image
+
+    assert _open_image(str(tmp_path / "i.png")).mode == "RGBA"  # the alpha channel is kept: it is the object mask
+    result = to3d(str(tmp_path / "i.png"), texture_size=32, resolution=16, **STEPS)
+    assert isinstance(result, Mesh) and result.material is not None
+    assert len(to3d([image, image], texture=False, **STEPS)) == 2
+    with pytest.raises(ValueError, match="not a mesh-to-mesh"):
+        sc.pipeline("mesh-to-mesh", model=to3d.pipe)
     with pytest.raises(ValueError, match="no default checkpoint"):
         sc.pipeline("image-to-3d")
     with pytest.raises(ValueError):
@@ -253,8 +274,8 @@ def test_background_remover_component(image, tmp_path):
     pipe.save_pretrained(str(tmp_path))
     index = json.load(open(tmp_path / "sculptors_index.json"))
     assert index["components"]["background_remover"] == ["sculptors", "PatchMattingModel"]
-    shape = sc.SparseFlowShapePipeline.from_pretrained(str(tmp_path))
-    assert isinstance(shape.background_remover, sc.PatchMattingModel) and shape.background_remover in shape._modules()
+    shape = st.SparseFlowShapePipeline.from_pretrained(str(tmp_path))
+    assert isinstance(shape.background_remover, st.PatchMattingModel) and shape.background_remover in shape._modules()
 
     calls = []
     original = shape.background_remover.predict_masks
@@ -269,7 +290,7 @@ def test_background_remover_component(image, tmp_path):
     assert calls == [2, 1]
 
     # Any object with predict_masks can be passed in, and the component can be dropped at load time.
-    custom = sc.SparseFlowShapePipeline.from_pretrained(str(tmp_path), background_remover=shape.background_remover)
+    custom = st.SparseFlowShapePipeline.from_pretrained(str(tmp_path), background_remover=shape.background_remover)
     assert custom.background_remover is shape.background_remover
 
 
@@ -279,16 +300,16 @@ def test_transformers_image_encoder_component(tiny_pipe, image, tmp_path):
     config = transformers.Dinov2Config(hidden_size=48, num_hidden_layers=1, num_attention_heads=4, image_size=32, patch_size=8)
     torch.manual_seed(0)
     dino = transformers.Dinov2Model(config).eval()
-    shape = sc.SparseFlowShapePipeline(**{**tiny_pipe.shape_pipeline.components, "image_encoder": dino})
+    shape = st.SparseFlowShapePipeline(**{**tiny_pipe.shape_pipeline.components, "image_encoder": dino})
     run = lambda p: p(image=image, generator=torch.Generator().manual_seed(0), **STEPS).meshes[0]
     before = run(shape)
     shape.save_pretrained(str(tmp_path))
     index = json.load(open(tmp_path / "sculptors_index.json"))
     assert index["components"]["image_encoder"] == ["transformers", "Dinov2Model"]
-    loaded = sc.SparseFlowShapePipeline.from_pretrained(str(tmp_path))
+    loaded = st.SparseFlowShapePipeline.from_pretrained(str(tmp_path))
     assert isinstance(loaded.image_encoder, transformers.Dinov2Model) and not loaded.image_encoder.training
     assert torch.equal(run(loaded).vertices, before.vertices)
-    assert sc.SparseFlowShapePipeline.from_pretrained(str(tmp_path), dtype=torch.float64).image_encoder.dtype == torch.float64
+    assert st.SparseFlowShapePipeline.from_pretrained(str(tmp_path), dtype=torch.float64).image_encoder.dtype == torch.float64
 
 
 def test_component_from_another_repo(tiny_pipe, image, tmp_path):
@@ -299,7 +320,7 @@ def test_component_from_another_repo(tiny_pipe, image, tmp_path):
     config = transformers.Dinov2Config(hidden_size=48, num_hidden_layers=1, num_attention_heads=4, image_size=32, patch_size=8)
     torch.manual_seed(0)
     dino = transformers.Dinov2Model(config).eval()
-    shape = sc.SparseFlowShapePipeline(**{**tiny_pipe.shape_pipeline.components, "image_encoder": dino})
+    shape = st.SparseFlowShapePipeline(**{**tiny_pipe.shape_pipeline.components, "image_encoder": dino})
     run = lambda p: p(image=image, generator=torch.Generator().manual_seed(0), **STEPS).meshes[0]
     repo, encoder = tmp_path / "repo", tmp_path / "encoder"
     shape.save_pretrained(str(repo))
@@ -308,13 +329,13 @@ def test_component_from_another_repo(tiny_pipe, image, tmp_path):
     index = json.load(open(path))
     index["components"]["image_encoder"] = ["transformers", "Dinov2Model", str(encoder)]
     path.write_text(json.dumps(index))
-    loaded = sc.SparseFlowShapePipeline.from_pretrained(str(repo))
+    loaded = st.SparseFlowShapePipeline.from_pretrained(str(repo))
     assert isinstance(loaded.image_encoder, transformers.Dinov2Model) and not loaded.image_encoder.training
     assert torch.equal(run(loaded).vertices, run(shape).vertices)
     index["components"]["sampler"] = ["sculptors", "FlowMatchEulerSampler", str(encoder)]
     path.write_text(json.dumps(index))
     with pytest.raises(ValueError, match="only models"):
-        sc.SparseFlowShapePipeline.from_pretrained(str(repo))
+        st.SparseFlowShapePipeline.from_pretrained(str(repo))
 
 
 def test_index_rejects_unknown_library(tiny_repo, tmp_path):
@@ -364,17 +385,15 @@ def test_serve_generate(server, image, tmp_path):
     assert a["outputs"][0]["data"] == b["outputs"][0]["data"]  # same seed, same bytes
 
 
-def test_serve_asks_for_the_asset(image, sphere):
-    """A pipeline that can return an export-ready asset is asked for it: its default output is a raw mesh."""
+def test_serve_returns_the_meshes(image, sphere):
+    """The server needs no per-model code: it passes the parameters by name and encodes ``.meshes``."""
     from sculptors.pipelines.pipeline_utils import Pipeline
     from sculptors.serve.server import describe, run_request
 
     class Raw(Pipeline):
-        output_types = ("mesh", "asset")
-
-        def __call__(self, image, face_count: int = 100, output_type: str = "mesh", return_dict: bool = True):
-            assert output_type == "asset" and face_count == 7
-            return sc.AssetOutput([Asset(sphere)])
+        def __call__(self, image, *, face_count: int = 100, output_type: str = "mesh", return_dict: bool = True):
+            assert output_type == "mesh" and face_count == 7
+            return sc.ImageTo3DOutput(meshes=[sphere])
 
     buf = io.BytesIO()
     image.save(buf, "PNG")

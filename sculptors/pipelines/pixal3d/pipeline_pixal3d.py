@@ -17,6 +17,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
+from ..pipeline_utils import per_image
 from ..trellis2.pipeline_trellis2 import Trellis2Output, Trellis2Pipeline
 
 DEFAULT_FOV = 0.8575560450553894  # radians; the original's default horizontal field of view
@@ -141,53 +142,74 @@ class Pixal3DPipeline(Trellis2Pipeline):
         # onto the nodes of the coarser grid, where the projected features are read
         return torch.unique(((fine + 0.5) / lr_resolution * (resolution // 16 - 1)).round().int(), dim=0)
 
+    output_types = ("mesh", "raw", "latent")
+    stages = ("structure", "shape", "shape_hr", "texture")
+
     @torch.no_grad()
-    def __call__(self, image, fov: Optional[float] = None, mesh_scale: float = 1.0, pipeline_type: str = "1536_cascade",
-                 num_inference_steps: Optional[int] = None, guidance_scale: Optional[float] = None,
-                 generator: Optional[torch.Generator] = None, max_num_tokens: int = 49152, texture: bool = True,
-                 output_type: str = "mesh", face_count: int = 200_000, texture_size: int = 2048, return_dict: bool = True,
-                 callback_on_step_end: Optional[Callable] = None):
+    def __call__(
+        self,
+        image,
+        *,
+        fov: Optional[float] = None,
+        mesh_scale: float = 1.0,
+        pipeline_type: str = "1536_cascade",
+        num_inference_steps=None,
+        guidance_scale=None,
+        generator=None,
+        latents=None,
+        max_num_tokens: int = 49152,
+        texture: bool = True,
+        texture_size: int = 2048,
+        output_type: str = "mesh",
+        face_count: Optional[int] = None,
+        return_dict: bool = True,
+        callback_on_step_end: Optional[Callable] = None,
+    ):
         """
         Args:
-            image: one image (PIL, array or tensor). RGBA images use their alpha as the object mask; other images
-                get one from the ``background_remover`` component when the pipeline has it.
+            image: one image (PIL, array or tensor) or a list; a list is generated one image after another.
+                RGBA images use their alpha as the object mask; other images get one from the
+                ``background_remover`` component when the pipeline has it.
             fov: horizontal field of view of the camera that took the image, in radians. Without it the original's
                 default (49 degrees) is used; the original estimates it from the image with MoGe-2.
             mesh_scale: size of the object relative to the unit cube.
             pipeline_type: ``"1024_cascade"`` or ``"1536_cascade"`` (the original's default).
             max_num_tokens: token limit of the second shape sampling; see ``Trellis2Pipeline.sample_shape``.
-            texture: also run the texture stage. Without it ``voxel_coords`` and ``voxel_attrs`` are empty.
-            num_inference_steps, guidance_scale, output_type, face_count, texture_size, callback_on_step_end:
-                as in ``Trellis2Pipeline.__call__``.
+            num_inference_steps, guidance_scale, generator, latents, texture, texture_size, output_type, face_count,
+            callback_on_step_end: as in ``Trellis2Pipeline.__call__``.
         """
         if pipeline_type not in ("1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
-        every, guided = self._overrides(output_type, num_inference_steps, guidance_scale, callback_on_step_end)
+        structure, shape, tex = self._stage_arguments(pipeline_type, output_type, num_inference_steps, guidance_scale, latents,
+                                                      callback_on_step_end)
         fov = DEFAULT_FOV if fov is None else float(fov)
         if not 0 < fov < math.pi:
             raise ValueError("fov is the horizontal field of view in radians")
         distance = camera_distance(fov, mesh_scale)
         camera = dict(fov=fov, distance=distance, mesh_scale=mesh_scale)
-        masks = self.remove_background(self.processor.as_list(image))
-
+        images = self.processor.as_list(image)
+        if latents is not None and len(images) != 1:
+            raise ValueError("latents are the noise of one shape: pass a single image with them")
         r = self.structure_flow.resolution
         g = torch.arange(r)
         grid = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
-        cond = self.project_features(self.encode_image(image, 512, masks), grid, r, **camera)
-        coords, _ = self.sample_structure(cond, 32, generator=generator, **guided)
+        out = Pixal3DOutput(raw_meshes=[], voxel_coords=[], voxel_attrs=[], resolutions=[], latents=[])
+        for image, generator in zip(images, per_image(generator, len(images))):
+            masks = self.remove_background([image])
+            cond = self.project_features(self.encode_image(image, 512, masks), grid, r, **camera)
+            coords, _ = self.sample_structure(cond, 32, generator=generator, **structure)
 
-        cond = self.project_features(self.encode_image(image, 512, masks, upsample=512), coords, 32, **camera)
-        hr = self.encode_image(image, 1024, masks, upsample=512)
-        slat, resolution = self.sample_shape(
-            cond, coords, lambda voxels, res: self.project_features(hr, voxels, res // 16, **camera),
-            1024 if pipeline_type == "1024_cascade" else 1536, max_num_tokens, generator=generator, **guided)
-        del cond, hr
-        mesh, subs, _ = self.decode_shape(slat, resolution)
-        voxel_coords, voxel_attrs = [], []
-        if texture:
-            cond = self.project_features(self.encode_image(image, 1024, masks, upsample=1024), slat.coords[:, 1:],
-                                         resolution // 16, **camera)
-            c, a = self.decode_texture(self.sample_texture(cond, slat, generator=generator, **every), subs)
-            voxel_coords, voxel_attrs = [c], [a]
-        return self._output(Pixal3DOutput([mesh], voxel_coords, voxel_attrs, [resolution]), output_type, face_count,
-                            texture_size, return_dict)
+            cond = self.project_features(self.encode_image(image, 512, masks, upsample=512), coords, 32, **camera)
+            hr = self.encode_image(image, 1024, masks, upsample=512)
+            slat, resolution = self.sample_shape(
+                cond, coords, lambda voxels, res: self.project_features(hr, voxels, res // 16, **camera),
+                1024 if pipeline_type == "1024_cascade" else 1536, max_num_tokens, generator=generator, **shape)
+            del cond, hr
+            tex_slat = None
+            if texture:
+                cond = self.project_features(self.encode_image(image, 1024, masks, upsample=1024), slat.coords[:, 1:],
+                                             resolution // 16, **camera)
+                tex_slat = self.sample_texture(cond, slat, generator=generator, **tex)
+                del cond
+            self._decode(out, slat, tex_slat, resolution, output_type)
+        return self._finish(out, output_type, face_count, texture_size, return_dict)

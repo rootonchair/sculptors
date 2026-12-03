@@ -6,6 +6,7 @@ import pytest
 import torch
 
 import sculptors as sc
+import sculptors.testing
 from sculptors.models.transformer_trellis2 import Trellis2FlowTransformer, rope_phases
 from sculptors.models.vae_trellis2 import Trellis2StructureDecoder
 from sculptors.pipelines.trellis2 import Trellis2ImageProcessor, Trellis2Pipeline
@@ -103,7 +104,7 @@ def test_structure_stage_runs_and_is_reproducible():
     torch.manual_seed(0)
     pipe = Trellis2Pipeline(
         processor=Trellis2ImageProcessor(size=32),
-        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=tiny_flow(),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
@@ -111,9 +112,9 @@ def test_structure_stage_runs_and_is_reproducible():
     cond = torch.randn(1, 6, 24)
     steps = []
     coords, latents = pipe.sample_structure(cond, resolution=8, num_inference_steps=3, generator=torch.Generator().manual_seed(1),
-                                            callback_on_step_end=lambda p, i, t, kw: steps.append(i))
+                                            callback_on_step_end=lambda p, stage, i, t, kw: steps.append((stage, i)))
     again, _ = pipe.sample_structure(cond, resolution=8, num_inference_steps=3, generator=torch.Generator().manual_seed(1))
-    assert steps == [0, 1, 2] and latents.shape == (1, 8, 4, 4, 4)
+    assert steps == [("structure", i) for i in range(3)] and latents.shape == (1, 8, 4, 4, 4)
     assert coords.shape[1] == 3 and coords.max() < 8 and torch.equal(coords, again)
     fine, _ = pipe.sample_structure(cond, resolution=16, num_inference_steps=3, generator=torch.Generator().manual_seed(1))
     assert {tuple(c) for c in (fine // 2).tolist()} == {tuple(c) for c in coords.tolist()}  # coarse = any fine voxel occupied
@@ -186,7 +187,7 @@ def test_full_pipeline_runs_with_tiny_models():
                                                      cond_channels=24, num_blocks=1, num_heads=4, mlp_ratio=2.0).eval()
     pipe = Trellis2Pipeline(
         processor=Trellis2ImageProcessor(size=32),
-        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=tiny_flow(),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4), shape_flow_1024=flow(4, 4, 64), shape_decoder=tiny_decoder(out_channels=7),
@@ -210,8 +211,9 @@ def test_full_pipeline_runs_with_tiny_models():
     assert res == 1024 and single.feats.shape == (coords.shape[0], 4) and single.resolution == 64
 
 
-def test_call_takes_the_common_settings(monkeypatch):
-    """``__call__`` passes steps, guidance and the callback to the samplings, and ``output_type="asset"`` exports."""
+def test_call_follows_the_image_to_3d_contract(monkeypatch):
+    """``__call__`` passes steps, guidance, noise and the callback to the samplings by stage, takes a list of
+    images, and returns finished meshes unless asked for the raw output or the latents."""
     from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
 
     torch.manual_seed(0)
@@ -219,7 +221,7 @@ def test_call_takes_the_common_settings(monkeypatch):
                                                      cond_channels=24, num_blocks=1, num_heads=4, mlp_ratio=2.0).eval()
     pipe = Trellis2Pipeline(
         processor=Trellis2ImageProcessor(size=32),
-        image_encoder=sc.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
+        image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=tiny_flow(),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4), shape_decoder=tiny_decoder(out_channels=7),
@@ -231,28 +233,55 @@ def test_call_takes_the_common_settings(monkeypatch):
     seen, sample = [], pipe._sample
 
     def spy(model, latents, cond, coords, num_inference_steps, guidance_scale, *args, **kwargs):
-        seen.append((num_inference_steps, guidance_scale))
+        seen.append((kwargs["stage"], num_inference_steps, guidance_scale))
         return sample(model, latents, cond, coords, num_inference_steps, guidance_scale, *args, **kwargs)
 
     pipe._sample = spy
     steps = []
-    run = lambda **kw: pipe(image=cutout(), pipeline_type="512", generator=torch.Generator().manual_seed(0), **kw)  # noqa: E731
-    out = run(num_inference_steps=2, guidance_scale=3.0, callback_on_step_end=lambda p, i, t, d: steps.append(i))
-    assert isinstance(out, Trellis2Output) and len(out.voxel_attrs) == 1
-    assert seen == [(2, 3.0), (2, 3.0), (2, 1.0)]  # structure, shape, texture: the texture sampling stays unguided
-    assert steps == [0, 1] * 3
+    run = lambda **kw: pipe(image=cutout(), pipeline_type="512", output_type="raw",  # noqa: E731
+                            generator=torch.Generator().manual_seed(0), **kw)
+    out = run(num_inference_steps=2, guidance_scale=3.0, callback_on_step_end=lambda p, stage, i, t, d: steps.append((stage, i)))
+    assert isinstance(out, Trellis2Output) and out.meshes is None and out.latents is None
+    assert len(out.raw_meshes) == len(out.voxel_attrs) == 1 and out.resolutions == [512]
+    # one number: every sampling's steps, and the guidance of the geometry samplings only
+    assert seen == [("structure", 2, 3.0), ("shape", 2, 3.0), ("texture", 2, 1.0)]
+    assert steps == [(stage, i) for stage in ("structure", "shape", "texture") for i in range(2)]
     seen.clear()
     run()
-    assert seen == [(12, 7.5), (12, 7.5), (12, 1.0)]  # nothing passed: the stage defaults
+    assert seen == [("structure", 12, 7.5), ("shape", 12, 7.5), ("texture", 12, 1.0)]  # nothing passed: the stage defaults
+    seen.clear()
+    run(num_inference_steps={"shape": 3}, guidance_scale={"texture": 2.0})
+    assert seen == [("structure", 12, 7.5), ("shape", 3, 7.5), ("texture", 12, 2.0)]  # a dict names stages
+    with pytest.raises(ValueError, match="unknown stage"):
+        run(num_inference_steps={"decoder": 3})
+    with pytest.raises(ValueError, match='no "shape_hr"'):
+        run(num_inference_steps={"shape_hr": 3})
 
+    # the same noise gives the same result, whatever the generator
+    noise = {"structure": torch.randn(1, 8, 4, 4, 4, generator=torch.Generator().manual_seed(1))}
+    a = pipe(image=cutout(), pipeline_type="512", output_type="latent", num_inference_steps=2, latents=noise, texture=False)
+    b = pipe(image=cutout(), pipeline_type="512", output_type="latent", num_inference_steps=2, latents=noise["structure"],
+             texture=False, generator=torch.Generator().manual_seed(5))
+    assert a.raw_meshes is None and a.latents[0]["texture"] is None
+    assert torch.equal(a.latents[0]["shape"].coords, b.latents[0]["shape"].coords)
+
+    # a list of images is generated one after another; one generator per image is accepted
+    two = pipe(image=[cutout(), cutout()], pipeline_type="512", output_type="raw", num_inference_steps=2, texture=False,
+               generator=[torch.Generator().manual_seed(0), torch.Generator().manual_seed(0)])
+    assert len(two.raw_meshes) == 2 and two.voxel_attrs == [] and torch.equal(two.raw_meshes[0].vertices, two.raw_meshes[1].vertices)
+    with pytest.raises(ValueError, match="single image"):
+        pipe(image=[cutout(), cutout()], latents=noise)
+
+    # the default result is the finished mesh of every image
     calls = []
-    monkeypatch.setattr(Trellis2Output, "to_asset", lambda self, *a, **kw: calls.append((a, kw)) or "asset")
-    out = run(num_inference_steps=2, output_type="asset", face_count=500, texture_size=64)
-    assert isinstance(out, sc.AssetOutput) and out.assets == ["asset"]
-    assert calls == [((0, 500, 64), {"device": pipe.device})]
-    assert run(num_inference_steps=2, output_type="asset", return_dict=False) == (["asset"],)
+    monkeypatch.setattr(Trellis2Output, "postprocess", lambda self, *a, **kw: calls.append((a, kw)) or "finished")
+    out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, generator=torch.Generator().manual_seed(0))
+    assert isinstance(out, Trellis2Output) and out.meshes == ["finished"] and out.raw_meshes is None
+    assert calls == [((0, 200_000, 2048), {"device": pipe.device})]
+    out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, face_count=500, texture_size=64, return_dict=False)
+    assert out[0] == ["finished"] and calls[-1] == ((0, 500, 64), {"device": pipe.device})
     with pytest.raises(ValueError, match="output_type"):
-        run(output_type="latent")
+        pipe(image=cutout(), pipeline_type="512", output_type="asset")
 
 
 def test_half_precision_stays_inside_the_torso(tmp_path):
@@ -280,7 +309,7 @@ def test_half_precision_stays_inside_the_torso(tmp_path):
     assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
 
 
-def test_output_to_asset_bakes_the_voxels():
+def test_postprocess_bakes_the_voxels():
     from sculptors.geom import sample_voxels
     from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
     from sculptors.testing import sphere_mesh
@@ -293,24 +322,27 @@ def test_output_to_asset_bakes_the_voxels():
     def colour(p):  # smooth, in [0, 1], 6 channels
         return torch.cat([p + 0.5, (p + 0.5).flip(1)], 1)
 
-    out = Trellis2Output([mesh], [grid[shell]], [colour(centre[shell])], [r])
-    asset = out.to_asset(face_count=1500, texture_size=128, uv_method="per_triangle")
-    assert asset.mesh.num_faces <= 1500 and asset.mesh.uvs is not None
-    assert asset.material.base_color.shape == (128, 128, 3) and asset.material.roughness.shape == (128, 128, 1)
-    # y-up: the model's z axis became y
-    assert torch.allclose(asset.mesh.vertices.norm(dim=1), torch.full((asset.mesh.num_vertices,), 0.35), atol=0.02)
-    # the texture at a vertex's UV holds the colour of that vertex's position (back in the model's frame)
-    v = asset.mesh.vertices
+    out = Trellis2Output(raw_meshes=[mesh], voxel_coords=[grid[shell]], voxel_attrs=[colour(centre[shell])], resolutions=[r])
+    result = out.postprocess(face_count=1500, texture_size=128, uv_method="per_triangle")
+    assert result.num_faces <= 1500 and result.uvs is not None and result.metadata["pipeline"] == "Trellis2Pipeline"
+    assert result.material.base_color.shape == (128, 128, 3) and result.material.roughness.shape == (128, 128, 1)
+    # the common frame: twice the model's size, so the sphere of radius 0.35 has radius 0.7
+    assert torch.allclose(result.vertices.norm(dim=1), torch.full((result.num_vertices,), 0.7), atol=0.04)
+    # the texture at a vertex's UV holds the colour of that vertex's position (back in the model's frame:
+    # half the size, and the model's z axis is the result's y)
+    v = result.vertices / 2
     model = torch.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
-    centroid_uv = asset.mesh.uvs[asset.mesh.faces].mean(1)
+    centroid_uv = result.uvs[result.faces].mean(1)
     texel = (centroid_uv * 128).long().clamp(0, 127)
-    baked = asset.material.base_color[texel[:, 1], texel[:, 0]]
-    expected = colour(model[asset.mesh.faces].mean(1))[:, :3]
+    baked = result.material.base_color[texel[:, 1], texel[:, 0]]
+    expected = colour(model[result.faces].mean(1))[:, :3]
     assert (baked - expected).abs().mean() < 0.02
-    assert sc.export_to_glb(asset)[:4] == b"glTF"
+    assert sc.export_to_glb(result)[:4] == b"glTF"
+    kept = out.postprocess(face_count=1500, texture_size=32, uv_method="per_triangle", common_frame=False)
+    assert torch.allclose(kept.vertices.norm(dim=1), torch.full((kept.num_vertices,), 0.35), atol=0.02)  # the model's frame
     # points away from every voxel fall back to the nearest one
     values, found = sample_voxels(grid[shell], colour(centre[shell]), r, torch.tensor([[0.0, 0.0, 0.0], [0.35, 0.0, 0.0]]))
     assert found.tolist() == [False, True] and torch.isfinite(values).all() and abs(float(values[1, 0]) - 0.85) < 0.02
 
-    without = Trellis2Output([mesh], [], [], [r]).to_asset(face_count=1500)
-    assert without.material is None and without.mesh.uvs is None
+    without = Trellis2Output(raw_meshes=[mesh], voxel_coords=[], voxel_attrs=[], resolutions=[r]).postprocess(face_count=1500)
+    assert without.material is None and without.uvs is None

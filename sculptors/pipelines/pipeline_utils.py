@@ -3,7 +3,7 @@
 A pipeline repo is a folder per component plus ``sculptors_index.json``::
 
     {
-      "_class_name": "SparseFlowPipeline",          # what sculptors.Pipeline.from_pretrained builds
+      "_class_name": "Trellis2Pipeline",            # what sculptors.Pipeline.from_pretrained builds
       "_sculptors_version": "0.1.0",
       "components": {
         "image_encoder": ["transformers", "Dinov2Model"],      # [library, class], as in diffusers' model_index.json
@@ -66,6 +66,8 @@ def _resolve_class(entry):
     except ImportError as e:
         raise ImportError(f"this pipeline needs the {library!r} package for {name}: pip install {library}") from e
     cls = getattr(module, name, None)
+    if cls is None and library == "sculptors":  # the dummy models and pipelines of the test suite
+        cls = getattr(importlib.import_module("sculptors.testing"), name, None)
     if cls is None:
         raise ValueError(f"{name!r} is not a class exported by the installed {library}")
     return library, cls
@@ -80,6 +82,8 @@ class Pipeline:
 
     component_names: Tuple[str, ...] = ()
     optional_components: Tuple[str, ...] = ()
+    task: Optional[str] = None  # set by the task classes below
+    output_types: Tuple[str, ...] = ()  # the values ``__call__`` accepts for ``output_type``
 
     def register_components(self, **components) -> None:
         unknown = set(components) - set(self.component_names)
@@ -252,3 +256,55 @@ class Pipeline:
     def __repr__(self) -> str:
         comps = ", ".join(f"{k}={type(v).__name__}" for k, v in self.components.items())
         return f"{type(self).__name__}({comps})"
+
+
+# -- tasks ----------------------------------------------------------------------
+# One class per task. They name the task and hold no call logic: as in diffusers, every pipeline writes its own
+# explicit ``__call__``, and ``tests/test_pipeline_contract.py`` checks it against the task's signature.
+class ImageTo3DPipeline(Pipeline):
+    """``pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput``."""
+
+    task = "image-to-3d"
+    output_types = ("mesh",)
+
+
+class MeshToMeshPipeline(Pipeline):
+    """``pipe(mesh, *, face_count=None, return_dict=True, ...) -> MeshOutput``. Scale and position are kept."""
+
+    task = "mesh-to-mesh"
+    output_types = ("mesh",)
+
+
+class MeshTexturingPipeline(Pipeline):
+    """``pipe(mesh, image, *, output_type="mesh", texture_size=2048, return_dict=True, ...) -> MeshOutput``.
+    The geometry is returned unchanged, with a material."""
+
+    task = "mesh-texturing"
+    output_types = ("mesh",)
+
+
+# Argument groups of a pipeline's ``__call__``. A pipeline has a group's arguments, all of them, or none.
+DENOISING_ARGUMENTS = ("num_inference_steps", "generator", "latents", "callback_on_step_end")  # guidance_scale if trained for it
+TEXTURE_ARGUMENTS = ("texture", "texture_size")
+
+
+def per_stage(value, stages: Tuple[str, ...], name: str, plain: Optional[Tuple[str, ...]] = None) -> Dict[str, Any]:
+    """``{stage: value}`` for a ``__call__`` setting that is None (the model's defaults: an empty dict), one value
+    (for the stages in ``plain``, all of them by default) or a dict naming stages."""
+    if value is None:
+        return {}
+    if isinstance(value, dict):
+        unknown = set(value) - set(stages)
+        if unknown:
+            raise ValueError(f"{name} names unknown stage(s) {sorted(unknown)}; this pipeline's stages are {list(stages)}")
+        return dict(value)
+    return {stage: value for stage in (stages if plain is None else plain)}
+
+
+def per_image(generator, count: int) -> list:
+    """One generator per image: a list is used as given, a single generator is shared and consumed in order."""
+    if isinstance(generator, (list, tuple)):
+        if len(generator) != count:
+            raise ValueError(f"got {len(generator)} generators for {count} image(s)")
+        return list(generator)
+    return [generator] * count

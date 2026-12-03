@@ -39,9 +39,10 @@ pipe.enable_model_cpu_offload(device)  # one model on the device at a time
 
 start = time.time()
 out = pipe(image=image, fov=None if args.fov is None else math.radians(args.fov), pipeline_type=args.type,
-           generator=torch.Generator("cpu").manual_seed(args.seed))
-print(f"{out.meshes[0].num_faces} raw faces at {out.resolutions[0]} in {time.time() - start:.0f}s")
+           generator=torch.Generator("cpu").manual_seed(args.seed), output_type="raw")
+print(f"{out.raw_meshes[0].num_faces} raw faces at {out.resolutions[0]} in {time.time() - start:.0f}s")
 start = time.time()
-asset = out.to_asset(face_count=args.faces, texture_size=args.texture, device=device)
-sc.export_to_glb(asset, args.output)
-print(f"{asset.mesh.num_faces} faces, {args.texture}px textures -> {args.output} in {time.time() - start:.0f}s")
+# The two steps are separate here to time them; pipe(image=...).meshes[0] does both and returns the finished mesh.
+mesh = out.postprocess(face_count=args.faces, texture_size=args.texture, device=device)
+sc.export_to_glb(mesh, args.output)
+print(f"{mesh.num_faces} faces, {args.texture}px textures -> {args.output} in {time.time() - start:.0f}s")

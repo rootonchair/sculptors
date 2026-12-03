@@ -15,12 +15,13 @@ dependencies = [
     "pillow",
     "huggingface_hub>=0.25",
     "safetensors",
+    "pyfqmr",  # mesh simplification (compiled, with wheels for Linux, macOS and Windows): every finished mesh needs it
 ]
 
 [project.optional-dependencies]
 # CPU-only helpers. xatlas ships wheels; meshoptimizer is sdist-only on PyPI today
-# (it compiles locally), so it stays optional and a NumPy QEM is the default.
-mesh = ["xatlas", "trimesh", "scikit-image", "pyfqmr"]
+# (it compiles locally), so it stays optional.
+mesh = ["xatlas", "trimesh", "scikit-image"]
 fast = ["meshoptimizer", "xatlas"]
 # Pipelines whose image encoder is a transformers model: TripoSG (DINOv2), TRELLIS.2 and Pixal3D (DINOv3, added in 4.56).
 transformers = ["transformers>=4.56"]

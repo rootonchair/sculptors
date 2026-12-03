@@ -14,7 +14,7 @@ import torch
 import torch.nn as nn
 
 from ..sparse import SparseConv3d, SparseGroupNorm, SparseSubdivide, SparseTensor
-from .modeling_utils import ModelMixin
+from ..models.modeling_utils import ModelMixin
 
 
 class _ResBlock(nn.Module):

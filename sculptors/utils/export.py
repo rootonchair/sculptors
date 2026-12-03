@@ -12,15 +12,13 @@ import numpy as np
 import PIL.Image
 import torch
 
-from .mesh import Asset, Material, Mesh
+from .mesh import Material, Mesh
 
 
-def _split(obj: Union[Mesh, Asset]) -> tuple[Mesh, Optional[Material]]:
-    if isinstance(obj, Asset):
-        return obj.mesh, obj.material
+def _split(obj: Mesh) -> tuple[Mesh, Optional[Material]]:
     if isinstance(obj, Mesh):
-        return obj, None
-    raise TypeError(f"expected a Mesh or an Asset, got {type(obj).__name__}")
+        return obj, obj.material
+    raise TypeError(f"expected a Mesh, got {type(obj).__name__}")
 
 
 def _to_uint8(t: torch.Tensor) -> np.ndarray:
@@ -51,7 +49,7 @@ def material_images(material: Material) -> dict[str, np.ndarray]:
     return out
 
 
-def export_to_glb(obj: Union[Mesh, Asset], path: Optional[str] = None) -> Union[str, bytes]:
+def export_to_glb(obj: Mesh, path: Optional[str] = None) -> Union[str, bytes]:
     """Write a binary glTF 2.0 file. Returns ``path``, or the bytes when ``path`` is None."""
     mesh, material = _split(obj)
     mesh = mesh.to("cpu")
@@ -112,8 +110,8 @@ def export_to_glb(obj: Union[Mesh, Asset], path: Optional[str] = None) -> Union[
             primitive["material"] = 0
         else:
             del gltf["images"], gltf["textures"]
-    if isinstance(obj, Asset) and obj.provenance:
-        gltf["asset"]["extras"] = {"provenance": json.loads(json.dumps(obj.provenance, default=str))}
+    if mesh.metadata:
+        gltf["asset"]["extras"] = {"metadata": json.loads(json.dumps(mesh.metadata, default=str))}
 
     while len(blob) % 4:
         blob.append(0)
@@ -129,7 +127,7 @@ def export_to_glb(obj: Union[Mesh, Asset], path: Optional[str] = None) -> Union[
     return path
 
 
-def export_to_obj(obj: Union[Mesh, Asset], path: str) -> str:
+def export_to_obj(obj: Mesh, path: str) -> str:
     """Write a Wavefront OBJ. With a material and UVs, also writes ``<name>.mtl`` and PNG maps next to it."""
     mesh, material = _split(obj)
     mesh = mesh.to("cpu")
@@ -156,7 +154,7 @@ def export_to_obj(obj: Union[Mesh, Asset], path: str) -> str:
     return path
 
 
-def export_to_ply(obj: Union[Mesh, Asset], path: str) -> str:
+def export_to_ply(obj: Mesh, path: str) -> str:
     """Write a binary little-endian PLY (positions, faces, and vertex colours when present)."""
     mesh, _ = _split(obj)
     mesh = mesh.to("cpu")

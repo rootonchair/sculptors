@@ -20,7 +20,7 @@ mesh = sc.load_mesh(args.mesh)
 retopo = sc.ClassicalRetopologyPipeline()
 out = retopo(mesh=mesh, face_count=args.faces, remesh=True if args.remesh else "auto", hard_budget=args.hard_budget)
 clean = out.meshes[0]
-print(f"{mesh.num_faces} -> {out.face_counts[0]} faces (target {args.faces})")
+print(f"{mesh.num_faces} -> {out.reports[0]["face_count"]} faces (target {args.faces})")
 
 # Metrics in unit-cube units, so they compare across meshes.
 normalized, tf = sc.geom.normalize_to_unit_cube(mesh)

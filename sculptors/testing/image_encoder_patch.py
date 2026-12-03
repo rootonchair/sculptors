@@ -8,7 +8,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
-from .modeling_utils import ModelMixin
+from ..models.modeling_utils import ModelMixin
 
 
 class _Block(nn.Module):

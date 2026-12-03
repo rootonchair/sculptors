@@ -39,7 +39,7 @@ from typing import Any, Dict, Tuple
 import PIL.Image
 import torch
 
-from ..utils.mesh import Asset, Mesh
+from ..utils.mesh import Mesh
 from ..pipelines.pipeline_utils import Pipeline
 from ..utils.export import export_to_glb, export_to_obj, export_to_ply
 from ..utils.loading import _LOADERS
@@ -72,10 +72,9 @@ def describe(pipe: Pipeline) -> Dict[str, Any]:
     }
 
 
-def _encode(obj, fmt: str) -> Dict[str, Any]:
-    mesh = obj.mesh if isinstance(obj, Asset) else obj
+def _encode(mesh: Mesh, fmt: str) -> Dict[str, Any]:
     if fmt == "glb":
-        data = export_to_glb(obj)
+        data = export_to_glb(mesh)
     elif fmt in ("obj", "ply"):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, f"out.{fmt}")
@@ -125,11 +124,8 @@ def run_request(pipe: Pipeline, body: Dict[str, Any]) -> Dict[str, Any]:
     fmt = str(body.get("output_format", "glb")).lower()
     if fmt not in info["output_formats"]:
         raise RequestError(f"unknown output_format {fmt!r}")
-    if "asset" in getattr(pipe, "output_types", ()):  # the export-ready result, not a raw intermediate mesh
-        kwargs["output_type"] = "asset"
     start = time.time()
-    results = pipe(**kwargs).to_tuple()[0]
-    outputs = [_encode(r, fmt) for r in results if isinstance(r, (Mesh, Asset))]
+    outputs = [_encode(mesh, fmt) for mesh in pipe(**kwargs).meshes]
     return {"outputs": outputs, "pipeline": info["pipeline"], "elapsed": round(time.time() - start, 3)}
 
 

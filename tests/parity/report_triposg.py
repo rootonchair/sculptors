@@ -82,7 +82,7 @@ def main() -> None:
 
         early = {}
 
-        def grab(p, step, t, kwargs):
+        def grab(p, stage, step, t, kwargs):
             if step == meta["early_steps"] - 1:
                 early["latents"] = kwargs["latents"].clone()
 

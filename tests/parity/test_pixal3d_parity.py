@@ -65,7 +65,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     t700 = torch.tensor(meta["timestep"])
     early = {}
 
-    def grab(p, step, t, kw):
+    def grab(p, stage, step, t, kw):
         if step == meta["early_steps"] - 1:
             early["x"] = kw["latents"].clone()
 
