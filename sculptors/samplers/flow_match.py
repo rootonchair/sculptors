@@ -20,11 +20,43 @@ from ..configuration_utils import ConfigMixin
 
 @dataclass
 class SamplerOutput:
+    """
+    Output of a sampler's `step`.
+
+    Args:
+        prev_sample (`torch.Tensor`):
+            The sample at the next, less noisy timestep. Pass it to the model as the next input.
+    """
+
     prev_sample: torch.Tensor
 
 
 class FlowMatchEulerSampler(ConfigMixin):
-    """First-order Euler sampler. ``shift`` > 1 spends more steps at high noise."""
+    """
+    Euler sampler for flow-matching models. It has the scheduler interface of 🤗 Diffusers: `set_timesteps`,
+    then one `step` per timestep.
+
+    The convention is `x_t = (1 - t) * x_0 + t * noise`, with `t` going from 1 (noise) to 0 (data), and a model
+    that predicts the velocity `noise - x_0`.
+
+    Args:
+        shift (`float`, *optional*, defaults to 1.0):
+            The timestep shift. Above 1 it spends more of the steps at high noise.
+        timestep_scale (`float`, *optional*, defaults to 1.0):
+            The factor between `t` and the timestep the model is called with: 1000 for models that take
+            `t * 1000`.
+        prediction (`str`, *optional*, defaults to `"velocity"`):
+            What the model predicts: `"velocity"` (`noise - x_0`) or `"data_minus_noise"` (`x_0 - noise`).
+
+    Examples:
+
+    ```py
+    >>> sampler = sc.FlowMatchEulerSampler(shift=3.0, timestep_scale=1000.0)
+    >>> sampler.set_timesteps(12, device="cuda")
+    >>> for t in sampler.timesteps:
+    ...     latents = sampler.step(model(latents, t, cond), t, latents).prev_sample
+    ```
+    """
 
     config_name = "sampler_config.json"
     order = 1
@@ -54,23 +86,66 @@ class FlowMatchEulerSampler(ConfigMixin):
         return (sample.float() + dt * direction.float()).to(sample.dtype)
 
     def set_timesteps(self, num_inference_steps: int, device=None, shift: Optional[float] = None) -> None:
-        """``timesteps`` are what the model is called with: the sigmas times ``timestep_scale``.
+        """
+        Set the schedule of a run. Afterwards `timesteps` holds the values the model is called with, in order: the
+        noise levels times `timestep_scale`.
 
-        ``shift`` overrides the configured one for this run (pipelines whose stages use different shifts).
+        The schedule is computed in float64 on the CPU and then cast, so it is the same on every device.
+
+        Args:
+            num_inference_steps (`int`):
+                The number of denoising steps.
+            device (`str` or `torch.device`, *optional*):
+                The device the timesteps are moved to.
+            shift (`float`, *optional*):
+                A timestep shift for this run, in place of the configured one. Pipelines whose stages use
+                different shifts pass it here.
         """
         self.sigmas = self._sigmas(num_inference_steps, device, shift)
         self.timesteps = self.sigmas[:-1] * self.config["timestep_scale"]
         self._step_index = 0
 
     def scale_noise(self, sample: torch.Tensor, timestep: Union[float, torch.Tensor], noise: torch.Tensor) -> torch.Tensor:
-        """Forward process: noisy sample at ``timestep`` (used for training and image-to-image style starts)."""
+        """
+        The forward process: mix a clean sample with noise at a timestep.
+
+        Args:
+            sample (`torch.Tensor`):
+                The clean sample.
+            timestep (`float` or `torch.Tensor`):
+                The timestep, on the model's scale. One value, or one per sample.
+            noise (`torch.Tensor`):
+                Gaussian noise of the shape of `sample`.
+
+        Returns:
+            `torch.Tensor`: `(1 - t) * sample + t * noise`.
+        """
         t = torch.as_tensor(timestep, device=sample.device, dtype=sample.dtype) / self.config["timestep_scale"]
         t = t.reshape(-1, *[1] * (sample.ndim - 1)) if t.ndim else t
         return (1 - t) * sample + t * noise
 
     def step(self, model_output: torch.Tensor, timestep, sample: torch.Tensor, return_dict: bool = True
              ) -> Union[SamplerOutput, Tuple[torch.Tensor]]:
-        """One denoising step from ``timestep`` to the next one in the schedule."""
+        """
+        Take one denoising step, from the current timestep of the schedule to the next.
+
+        The steps must be taken in the order of `timesteps`. The update is computed in float32 and returned in the
+        dtype of `sample`, because half precision loses small steps.
+
+        Args:
+            model_output (`torch.Tensor`):
+                The prediction of the model at `timestep`.
+            timestep (`float` or `torch.Tensor`):
+                The current timestep. It is not used: the sampler keeps its own position in the schedule.
+            sample (`torch.Tensor`):
+                The current sample.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~samplers.flow_match.SamplerOutput`] or a tuple.
+
+        Returns:
+            [`~samplers.flow_match.SamplerOutput`] or `tuple`: The sample at the next timestep, as `prev_sample` or
+            as the only element of a tuple.
+        """
         if self.sigmas is None:
             raise RuntimeError("call set_timesteps before step")
         prev = self._advance(sample, self._dt(self._step_index), model_output)
@@ -79,16 +154,38 @@ class FlowMatchEulerSampler(ConfigMixin):
 
 
 class FlowMatchHeunSampler(FlowMatchEulerSampler):
-    """Second-order Heun sampler.
+    """
+    Heun sampler for flow-matching models: second order, with two model calls per step.
 
-    Keeps the one-``step`` contract the way diffusers' Heun scheduler does: the
-    timestep list repeats every interior time, and ``step`` alternates between
-    the Euler predictor and the trapezoidal corrector.
+    It keeps the one-`step`-per-timestep interface the way the Heun scheduler of 🤗 Diffusers does: `timesteps`
+    repeats every interior time, and `step` alternates between the Euler predictor and the trapezoidal
+    corrector. A loop over `timesteps` therefore needs no change to use it.
+
+    Args:
+        shift (`float`, *optional*, defaults to 1.0):
+            The timestep shift. Above 1 it spends more of the steps at high noise.
+        timestep_scale (`float`, *optional*, defaults to 1.0):
+            The factor between `t` and the timestep the model is called with.
+        prediction (`str`, *optional*, defaults to `"velocity"`):
+            What the model predicts: `"velocity"` or `"data_minus_noise"`.
     """
 
     order = 2
 
     def set_timesteps(self, num_inference_steps: int, device=None, shift: Optional[float] = None) -> None:
+        """
+        Set the schedule of a run. `timesteps` then has `2 * num_inference_steps - 1` entries: a predictor and a
+        corrector evaluation for every step but the last, which is a plain Euler step.
+
+        Args:
+            num_inference_steps (`int`):
+                The number of denoising steps.
+            device (`str` or `torch.device`, *optional*):
+                The device the timesteps are moved to.
+            shift (`float`, *optional*):
+                A timestep shift for this run, in place of the configured one.
+        """
+
         self.sigmas = self._sigmas(num_inference_steps, device, shift)
         s = self.sigmas
         # predictor at s[i], corrector at s[i+1]; the last interval (to t=0) is plain Euler.
@@ -97,6 +194,23 @@ class FlowMatchHeunSampler(FlowMatchEulerSampler):
         self._first: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
 
     def step(self, model_output: torch.Tensor, timestep, sample: torch.Tensor, return_dict: bool = True):
+        """
+        Take one predictor or corrector evaluation of the schedule.
+
+        Args:
+            model_output (`torch.Tensor`):
+                The prediction of the model at `timestep`.
+            timestep (`float` or `torch.Tensor`):
+                The current timestep. It is not used: the sampler keeps its own position in the schedule.
+            sample (`torch.Tensor`):
+                The current sample.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~samplers.flow_match.SamplerOutput`] or a tuple.
+
+        Returns:
+            [`~samplers.flow_match.SamplerOutput`] or `tuple`: The sample to call the model with next.
+        """
+
         if self.sigmas is None:
             raise RuntimeError("call set_timesteps before step")
         i = self._step_index

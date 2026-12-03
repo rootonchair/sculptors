@@ -59,10 +59,28 @@ class _Upsample3d(nn.Module):
 
 
 class Trellis2StructureDecoder(ModelMixin):
-    """Structure latent (B, latent_channels, R, R, R) -> occupancy logits (B, 1, 4R, 4R, 4R); positive means occupied.
+    """
+    The structure decoder of TRELLIS.2: dense 3D convolutions that turn the structure latent into occupancy on
+    a grid four times finer.
 
-    ``torso_dtype`` records the precision the weights were released for (``"float16"``); ``cast`` to it
-    leaves the first and last layers in float32."""
+    TRELLIS.2 reuses the checkpoint released with TRELLIS, introduced in [Structured 3D Latents for Scalable and
+    Versatile 3D Generation](https://huggingface.co/papers/2412.01506).
+
+    Parameters:
+        out_channels (`int`, defaults to 1):
+            The number of output channels: one occupancy logit.
+        latent_channels (`int`, defaults to 8):
+            The number of channels of the structure latent.
+        num_res_blocks (`int`, defaults to 2):
+            The number of residual blocks at each level.
+        channels (`Sequence[int]`, defaults to `(512, 128, 32)`):
+            The number of channels at each level. The grid doubles between levels.
+        num_res_blocks_middle (`int`, defaults to 2):
+            The number of residual blocks before the first level.
+        torso_dtype (`str`, *optional*):
+            The precision the weights were released for, `"float16"`. Casting to it with [`~ModelMixin.cast`]
+            leaves the first and last layers in float32.
+    """
 
     _torso = ("middle_block", "blocks")
 
@@ -81,7 +99,15 @@ class Trellis2StructureDecoder(ModelMixin):
         self.out_layer = nn.Sequential(_ChannelLayerNorm(channels[-1]), nn.SiLU(), nn.Conv3d(channels[-1], out_channels, 3, padding=1))
 
     def forward(self, latents: torch.Tensor) -> torch.Tensor:
-        """Structure latent (B, latent_channels, R, R, R) -> occupancy logits (B, 1, 4R, 4R, 4R), float32."""
+        """
+        Args:
+            latents (`torch.Tensor` of shape `(batch_size, latent_channels, R, R, R)`):
+                The structure latent.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, 1, 4R, 4R, 4R)`: The occupancy logits in float32. A positive value
+            means the voxel is occupied.
+        """
         dtype = self.input_layer.weight.dtype
         h = self.middle_block(self.input_layer(latents.to(dtype)).to(self.torso_dtype))
         for block in self.blocks:
@@ -169,15 +195,36 @@ class _UpsampleBlock(nn.Module):
 
 
 class Trellis2SparseDecoder(ModelMixin):
-    """Latent on voxels (N, latent_channels) -> ``out_channels`` on a ``2 ** (levels - 1)`` times finer voxel grid.
+    """
+    The sparse decoder of TRELLIS.2, introduced in [Native and Compact Structured Latents for 3D
+    Generation](https://huggingface.co/papers/2512.14692). The same class decodes the shape latent and the
+    texture latent.
 
-    ``pred_subdiv=True`` (shape): every upsampling step predicts which children of a voxel exist.
-    ``pred_subdiv=False`` (texture): pass the shape decoder's predictions as ``guide_subs``.
-    ``num_blocks`` ConvNeXt blocks run at each level, with an upsampling block between levels.
-    ``latent_mean`` / ``latent_std``: per-channel statistics of the latent; the flow models work on
-    ``(latent - mean) / std`` and the pipeline converts with ``normalize`` / ``denormalize``.
-    ``torso_dtype`` records the precision the weights were released for (``"float16"``); ``cast`` to it
-    leaves the first and last layers in float32.
+    Sparse convolutions on the occupied voxels turn a latent grid into a grid 16 times finer. Each upsampling
+    step splits a voxel into eight children and keeps the ones that exist.
+
+    Parameters:
+        out_channels (`int`, defaults to 7):
+            The number of output channels: 7 for the shape (a vertex offset, three edge flags and a
+            quad-splitting weight per voxel, which make a flexible dual grid), 6 for the texture (base colour,
+            metallic, roughness, alpha).
+        model_channels (`Sequence[int]`, defaults to `(1024, 512, 256, 128, 64)`):
+            The number of channels at each level, coarse to fine.
+        latent_channels (`int`, defaults to 32):
+            The number of channels of the latent.
+        num_blocks (`Sequence[int]`, defaults to `(4, 16, 8, 4, 0)`):
+            The number of ConvNeXt blocks at each level. An upsampling block sits between levels.
+        pred_subdiv (`bool`, defaults to `True`):
+            Whether each upsampling step predicts which children of a voxel exist. `True` for the shape decoder.
+            The texture decoder uses `False` and follows the shape decoder's predictions, passed as
+            `guide_subs`.
+        latent_mean (`Sequence[float]`, *optional*):
+            The per-channel mean of the latent. The flow models work on `(latent - mean) / std`.
+        latent_std (`Sequence[float]`, *optional*):
+            The per-channel standard deviation of the latent.
+        torso_dtype (`str`, *optional*):
+            The precision the weights were released for, `"float16"`. Casting to it with [`~ModelMixin.cast`]
+            leaves the first and last layers in float32.
     """
 
     _torso = ("blocks",)
@@ -201,11 +248,29 @@ class Trellis2SparseDecoder(ModelMixin):
             self.blocks.append(nn.ModuleList(level))
 
     def normalize(self, latents: torch.Tensor) -> torch.Tensor:
-        """Decoder latents -> the normalised latents the flow models work on (``latent_mean``, ``latent_std``)."""
+        """
+        Convert latents as this decoder takes them into the normalised latents the flow models work on.
+
+        Args:
+            latents (`torch.Tensor` of shape `(num_voxels, latent_channels)`):
+                The decoder's latents.
+
+        Returns:
+            `torch.Tensor`: `(latents - latent_mean) / latent_std`, in float32.
+        """
         return (latents.float() - self.latent_mean.float().to(latents.device)) / self.latent_std.float().to(latents.device)
 
     def denormalize(self, latents: torch.Tensor) -> torch.Tensor:
-        """Normalised latents from a flow model -> the latents this decoder takes."""
+        """
+        Convert normalised latents from a flow model into the latents this decoder takes.
+
+        Args:
+            latents (`torch.Tensor` of shape `(num_voxels, latent_channels)`):
+                The normalised latents.
+
+        Returns:
+            `torch.Tensor`: `latents * latent_std + latent_mean`, in float32.
+        """
         return latents.float() * self.latent_std.float().to(latents.device) + self.latent_mean.float().to(latents.device)
 
     def _run(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]], levels: int) -> Tuple[SparseTensor, List[torch.Tensor]]:
@@ -223,11 +288,34 @@ class Trellis2SparseDecoder(ModelMixin):
         return h, subs
 
     def forward(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]] = None) -> Tuple[SparseTensor, List[torch.Tensor]]:
-        """Returns the decoded sparse tensor and the child logits of every upsampling step, coarse to fine."""
+        """
+        Args:
+            x ([`SparseTensor`]):
+                The latent on the occupied voxels, with `latent_channels` features.
+            guide_subs (`List[torch.Tensor]`, *optional*):
+                The child logits of another decoder's upsampling steps, to follow in place of predicting them.
+                Required when `pred_subdiv` is `False`.
+
+        Returns:
+            `tuple`: The decoded [`SparseTensor`] with `out_channels` features on the fine voxels, and the child
+            logits of every upsampling step, coarse to fine.
+        """
         h, subs = self._run(x, guide_subs, len(self.blocks))
         return h.replace(self.output_layer(F.layer_norm(h.feats.float(), h.feats.shape[-1:]).to(self.output_layer.weight.dtype))), subs
 
     def upsample(self, x: SparseTensor, times: int) -> torch.Tensor:
-        """Voxel coordinates [batch, x, y, z] after ``times`` upsampling steps, without decoding the rest."""
+        """
+        Run only the first upsampling steps, to find which finer voxels exist without decoding the rest. The cascade
+        uses it to find the voxels of the second shape sampling.
+
+        Args:
+            x ([`SparseTensor`]):
+                The latent on the occupied voxels.
+            times (`int`):
+                The number of upsampling steps to run. Each doubles the resolution.
+
+        Returns:
+            `torch.Tensor` of shape `(num_voxels, 4)`: The voxel coordinates `[batch, x, y, z]` after `times` steps.
+        """
         h, _ = self._run(x, None, times)
         return h.coords

@@ -1,43 +1,53 @@
 # Models
 
-A model is a `torch.nn.Module` with a config. Every model inherits from [`ModelMixin`], which loads and saves a folder holding `config.json` and `model.safetensors`.
+sculptors provides pretrained models as `torch.nn.Module` classes with a config. They are the networks inside the pipelines, and each can be loaded and called on its own.
 
-The models are ports: their parameter names and layouts match the original checkpoints, so the authors' weights load unchanged, and each is compared with its original in a parity test.
+All models inherit from [`ModelMixin`], which loads and saves a folder holding `config.json` and `model.safetensors`. The models are ports: their parameter names and layouts match the original checkpoints, so the authors' weights load unchanged, and each is compared with its original in a parity test.
 
 | Model | Used by | Role |
 |---|---|---|
-| [`TripoSGTransformer`](triposg_transformer) | TripoSG | flow transformer over latent tokens |
-| [`TripoSGVAE`](triposg_vae) | TripoSG | latent tokens ↔ signed distance field |
-| [`Trellis2FlowTransformer`](trellis2_flow_transformer) | TRELLIS.2, Pixal3D | flow transformer over voxel tokens, one class for all stages |
-| [`Trellis2StructureDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | structure latent → occupancy |
-| [`Trellis2SparseDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | latent on voxels → shape or PBR attributes |
-| [`NAFUpsampler`](naf_upsampler) | Pixal3D | image-guided upsampling of patch features |
-| [`BiRefNet`](birefnet) | any image-to-3D pipeline | background removal |
+| [`TripoSGTransformer`](triposg_transformer) | TripoSG | Flow transformer over a set of latent tokens |
+| [`TripoSGVAE`](triposg_vae) | TripoSG | Latent tokens to and from a signed distance field |
+| [`Trellis2FlowTransformer`](trellis2_flow_transformer) | TRELLIS.2, Pixal3D | Flow transformer over voxel tokens; one class for every stage |
+| [`Trellis2StructureDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | Structure latent to occupancy |
+| [`Trellis2SparseDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | A latent on voxels to a flexible dual grid, or to PBR attributes |
+| [`NAFUpsampler`](naf_upsampler) | Pixal3D | Image-guided upsampling of patch features |
+| [`BiRefNet`](birefnet) | any image-to-3D pipeline | Background removal |
 
-The image encoders (DINOv2, DINOv3) are `transformers` models and are documented there.
+The image encoders, DINOv2 and DINOv3, are 🤗 Transformers models and are loaded through that library.
 
-## Loading a model
+## Load a model
 
-A model loads on its own from a pipeline repository with `subfolder`.
+A model loads from a pipeline folder with `subfolder`, or from a folder of its own.
 
-```python
+```py
 import sculptors as sc
 
+transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer")
 flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024", dtype="auto")
 ```
 
-- **`dtype`** casts the weights. `"auto"` uses the precision the weights were released for when the config records one.
-- **`variant`** loads `model.<variant>.safetensors`.
-- **Loading is strict:** a missing or unexpected parameter is an error.
+Here `folder` is a pipeline folder in the sculptors layout, such as the one a first [`Pipeline.from_pretrained`] writes under `~/.cache/sculptors`. See [Loading pipelines](../../using/loading).
 
-## Half precision
+A model comes back in evaluation mode on the CPU. The weights are loaded strictly: a missing or an unexpected parameter is an error.
 
-Some original models run their blocks in half precision and keep the layers around them in float32. [`ModelMixin.cast`] reproduces that: for a model with such a torso it casts only the linear and convolution layers inside it, and everything else stays in float32.
+## Precision
+
+Several original models run their blocks in half precision and keep the layers around them in float32: the input and output layers, the norms, the embeddings. [`ModelMixin.cast`] reproduces that, and `from_pretrained(..., dtype="auto")` applies the precision recorded in the model's config.
+
+| Model | Released precision of the blocks |
+|---|---|
+| [`Trellis2FlowTransformer`] | bfloat16 |
+| [`Trellis2StructureDecoder`], [`Trellis2SparseDecoder`] | float16 |
+| [`TripoSGTransformer`], [`TripoSGVAE`], [`NAFUpsampler`], [`BiRefNet`] | none recorded: cast whole |
 
 ## ModelMixin
 
 [[autodoc]] ModelMixin
+    - all
     - from_pretrained
     - cast
     - torso_dtype
+    - device
+    - dtype
     - num_parameters

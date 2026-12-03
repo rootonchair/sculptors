@@ -10,12 +10,22 @@ import torch
 
 @dataclass
 class SDFGrid:
-    """Signed distances (negative inside) at lattice points.
+    """
+    Signed distances at the points of a lattice, negative inside.
 
-    Lattice point ``(i, j, k)`` sits at ``bounds[0] + (i, j, k) / (resolution - 1) * (bounds[1] - bounds[0])``.
+    Lattice point `(i, j, k)` sits at `bounds[0] + (i, j, k) / (resolution - 1) * (bounds[1] - bounds[0])`. A
+    grid is dense or sparse: a sparse grid holds only the points near the surface.
 
-    Dense: ``values`` is (R, R, R) and ``coords`` is None.
-    Sparse: ``coords`` is (N, 3) integer lattice indices and ``values`` is (N,).
+    Args:
+        values (`torch.Tensor`):
+            The signed distances: of shape `(resolution, resolution, resolution)` for a dense grid, `(N,)` for
+            a sparse one.
+        resolution (`int`):
+            The number of lattice points per axis.
+        bounds (`torch.Tensor` of shape `(2, 3)`):
+            The minimum and the maximum corner of the lattice.
+        coords (`torch.Tensor` of shape `(N, 3)`, *optional*):
+            The integer lattice indices of the values of a sparse grid. `None` for a dense grid.
     """
 
     values: torch.Tensor

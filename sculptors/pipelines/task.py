@@ -31,12 +31,34 @@ def _open_image(source: str) -> PIL.Image.Image:
 
 
 class TaskPipeline:
-    """Callable wrapper: accepts a path, URL or loaded object and returns the first result."""
+    """
+    What [`pipeline`] returns: a pipeline wrapped so that it takes its task's input by position and accepts file
+    paths and URLs.
+
+    Args:
+        task (`str`):
+            The task of the wrapped pipeline.
+        pipe ([`Pipeline`]):
+            The wrapped pipeline, also available as the `pipe` attribute.
+    """
 
     def __init__(self, task: str, pipe: Pipeline):
         self.task, self.pipe = task, pipe
 
     def __call__(self, inputs: Any, **kwargs):
+        """
+        Run the pipeline on one input or a list of inputs.
+
+        Args:
+            inputs (`str`, `PIL.Image.Image`, [`Mesh`] or a `list` of them):
+                The input of the task. A string is a path or a URL: images are opened keeping their alpha channel,
+                which is the object mask, and meshes are read with [`load_mesh`].
+            kwargs (keyword arguments, *optional*):
+                Passed to the pipeline's `__call__`.
+
+        Returns:
+            [`Mesh`] or `List[Mesh]`: The finished mesh, or a list of them when `inputs` is a list.
+        """
         many = isinstance(inputs, (list, tuple))
         items = list(inputs) if many else [inputs]
         if TASKS[self.task]["input"] == "image":
@@ -50,10 +72,41 @@ class TaskPipeline:
 
 def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device: Optional[str] = None,
              dtype: Optional[torch.dtype] = None, **kwargs) -> TaskPipeline:
-    """Build a ready-to-call pipeline for ``task``.
+    """
+    Build a ready-to-call pipeline for a task, as `transformers.pipeline` does.
 
-    ``model``: a repo id, a local path or a loaded pipeline. Without it the
-    task's default is used, when the task has one.
+    Args:
+        task (`str`):
+            `"image-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
+            earlier name of `"mesh-to-mesh"`.
+        model (`str` or [`Pipeline`], *optional*):
+            A repository id, a local folder, or a loaded pipeline. Without it the task's default is used:
+            [`ClassicalRetopologyPipeline`] for `"mesh-to-mesh"`. The other tasks have no default yet.
+        device (`str`, *optional*):
+            The device to move the pipeline to.
+        dtype (`torch.dtype` or `str`, *optional*):
+            Passed to [`Pipeline.from_pretrained`].
+        kwargs (keyword arguments, *optional*):
+            Passed to [`Pipeline.from_pretrained`].
+
+    Returns:
+        [`~pipelines.task.TaskPipeline`]: The pipeline, wrapped to take paths and return meshes directly.
+
+    Raises:
+        `ValueError`: If the task is unknown, has no default model and none was given, or `model` is a pipeline
+        of another task.
+
+    Examples:
+
+    ```py
+    >>> import sculptors as sc
+
+    >>> to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
+    >>> mesh = to_3d("cutout.png")  # an alpha channel in the file is kept as the object mask
+
+    >>> retopo = sc.pipeline("mesh-to-mesh")
+    >>> low = retopo("scan.obj", face_count=6000)
+    ```
     """
     task = ALIASES.get(task, task)
     if task not in TASKS:

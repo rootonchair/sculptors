@@ -7,7 +7,7 @@ The ported models load their image encoder through `transformers` (an extra).
 This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`) and three ported generators: TripoSG, TRELLIS.2 and Pixal3D, plus BiRefNet for background removal.
 The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 
-Documentation: [`docs/source/en`](docs/source/en/index.md), one page per pipeline and per model, in the layout of the Diffusers docs.
+Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quickstart](docs/source/en/quicktour.md); there are guides for each task, conceptual pages on the design and on how models are verified, and an API reference generated from the docstrings.
 
 ## Status
 

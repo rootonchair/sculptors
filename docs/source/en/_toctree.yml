@@ -4,45 +4,93 @@
   - local: installation
     title: Installation
   - local: quicktour
-    title: Quicktour
+    title: Quickstart
   title: Get started
 - sections:
-  - local: api/pipelines/overview
-    title: Overview
-  - local: api/pipelines/triposg
-    title: TripoSG
-  - local: api/pipelines/trellis2
-    title: TRELLIS.2
-  - local: api/pipelines/pixal3d
-    title: Pixal3D
-  - local: api/pipelines/classical_retopology
-    title: Classical retopology
-  - local: api/pipelines/image_to_clean_asset
-    title: Image to clean asset
-  title: Pipelines
+  - local: using/loading
+    title: Loading pipelines
+  - local: using/image_to_3d
+    title: Image-to-3D
+  - local: using/controlling_generation
+    title: Controlling generation
+  - local: using/reproducibility
+    title: Reproducibility
+  - local: using/callbacks
+    title: Pipeline callbacks
+  - local: using/outputs_and_export
+    title: Outputs and export
+  - local: using/mesh_processing
+    title: Working with meshes
+  - local: using/stage_by_stage
+    title: Running a pipeline stage by stage
+  - local: using/cli_and_server
+    title: Command line and server
+  title: Using sculptors
 - sections:
-  - local: api/models/overview
-    title: Overview
-  - local: api/models/triposg_transformer
-    title: TripoSGTransformer
-  - local: api/models/triposg_vae
-    title: TripoSGVAE
-  - local: api/models/trellis2_flow_transformer
-    title: Trellis2FlowTransformer
-  - local: api/models/trellis2_decoders
-    title: TRELLIS.2 decoders
-  - local: api/models/naf_upsampler
-    title: NAFUpsampler
-  - local: api/models/birefnet
-    title: BiRefNet
-  title: Models
+  - local: optimization/memory
+    title: Reduce memory usage
+  - local: optimization/speed
+    title: Speed and precision
+  - local: optimization/devices
+    title: Devices
+  title: Optimization
 - sections:
-  - local: api/mesh
-    title: Mesh and Material
-  - local: api/outputs
-    title: Outputs
-  - local: api/processors
-    title: Processors
-  - local: api/samplers
-    title: Samplers
-  title: Main classes
+  - local: conceptual/philosophy
+    title: Philosophy
+  - local: conceptual/tasks
+    title: Tasks and the call contract
+  - local: conceptual/parity
+    title: How models are verified
+  - local: conceptual/contribution
+    title: How to add a model
+  title: Conceptual guides
+- sections:
+  - sections:
+    - local: api/pipelines/overview
+      title: Overview
+    - local: api/pipelines/triposg
+      title: TripoSG
+    - local: api/pipelines/trellis2
+      title: TRELLIS.2
+    - local: api/pipelines/pixal3d
+      title: Pixal3D
+    - local: api/pipelines/classical_retopology
+      title: Classical retopology
+    - local: api/pipelines/image_to_clean_asset
+      title: Image to clean asset
+    title: Pipelines
+  - sections:
+    - local: api/models/overview
+      title: Overview
+    - local: api/models/triposg_transformer
+      title: TripoSGTransformer
+    - local: api/models/triposg_vae
+      title: TripoSGVAE
+    - local: api/models/trellis2_flow_transformer
+      title: Trellis2FlowTransformer
+    - local: api/models/trellis2_decoders
+      title: TRELLIS.2 decoders
+    - local: api/models/naf_upsampler
+      title: NAFUpsampler
+    - local: api/models/birefnet
+      title: BiRefNet
+    title: Models
+  - sections:
+    - local: api/samplers
+      title: Samplers
+    - local: api/processors
+      title: Processors
+    - local: api/mesh
+      title: Mesh and Material
+    - local: api/outputs
+      title: Outputs
+    - local: api/configuration
+      title: Configuration
+    - local: api/utilities
+      title: Utilities
+    - local: api/geometry
+      title: Geometry
+    - local: api/evaluation
+      title: Evaluation
+    title: Main classes
+  title: API

@@ -153,10 +153,25 @@ class _TimestepMLP(nn.Module):
 
 
 class TripoSGTransformer(ModelMixin):
-    """Predicts the flow direction for a set of latent tokens, conditioned on image tokens.
+    """
+    The flow transformer of TripoSG, introduced in [TripoSG: High-Fidelity 3D Shape Synthesis using Large-Scale
+    Rectified Flow Models](https://huggingface.co/papers/2502.06608).
 
-    The timestep enters as one extra token in front of the latents. The first
-    half of the blocks feed the second half through long skip connections.
+    A DiT over a set of latent tokens, conditioned on image tokens through cross-attention. The timestep enters
+    as one extra token in front of the latents, and the first half of the blocks feed the second half through
+    long skip connections.
+
+    Parameters:
+        num_attention_heads (`int`, defaults to 16):
+            The number of attention heads.
+        width (`int`, defaults to 2048):
+            The number of channels of the tokens inside the transformer.
+        in_channels (`int`, defaults to 64):
+            The number of channels of the latent tokens, in and out.
+        num_layers (`int`, defaults to 21):
+            The number of transformer blocks.
+        cross_attention_dim (`int`, defaults to 1024):
+            The number of channels of the image tokens.
     """
 
     def __init__(self, num_attention_heads: int = 16, width: int = 2048, in_channels: int = 64, num_layers: int = 21,
@@ -175,9 +190,16 @@ class TripoSGTransformer(ModelMixin):
     def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor) -> torch.Tensor:
         """
         Args:
-            hidden_states: (B, N, in_channels) noisy latent tokens.
-            timestep: scalar or (B,), on the sampler's 0..1000 scale.
-            encoder_hidden_states: (B, L, cross_attention_dim) image tokens.
+            hidden_states (`torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`):
+                The noisy latent tokens.
+            timestep (`torch.Tensor`):
+                The timestep on the sampler's 0 to 1000 scale: a scalar, or one value per sample.
+            encoder_hidden_states (`torch.Tensor` of shape `(batch_size, sequence_length, cross_attention_dim)`):
+                The image tokens.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`: The predicted flow direction, which
+            for this model is data minus noise.
         """
         n = hidden_states.shape[1]
         timestep = torch.as_tensor(timestep, device=hidden_states.device).reshape(-1).expand(hidden_states.shape[0])

@@ -152,18 +152,45 @@ class _TimestepEmbedder(nn.Module):
 
 
 class Trellis2FlowTransformer(ModelMixin):
-    """Velocity prediction for a set of voxel tokens.
+    """
+    The flow transformer of TRELLIS.2, introduced in [Native and Compact Structured Latents for 3D
+    Generation](https://huggingface.co/papers/2512.14692), and of Pixal3D.
 
-    ``forward(tokens (B, L, in_channels), timestep, context (B, T, cond_channels), coords (L, 3))
-    -> (B, L, out_channels)``. With ``proj_channels`` (Pixal3D) the blocks also take
-    ``projected_states (B, L, proj_channels)``: image features at each token's projection into the image. ``coords`` are integer voxel coordinates, the same for every
-    sample of the batch (the pipeline runs shapes one at a time). ``timestep`` is in [0, 1000].
-    ``resolution`` records the grid the model was trained on; the network does not use it.
-    ``torso_dtype`` records the precision the weights were released for (``"bfloat16"``): ``cast`` to it
-    puts the blocks' linear layers in that dtype and keeps the input, timestep and output layers in float32.
-    ``stored_phases``: the checkpoint carries the rotary phases of the whole ``resolution``^3 grid, in the order of
-    ``meshgrid(indexing="ij")`` (Pixal3D's structure model), and they are used for a call on exactly that grid.
-    In the released checkpoint they equal the computed ones.
+    A transformer over a set of voxel tokens, with rotary position embeddings computed from the integer voxel
+    coordinates and cross-attention to image tokens. One class serves the structure, shape and texture stages:
+    the original keeps a dense copy for the 16^3 structure latent and a sparse copy for the latents on occupied
+    voxels, and the parameter names here match both checkpoints.
+
+    Parameters:
+        resolution (`int`, defaults to 16):
+            The side of the voxel grid the model was trained on. It is recorded for the pipeline; the network
+            does not use it.
+        in_channels (`int`, defaults to 8):
+            The number of channels of the input tokens. For the texture models this includes the shape latent
+            appended to the noisy texture latent.
+        out_channels (`int`, defaults to 8):
+            The number of channels of the output tokens.
+        model_channels (`int`, defaults to 1536):
+            The number of channels of the tokens inside the transformer.
+        cond_channels (`int`, defaults to 1024):
+            The number of channels of the image tokens.
+        num_blocks (`int`, defaults to 30):
+            The number of transformer blocks.
+        num_heads (`int`, defaults to 12):
+            The number of attention heads.
+        mlp_ratio (`float`, defaults to 5.3334):
+            The ratio of the width of a block's MLP to `model_channels`.
+        torso_dtype (`str`, *optional*):
+            The precision the weights were released for, `"bfloat16"` for the released checkpoints. Casting to
+            it with [`~ModelMixin.cast`] puts the linear layers of the blocks in that dtype and keeps the input,
+            timestep and output layers in float32.
+        proj_channels (`int`, *optional*):
+            When set, every block also adds image features projected onto its tokens, and `forward` takes them
+            as `projected_states` with this many channels. This is Pixal3D's change to the architecture.
+        stored_phases (`bool`, defaults to `False`):
+            Whether the checkpoint carries the rotary phases of the whole `resolution^3` grid, as Pixal3D's
+            structure model does. They are then used for a call on exactly that grid. In the released
+            checkpoint they equal the computed ones.
     """
 
     _torso = ("blocks",)
@@ -198,14 +225,20 @@ class Trellis2FlowTransformer(ModelMixin):
                 coords: torch.Tensor, projected_states: Optional[torch.Tensor] = None) -> torch.Tensor:
         """
         Args:
-            hidden_states: (B, L, in_channels) noisy voxel tokens.
-            timestep: scalar or (B,), in [0, 1000].
-            encoder_hidden_states: (B, T, cond_channels) image tokens.
-            coords: (L, 3) integer voxel coordinates of the tokens, shared by the batch.
-            projected_states: (B, L, proj_channels) image features at each token's projection into the
-                image; required by, and only by, a model built with ``proj_channels`` (Pixal3D).
+            hidden_states (`torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`):
+                The noisy voxel tokens.
+            timestep (`torch.Tensor`):
+                The timestep in `[0, 1000]`: a scalar, or one value per sample.
+            encoder_hidden_states (`torch.Tensor` of shape `(batch_size, sequence_length, cond_channels)`):
+                The image tokens.
+            coords (`torch.Tensor` of shape `(num_tokens, 3)`):
+                The integer voxel coordinates of the tokens, shared by every sample of the batch.
+            projected_states (`torch.Tensor` of shape `(batch_size, num_tokens, proj_channels)`, *optional*):
+                The image features at each token's projection into the image. Required by, and only by, a model
+                built with `proj_channels`.
 
-        Returns the predicted velocity, (B, L, out_channels).
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_tokens, out_channels)`: The predicted velocity.
         """
         if (projected_states is None) != (self.proj_channels is None):
             raise ValueError("projected_states is required by, and only by, a model with proj_channels")

@@ -24,6 +24,20 @@ from ..outputs import MeshOutput
 
 
 class ClassicalRetopologyPipeline(MeshToMeshPipeline):
+    """
+    Pipeline for mesh-to-mesh retopology without a learned model.
+
+    A mesh that is not watertight is rebuilt through a flood-filled signed distance field, then the mesh is
+    simplified towards the face budget by quadric edge collapse. The pipeline has no weights and works on any
+    mesh. It is the baseline that learned retopology models are compared with.
+
+    This pipeline inherits from [`MeshToMeshPipeline`].
+
+    Args:
+        processor ([`MeshProcessor`], *optional*):
+            Turns a mesh into the signed distance field used for remeshing. Defaults to a processor at
+            resolution 256.
+    """
     component_names = ("processor",)
     optional_components = ("processor",)
 
@@ -32,7 +46,18 @@ class ClassicalRetopologyPipeline(MeshToMeshPipeline):
 
     @classmethod
     def from_pretrained(cls, repo=None, **kwargs):
-        """No weights to load: without a repo this returns a default-configured pipeline."""
+        """
+        Build the pipeline. It has no weights, so `repo` is optional.
+
+        Args:
+            repo (`str`, *optional*):
+                A folder or repository holding a saved processor config. Without it a default pipeline is returned.
+            kwargs (keyword arguments, *optional*):
+                A `processor` to use, or arguments of [`Pipeline.from_pretrained`] when `repo` is given.
+
+        Returns:
+            [`ClassicalRetopologyPipeline`]
+        """
         if repo is None:
             return cls(**{k: v for k, v in kwargs.items() if k in cls.component_names})
         return super().from_pretrained(repo, **kwargs)
@@ -51,18 +76,49 @@ class ClassicalRetopologyPipeline(MeshToMeshPipeline):
         return_dict: bool = True,
     ):
         """
+        Reduce a mesh to a face budget.
+
         Args:
-            mesh: one mesh or a list. Scale and position are kept. UVs and a material are not: the faces
-                change, so a mesh that has a material loses it, with a warning.
-            face_count: target triangle count. A target, not a guarantee: the achieved
-                count is ``output.reports[i]["face_count"]``. None keeps the (remeshed) density.
-            remesh: ``"auto"`` remeshes only meshes that are not watertight (with a warning),
-                ``True`` always, ``False`` never.
-            resolution: SDF grid resolution of the remesh (default: the processor's).
-            hard_budget: guarantee ``faces <= face_count`` with a topology-ignoring pass
-                when the regular collapse stops short (needs meshoptimizer).
-            fill_holes: close boundary loops with triangle fans instead of remeshing
-                (only used when the mesh is not remeshed).
+            mesh ([`Mesh`] or `List[Mesh]`):
+                The mesh or meshes. Scale and position are kept. The faces change, so a mesh that has UVs and a
+                material loses them, with a warning.
+            face_count (`int`, *optional*):
+                The target number of triangles. It is a target, not a guarantee: the collapse keeps the topology
+                and can stop above it. The achieved count is in `reports`. `None` keeps the density of the input,
+                or of the remeshed surface.
+            remesh (`bool` or `str`, *optional*, defaults to `"auto"`):
+                `"auto"` remeshes only meshes that are not watertight, with a warning. `True` always remeshes and
+                `False` never does.
+            resolution (`int`, *optional*):
+                The grid resolution of the remesh. Defaults to the processor's.
+            hard_budget (`bool`, *optional*, defaults to `False`):
+                Guarantee `faces <= face_count` with a pass that ignores topology when the regular collapse stops
+                short. Needs meshoptimizer.
+            fill_holes (`bool`, *optional*, defaults to `False`):
+                Close boundary loops with triangle fans in place of remeshing. Used only when the mesh is not
+                remeshed.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                Only `"mesh"` is supported.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`MeshOutput`] or a tuple.
+
+        Returns:
+            [`MeshOutput`] or `tuple`:
+            With `return_dict=True`, an output with `meshes` and `reports`. Each report holds `face_count` (the
+            achieved count), `target_face_count`, `remeshed`, and the topology checks `watertight`,
+            `boundary_edges`, `non_manifold_edges` and `connected_components`. Otherwise the tuple
+            `(meshes, reports)`.
+
+        Examples:
+
+        ```py
+        >>> import sculptors as sc
+
+        >>> retopo = sc.ClassicalRetopologyPipeline()
+        >>> out = retopo(mesh=sc.load_mesh("scan.stl"), face_count=6000)
+        >>> out.reports[0]["face_count"], out.reports[0]["watertight"]
+        >>> sc.export_to_glb(out.meshes[0], "scan_retopo.glb")
+        ```
         """
         if output_type != "mesh":
             raise ValueError("ClassicalRetopologyPipeline only supports output_type='mesh'")

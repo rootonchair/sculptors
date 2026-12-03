@@ -1,22 +1,53 @@
 # Mesh and Material
 
-[`Mesh`] is the type every pipeline accepts and returns. A textured mesh is a mesh with a [`Material`].
+[`Mesh`] is the type every pipeline accepts and returns, and the type the geometry functions work on. A textured mesh is a mesh with a [`Material`].
 
-```python
+```py
 import sculptors as sc
 
-mesh = sc.load_mesh("model.obj")                          # .obj, .ply, .stl, .glb
-print(mesh.num_vertices, mesh.num_faces, mesh.bounds)
+mesh = sc.load_mesh("model.obj")
+print(mesh)
+# Mesh(vertices=..., faces=...)
+print(mesh.bounds)
+
 mesh = mesh.to("cuda")
 sc.export_to_glb(mesh, "model.glb")
 ```
 
-- **Tensors, not arrays.** `vertices` is (V, 3) float32 and `faces` (F, 3) int64, on any device.
-- **`material`** holds PBR textures addressed by `uvs`. It follows the mesh through operations that keep the UVs and is dropped by those that change the faces.
-- **`metadata`** records where a mesh came from: the pipeline, the repository, the settings. [`export_to_glb`] writes it into the file.
-- **`save` and `load`** keep everything, material and metadata included, in one `.npz` file. Use the exporters for interchange.
+| Field | Shape | Meaning |
+|---|---|---|
+| `vertices` | `(V, 3)` float32 | Positions |
+| `faces` | `(F, 3)` int64 | Vertex indices of each triangle |
+| `normals` | `(V, 3)`, optional | Vertex normals |
+| `uvs` | `(V, 2)`, optional | Texture coordinates; `v = 0` is the first row of a texture |
+| `vertex_attrs` | dict of `(V, C)`, optional | Further per-vertex attributes, such as `"color"` |
+| `material` | [`Material`], optional | PBR textures addressed by `uvs` |
+| `metadata` | dict | Where the mesh came from |
 
-`load_mesh` reads geometry and UVs only; it does not read materials back from a GLB.
+## Materials
+
+A [`Material`] holds PBR maps as tensors of shape `(height, width, channels)` in `[0, 1]`: `base_color`, `metallic`, `roughness` and `alpha`. A map that is `None` is absent.
+
+```py
+mesh = pipe(image=image).meshes[0]          # from TRELLIS.2 or Pixal3D
+mesh.material.base_color.shape
+# torch.Size([2048, 2048, 3])
+```
+
+The material follows the mesh through operations that keep the UVs, such as [`~Mesh.to`] and [`~Mesh.transformed`]. Operations that change the faces, such as simplification and retopology, return a mesh without it.
+
+## Metadata
+
+`metadata` records where a mesh came from: the pipeline, the repository it was loaded from, the library version and settings of the call. [`export_to_glb`] writes it into the file, under `asset.extras.metadata`.
+
+## Save and load without loss
+
+The exporters are for interchange. To keep a mesh exactly, with its material and metadata:
+
+```py
+mesh.save("object.npz")
+mesh = sc.Mesh.load("object.npz")
+```
 
 ## Mesh
 
@@ -26,15 +57,3 @@ sc.export_to_glb(mesh, "model.glb")
 ## Material
 
 [[autodoc]] Material
-
-## Loading and exporting
-
-[[autodoc]] load_mesh
-
-[[autodoc]] load_image
-
-[[autodoc]] export_to_glb
-
-[[autodoc]] export_to_obj
-
-[[autodoc]] export_to_ply

@@ -32,17 +32,47 @@ Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
 
 @dataclass
 class TripoSGOutput(ImageTo3DOutput):
-    """``sdfs`` with ``output_type="sdf"``: one sparse ``SDFGrid`` per image, to extract the surface yourself."""
+    """
+    Output of [`TripoSGPipeline`].
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            With `output_type="mesh"`: one [`Mesh`] per image, inside `[-1, 1]^3`, without texture.
+        latents (`torch.Tensor`, *optional*):
+            With `output_type="latent"`: the denoised latent tokens, of shape `(batch_size, num_tokens, 64)`.
+        sdfs (`List[SDFGrid]`, *optional*):
+            With `output_type="sdf"`: one sparse signed distance grid per image, negative inside, holding the
+            cells near the surface. Extract a surface from it with `sculptors.geom.extract_surface`.
+    """
 
     sdfs: Optional[List[SDFGrid]] = None
 
 
 class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
-    """Image -> mesh.
+    """
+    Pipeline for image-to-3D generation with TripoSG. It generates geometry, without texture.
 
-    Components: ``processor`` (``TripoSGImageProcessor``), ``image_encoder``
-    (DINOv2 from ``transformers``), ``transformer``, ``vae``, ``sampler`` and an
-    optional ``background_remover``. Without a remover, pass an RGBA cut-out.
+    A rectified-flow transformer denoises a set of latent tokens conditioned on DINOv2 image tokens. The VAE
+    decodes the tokens to a signed distance field, which is sampled on a lattice near the surface and turned
+    into a mesh.
+
+    This pipeline inherits from [`ImageTo3DPipeline`]. Check [`Pipeline`] for the methods shared by all pipelines
+    (loading, saving, moving between devices).
+
+    Args:
+        processor ([`TripoSGImageProcessor`]):
+            Crops the image to the object, puts it on white and normalises it for the image encoder.
+        image_encoder (`transformers.Dinov2Model`):
+            The image encoder. Its tokens condition the transformer through cross-attention.
+        transformer ([`TripoSGTransformer`]):
+            The flow transformer that denoises the latent tokens.
+        vae ([`TripoSGVAE`]):
+            Decodes latent tokens to a signed distance field that can be queried at any point.
+        sampler ([`FlowMatchEulerSampler`]):
+            The sampler used with `transformer`.
+        background_remover ([`BackgroundRemoverMixin`], *optional*):
+            Gives images without an alpha channel their object mask, for example [`BiRefNet`]. Without it, pass
+            RGBA cut-outs.
     """
 
     component_names = ("processor", "image_encoder", "transformer", "vae", "sampler", "background_remover")
@@ -57,10 +87,26 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,
                        coarse_resolution: int = 64, query_chunk_size: Optional[int] = None) -> List[SDFGrid]:
-        """Latents (B, T, C) -> one sparse SDFGrid per shape (negative inside).
+        """
+        Decode latent tokens to signed distance grids, sampling the field only near the surface.
 
-        On CUDA the lattice is built and queried on the GPU, 65,536 points at a time (about 2 GB in
-        float16, 4 GB in float32). Elsewhere it is built on the CPU and queried 16,384 points at a time.
+        On CUDA the lattice is built and queried on the GPU, 65,536 points at a time (about 2 GB in float16, 4 GB in
+        float32). Elsewhere it is built on the CPU and queried 16,384 points at a time.
+
+        Args:
+            latents (`torch.Tensor`):
+                Latent tokens of shape `(batch_size, num_tokens, 64)`.
+            resolution (`int`, *optional*, defaults to 512):
+                The number of cells per axis of the lattice.
+            bounds (`float` or `Sequence[float]`, *optional*, defaults to 1.005):
+                The half extent of the sampled cube, or its six bounds.
+            coarse_resolution (`int`, *optional*, defaults to 64):
+                The resolution of the first, dense pass that finds where the surface is.
+            query_chunk_size (`int`, *optional*):
+                The number of points per query of the VAE. Defaults to 65,536 on CUDA and 16,384 elsewhere.
+
+        Returns:
+            `List[SDFGrid]`: One sparse grid per shape, negative inside.
         """
         grids = []
         with self.on_device(self.vae) as vae:
@@ -93,22 +139,63 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
         callback_on_step_end: Optional[Callback] = None,
     ):
         """
-        Args:
-            image: PIL image, array, tensor, or a list of them. RGBA images use their alpha as the object mask.
-            num_inference_steps, guidance_scale: of the one sampling (a ``{"shape": ...}`` dict is accepted too).
-            generator: one generator, or one per image.
-            latents: starting noise (B, num_tokens, C) instead of drawing it from ``generator``
-                (or ``{"shape": ...}``).
-            num_tokens: number of latent tokens; the released model was trained with 2048.
-            resolution: cells per axis of the lattice the SDF is sampled on. 512 as in the original;
-                256 is several times faster and enough for a preview.
-            bounds: half extent of the sampled cube; the model's shapes live in [-1, 1]^3.
-            output_type: ``"mesh"``, ``"sdf"`` (sparse ``SDFGrid`` s in ``.sdfs``) or ``"latent"``.
-            face_count: simplify each mesh to this many triangles. None keeps the extracted mesh, 1-2 million
-                triangles at resolution 512.
-            callback_on_step_end: ``fn(pipe, stage, step, timestep, {"latents"})``; may return ``{"latents": ...}``.
+        Generate a mesh from an image.
 
-        The mesh is in the model's own frame, inside [-1, 1]^3, which is what the original writes to its GLB.
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images of the object. A list is generated as one batch. The alpha channel of an RGBA
+                image is used as the object mask; other images get a mask from `background_remover` when the
+                pipeline has one, and are otherwise used whole, with a warning.
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
+                The number of denoising steps. A dict `{"shape": n}` is accepted for uniformity with multi-stage
+                pipelines.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 7.0):
+                The classifier-free guidance scale. Guidance is on when it is above 1, and each step then calls the
+                transformer on a doubled batch.
+            generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
+                The source of the starting noise. A list gives one generator per image. Noise is drawn on the
+                generator's device, the CPU by default, so a seed gives the same noise on every device.
+            latents (`torch.Tensor`, *optional*):
+                Starting noise of shape `(batch_size, num_tokens, 64)`, used in place of `generator`.
+            num_tokens (`int`, *optional*, defaults to 2048):
+                The number of latent tokens. The released model was trained with 2048.
+            resolution (`int`, *optional*, defaults to 512):
+                The number of cells per axis of the lattice the field is sampled on. 512 is the original's setting;
+                256 is several times faster and enough for a preview.
+            bounds (`float` or `Sequence[float]`, *optional*, defaults to 1.005):
+                The half extent of the sampled cube. The model's shapes lie in `[-1, 1]^3`.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns meshes, `"sdf"` the signed distance grids before surface extraction, and `"latent"`
+                the denoised latents with nothing decoded.
+            face_count (`int`, *optional*):
+                Simplify each mesh to this many triangles. `None` keeps the extracted mesh, which has one to two
+                million triangles at resolution 512.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~pipelines.triposg.pipeline_triposg.TripoSGOutput`] or a tuple.
+            callback_on_step_end (`Callable`, *optional*):
+                A function called after every step of every sampling as
+                `callback_on_step_end(pipe, stage, step, timestep, callback_kwargs)`, where `stage` is the name of
+                the sampling, `step` its step index (restarting at 0 for each sampling) and `callback_kwargs` a dict
+                with the current `latents`. It may return a dict with `latents` to replace them.
+                The stage is always `"shape"`.
+
+        Returns:
+            [`~pipelines.triposg.pipeline_triposg.TripoSGOutput`] or `tuple`:
+            With `return_dict=True`, an output whose `meshes`, `sdfs` or `latents` field is filled according to
+            `output_type`. Otherwise the tuple `(meshes, latents, sdfs)`.
+
+        Examples:
+
+        ```py
+        >>> import PIL.Image
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+        >>> image = PIL.Image.open("object.png")  # an RGBA cut-out
+        >>> mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+        >>> sc.export_to_glb(mesh, "object.glb")
+        ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")

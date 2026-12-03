@@ -162,11 +162,21 @@ def _cluster(mesh: Mesh, cells: int) -> Mesh:
 
 
 def cluster_decimate(mesh: Mesh, face_count: int) -> Mesh:
-    """Reduce ``mesh`` to at most ``face_count`` triangles by vertex clustering on a grid.
+    """
+    Reduce a mesh to at most a number of triangles by merging the vertices inside each cell of a grid.
 
-    Linear in the mesh size and without dependencies, so it handles meshes of millions of triangles;
-    less faithful than quadric collapse, and it can leave non-manifold edges. The finest grid whose
-    result fits the budget is found by bisection. Vertex attributes are dropped.
+    It is linear in the size of the mesh and needs no dependency, so it handles meshes of millions of
+    triangles. It is less faithful than quadric collapse: it breaks thin parts and can leave non-manifold
+    edges. The finest grid whose result fits the budget is found by bisection.
+
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+        face_count (`int`):
+            The maximum number of triangles.
+
+    Returns:
+        [`Mesh`]: The simplified mesh. Per-vertex attributes are dropped.
     """
     if mesh.num_faces <= face_count:
         return mesh
@@ -185,17 +195,31 @@ def cluster_decimate(mesh: Mesh, face_count: int) -> Mesh:
 
 
 def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Optional[str] = None) -> Mesh:
-    """Reduce ``mesh`` towards ``face_count`` triangles with quadric error metrics.
+    """
+    Reduce a mesh towards a number of triangles by quadric edge collapse.
 
-    Topology-preserving collapse can stop above the target. ``hard_budget=True``
-    guarantees ``num_faces <= face_count`` (meshoptimizer's sloppy pass; needs
-    the meshoptimizer backend). ``backend``: ``"meshoptimizer"``, ``"pyfqmr"``, ``"fast_simplification"``,
-    ``"numpy"``, ``"cluster"`` (``cluster_decimate``) or None: meshoptimizer when installed; else, above
-    100,000 triangles, pyfqmr or fast-simplification when installed (they run after a clustering pass on meshes of more than
-    8 million triangles, and clustering finishes the job when the collapse stops more than 10% above the
-    target, as it does on meshes full of open borders and non-manifold edges; ``watertight`` first avoids that);
-    otherwise NumPy QEM, after a clustering pass down to ``max(2 * face_count, 100_000)`` triangles when
-    the mesh is larger than that.
+    The collapse keeps the topology, so it can stop above the target. It also needs a mesh without open borders
+    or non-manifold edges to get far below its starting count; [`~geom.watertight`] makes one.
+
+    Args:
+        mesh ([`Mesh`]):
+            The mesh. A mesh with at most `face_count` triangles is returned unchanged.
+        face_count (`int`):
+            The target number of triangles.
+        hard_budget (`bool`, *optional*, defaults to `False`):
+            Guarantee `num_faces <= face_count` with meshoptimizer's pass that ignores topology. Needs the
+            meshoptimizer backend.
+        backend (`str`, *optional*):
+            `"meshoptimizer"`, `"pyfqmr"`, `"fast_simplification"`, `"numpy"` (a slow reference implementation,
+            practical up to about 200,000 triangles) or `"cluster"` ([`~geom.cluster_decimate`]). By default
+            meshoptimizer when it is installed; otherwise pyfqmr, a base dependency, for meshes of more than
+            100,000 triangles, and the NumPy implementation below that. With pyfqmr, meshes of more than 8
+            million triangles go through a clustering pass first, and clustering finishes the job when the
+            collapse stops more than 10% above the target.
+
+    Returns:
+        [`Mesh`]: The simplified mesh on the device of the input. Per-vertex attributes, UVs and the material
+        are kept only by the meshoptimizer backend, which keeps a subset of the original vertices.
     """
     if mesh.num_faces <= face_count:
         return mesh

@@ -1,0 +1,80 @@
+# Speed and precision
+
+The precision a model runs in decides most of its speed, and for the ported models it also decides how closely the result matches the original. This guide covers which precision to use and what each stage costs.
+
+## Use the released precision
+
+The weights of TRELLIS.2 and Pixal3D were released to run in a mix of precisions: the blocks of the flow transformers in bfloat16 and of the decoders in float16, with the input and output layers around them in float32. `dtype="auto"` loads that mix.
+
+```py
+import sculptors as sc
+
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+```
+
+It is the setting to use, for two reasons measured on an RTX PRO 6000:
+
+| | `dtype="auto"` | float32 |
+|---|---|---|
+| Generation time per shape, TRELLIS.2 `"1024_cascade"` | 37–60 s | 100–170 s |
+| Agreement with the original, one call of a flow model | identical, bit for bit | within 0.6–1.4% |
+| Repeating a call | identical | differs by as much as it differs from the original |
+
+Float32 is not more faithful here. On that GPU float32 results vary from run to run, and the released precision does not.
+
+For TripoSG, which has no recorded release precision, pass `torch.float16`:
+
+| | float16 | float32 |
+|---|---|---|
+| Time per sampling step | 0.16 s | 1.4 s |
+| Surface extraction at 512 | 1–4 s | 18–33 s |
+
+## What a call costs
+
+<hfoptions id="cost">
+<hfoption id="TripoSG">
+
+One sampling of 50 steps, then surface extraction.
+
+| Part | Cost | Scales with |
+|---|---|---|
+| Sampling | 0.16 s per step in float16 | `num_inference_steps`; doubled by guidance |
+| Surface extraction | 1–4 s at 512, 7 s at 1024 | `resolution` |
+| Simplification, with `face_count` | not measured | the size of the extracted mesh |
+
+</hfoption>
+<hfoption id="TRELLIS.2 and Pixal3D">
+
+Three or four samplings of 12 steps each, two decoders, then the export step.
+
+| Part | Cost | Scales with |
+|---|---|---|
+| Samplings and decoders | 37–60 s for `"1024_cascade"` | `num_inference_steps`, the number of voxels, `pipeline_type` |
+| Decoders alone | about 4 s of 25 s on one shape | the number of voxels |
+| Export step | about 48 s for 200,000 faces and 2048 px textures | the size of the raw mesh, `face_count`, `texture_size` |
+
+Pixal3D takes 31–43 s for `"1024_cascade"` and 73 s for `"1536_cascade"`, before the export.
+
+</hfoption>
+</hfoptions>
+
+## Ways to make a call faster
+
+| Change | Effect | Cost |
+|---|---|---|
+| `dtype="auto"` or float16 | 2–9 times faster | none on CUDA |
+| Fewer steps | Proportional | Quality: below the released count the result is untested |
+| `guidance_scale=1` | Half the model calls of a guided stage | Weaker adherence to the image |
+| `resolution=256` (TripoSG) | Extraction several times faster | Less surface detail |
+| `pipeline_type="512"` (TRELLIS.2) | One shape sampling in place of two | Less detail |
+| `output_type="raw"` (TRELLIS.2, Pixal3D) | Skips the export step, about half the time | You export later, or use the raw output |
+| `texture=False` | Skips the texture sampling and decoder | No material |
+| No model offloading | No weight transfers between stages | Needs all models in GPU memory |
+
+## The export step compared with the original
+
+The original TRELLIS.2 export uses two CUDA extensions (a mesh library and a rasteriser). The export here uses none and is somewhat slower: 48 s against 31–42 s on the same bust, with the same face budget and texture size.
+
+## Not available
+
+There is no compiled or accelerated sparse backend: the sparse convolutions and attention are the reference implementation in PyTorch. `torch.compile` has not been tested with the pipelines.

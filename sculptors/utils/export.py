@@ -50,7 +50,30 @@ def material_images(material: Material) -> dict[str, np.ndarray]:
 
 
 def export_to_glb(obj: Mesh, path: Optional[str] = None) -> Union[str, bytes]:
-    """Write a binary glTF 2.0 file. Returns ``path``, or the bytes when ``path`` is None."""
+    """
+    Write a mesh to a binary glTF 2.0 file.
+
+    A mesh with UVs and a `material` is written with its textures: the base colour, with alpha when present, and
+    the metallic and roughness maps packed as glTF expects. The `metadata` of the mesh is written to the
+    `extras` of the file's `asset` entry.
+
+    Args:
+        obj ([`Mesh`]):
+            The mesh.
+        path (`str`, *optional*):
+            The file to write. Without it the bytes are returned.
+
+    Returns:
+        `str` or `bytes`: `path`, or the content of the file when `path` is `None`.
+
+    Examples:
+
+    ```py
+    >>> mesh = pipe(image=image).meshes[0]
+    >>> sc.export_to_glb(mesh, "object.glb")
+    >>> data = sc.export_to_glb(mesh)  # bytes, for a web response
+    ```
+    """
     mesh, material = _split(obj)
     mesh = mesh.to("cpu")
     views, accessors, blob = [], [], bytearray()
@@ -128,7 +151,20 @@ def export_to_glb(obj: Mesh, path: Optional[str] = None) -> Union[str, bytes]:
 
 
 def export_to_obj(obj: Mesh, path: str) -> str:
-    """Write a Wavefront OBJ. With a material and UVs, also writes ``<name>.mtl`` and PNG maps next to it."""
+    """
+    Write a mesh to a Wavefront OBJ file.
+
+    With UVs and a `material`, a `.mtl` file and PNG maps are written next to it under the same name.
+
+    Args:
+        obj ([`Mesh`]):
+            The mesh.
+        path (`str`):
+            The `.obj` file to write.
+
+    Returns:
+        `str`: `path`.
+    """
     mesh, material = _split(obj)
     mesh = mesh.to("cpu")
     stem = os.path.splitext(path)[0]
@@ -155,7 +191,19 @@ def export_to_obj(obj: Mesh, path: str) -> str:
 
 
 def export_to_ply(obj: Mesh, path: str) -> str:
-    """Write a binary little-endian PLY (positions, faces, and vertex colours when present)."""
+    """
+    Write a mesh to a binary little-endian PLY file: positions, faces, and vertex colours when the mesh has a
+    `"color"` entry in `vertex_attrs`. Textures are not written.
+
+    Args:
+        obj ([`Mesh`]):
+            The mesh.
+        path (`str`):
+            The `.ply` file to write.
+
+    Returns:
+        `str`: `path`.
+    """
     mesh, _ = _split(obj)
     mesh = mesh.to("cpu")
     color = mesh.vertex_attrs.get("color")

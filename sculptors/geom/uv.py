@@ -185,11 +185,22 @@ def _unwrap_box(mesh: Mesh, min_facing: float = 0.2, smoothing: int = 8, pad_rat
 
 
 def uv_unwrap(mesh: Mesh, method: Optional[str] = None) -> Mesh:
-    """Return a mesh with ``uvs`` in [0, 1]. Vertices are duplicated along seams.
+    """
+    Give a mesh texture coordinates.
 
-    ``method``: ``"xatlas"`` (fewest seams; minutes above ~100k faces and far longer on non-manifold meshes),
-    ``"box"`` (axis-aligned projection charts: fast at any size), ``"per_triangle"``, or None: xatlas when it
-    is installed and the mesh has at most 50,000 faces, ``"box"`` otherwise.
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+        method (`str`, *optional*):
+            `"xatlas"` gives the fewest seams but takes minutes above about 100,000 faces and far longer on
+            non-manifold meshes. `"box"` builds charts of connected faces that look along the same axis and
+            projects each along that axis; it takes seconds at any size and cuts intricate shapes into many
+            charts. `"per_triangle"` gives every triangle its own chart. By default xatlas when it is installed
+            and the mesh has at most 50,000 faces, `"box"` otherwise.
+
+    Returns:
+        [`Mesh`]: A mesh with `uvs` in `[0, 1]`. Vertices are duplicated along seams, so it has more vertices
+        than the input and the same triangles.
     """
     if method is None:
         method = "box"

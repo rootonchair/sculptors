@@ -68,11 +68,33 @@ def farthest_point_sample(points: torch.Tensor, num_samples: int) -> torch.Tenso
 
 
 class TripoSGVAE(ModelMixin):
-    """Shape VAE over a latent set.
+    """
+    The shape VAE of TripoSG, introduced in [TripoSG: High-Fidelity 3D Shape Synthesis using Large-Scale Rectified
+    Flow Models](https://huggingface.co/papers/2502.06608).
 
-    ``encode`` turns surface samples (positions and normals) into ``num_tokens``
-    latent tokens. ``decode`` turns tokens and query points into a signed value
-    per point: negative inside, zero on the surface (a truncated, scaled SDF).
+    It works on a set of latent tokens. [`~TripoSGVAE.encode`] turns points sampled on a surface, with their
+    normals, into latent tokens. [`~TripoSGVAE.decode`] turns tokens and query points into one signed value per
+    point: negative inside, zero on the surface (a truncated, scaled signed distance).
+
+    Parameters:
+        in_channels (`int`, defaults to 3):
+            The number of coordinates of a point.
+        latent_channels (`int`, defaults to 64):
+            The number of channels of a latent token.
+        num_attention_heads (`int`, defaults to 8):
+            The number of attention heads.
+        width_encoder (`int`, defaults to 512):
+            The number of channels inside the encoder.
+        width_decoder (`int`, defaults to 1024):
+            The number of channels inside the decoder.
+        num_layers_encoder (`int`, defaults to 8):
+            The number of encoder blocks.
+        num_layers_decoder (`int`, defaults to 16):
+            The number of decoder blocks.
+        embed_frequency (`int`, defaults to 8):
+            The number of frequencies of the positional embedding of a point.
+        embed_include_pi (`bool`, defaults to `False`):
+            Whether the frequencies of the positional embedding are multiplied by pi.
     """
 
     def __init__(self, in_channels: int = 3, latent_channels: int = 64, num_attention_heads: int = 8,
@@ -89,12 +111,25 @@ class TripoSGVAE(ModelMixin):
     # -- encode ---------------------------------------------------------------
     def encode(self, surface: torch.Tensor, num_tokens: int = 2048, generator: Optional[torch.Generator] = None,
                sample_posterior: bool = True) -> torch.Tensor:
-        """Surface samples (B, N, 6) = positions in [-1, 1] and unit normals -> latents (B, num_tokens, C).
+        """
+        Encode points sampled on a surface into latent tokens.
 
-        The token positions are a farthest-point subset of a random ``4 * num_tokens``
-        subset of the input, as in the original. The original takes its farthest-point
-        sampling from ``torch_cluster``; this one is written here and picks the same kind
-        of subset but not the same points, so encodings match the original only statistically.
+        The token positions are a farthest-point subset of a random subset of the input, as in the original. The
+        original takes its farthest-point sampling from `torch_cluster`; the one here picks the same kind of subset
+        but not the same points, so encodings match the original's only statistically.
+
+        Args:
+            surface (`torch.Tensor` of shape `(batch_size, num_points, 6)`):
+                Points on the surface: positions in `[-1, 1]` and unit normals.
+            num_tokens (`int`, *optional*, defaults to 2048):
+                The number of latent tokens.
+            generator (`torch.Generator`, *optional*):
+                The source of randomness for the subset and for sampling the posterior.
+            sample_posterior (`bool`, *optional*, defaults to `True`):
+                Whether to sample from the posterior. `False` returns its mean.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_tokens, latent_channels)`: The latent tokens.
         """
         b, n, _ = surface.shape
         c = self.in_channels
@@ -114,19 +149,42 @@ class TripoSGVAE(ModelMixin):
 
     # -- decode ---------------------------------------------------------------
     def decode_latents(self, latents: torch.Tensor) -> torch.Tensor:
-        """Latents (B, T, C) -> shape tokens (B, T, width_decoder). Do this once, then ``query`` many times."""
+        """
+        Turn latent tokens into the shape tokens the field is queried from. Do this once per shape, then call
+        [`~TripoSGVAE.query`] as many times as needed.
+
+        Args:
+            latents (`torch.Tensor` of shape `(batch_size, num_tokens, latent_channels)`):
+                The latent tokens.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_tokens, width_decoder)`: The shape tokens.
+        """
         x = self.post_quant(latents)
         for block in self.decoder.blocks[:-1]:
             x = block(x)
         return x
 
     def query(self, tokens: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:
-        """Signed field values (B, Q), float32, at ``points`` (B, Q, 3) for shape tokens from ``decode_latents``.
+        """
+        Evaluate the signed field of a shape at points.
 
-        The result is on the device of ``points``. Points already on the model's device stay there and
-        nothing waits on the accelerator between chunks, which is several times faster on CUDA. Points on
-        the CPU give a CPU result, chunk by chunk, so queued chunks cannot pile up in accelerator memory.
-        Memory grows with ``chunk_size * tokens * heads``: 16k points against 2048 tokens is about 1 GB in float32.
+        The result is on the device of `points`. Points already on the model's device stay there and nothing waits
+        on the accelerator between chunks, which is several times faster on CUDA. Points on the CPU give a CPU
+        result chunk by chunk, so queued chunks cannot pile up in accelerator memory. Memory grows with
+        `chunk_size * num_tokens * num_attention_heads`: 16,384 points against 2048 tokens take about 1 GB in
+        float32.
+
+        Args:
+            tokens (`torch.Tensor` of shape `(batch_size, num_tokens, width_decoder)`):
+                The shape tokens from [`~TripoSGVAE.decode_latents`].
+            points (`torch.Tensor` of shape `(batch_size, num_queries, 3)`):
+                The query points, in `[-1, 1]`.
+            chunk_size (`int`, *optional*, defaults to 16384):
+                The number of points evaluated at once.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_queries)`: The field values in float32, negative inside.
         """
         dec = self.decoder
         block = dec.blocks[-1]
@@ -139,5 +197,19 @@ class TripoSGVAE(ModelMixin):
         return torch.cat(out, 1)
 
     def decode(self, latents: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:
-        """Signed field values (B, Q) at ``points`` (B, Q, 3) for latents (B, T, C): ``decode_latents`` then ``query``."""
+        """
+        Evaluate the signed field of latent tokens at points: [`~TripoSGVAE.decode_latents`] followed by
+        [`~TripoSGVAE.query`].
+
+        Args:
+            latents (`torch.Tensor` of shape `(batch_size, num_tokens, latent_channels)`):
+                The latent tokens.
+            points (`torch.Tensor` of shape `(batch_size, num_queries, 3)`):
+                The query points, in `[-1, 1]`.
+            chunk_size (`int`, *optional*, defaults to 16384):
+                The number of points evaluated at once.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_queries)`: The field values, negative inside.
+        """
         return self.query(self.decode_latents(latents), points, chunk_size)

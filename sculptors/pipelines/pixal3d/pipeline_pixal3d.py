@@ -64,7 +64,13 @@ def _bilinear(points: torch.Tensor, height: int, width: int) -> Tuple[torch.Tens
 
 
 class Pixal3DOutput(Trellis2Output):
-    """As ``Trellis2Output``. The model's frame has the image's right as +x, its up as +y and the camera on +z."""
+    """
+    Output of [`Pixal3DPipeline`]. It has the fields and the `postprocess` method of
+    [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`].
+
+    The model's own frame, in which `raw_meshes` are given, has the image's right as +x, its up as +y and the
+    camera on +z.
+    """
 
     _pipeline_name = "Pixal3DPipeline"
 
@@ -76,10 +82,20 @@ class Pixal3DOutput(Trellis2Output):
 
 
 class Pixal3DPipeline(Trellis2Pipeline):
-    """Image -> mesh with PBR attributes on voxels, aligned with the image.
+    """
+    Pipeline for image-to-3D generation with Pixal3D. It generates a mesh with PBR textures whose shape lines
+    up with the input image.
 
-    Components: those of ``Trellis2Pipeline`` (without a 512 texture model) and ``feature_upsampler`` (NAF).
-    The camera is a horizontal field of view ``fov`` in radians; the original estimates it with MoGe-2.
+    Pixal3D is TRELLIS.2 with one change to the conditioning: every voxel token also receives the image
+    features found where that voxel lands in the picture, for a pinhole camera in front of the object. From the
+    shape stage on, these are DINOv3 patch features concatenated with the same features upsampled by NAF.
+
+    This pipeline inherits from [`Trellis2Pipeline`] and takes its components, without `texture_flow_512`, plus
+    one more:
+
+    Args:
+        feature_upsampler ([`NAFUpsampler`]):
+            Upsamples the image encoder's patch features, guided by the image.
     """
 
     component_names = Trellis2Pipeline.component_names + ("feature_upsampler",)
@@ -95,10 +111,25 @@ class Pixal3DPipeline(Trellis2Pipeline):
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None, upsample: Optional[int] = None) -> dict:
-        """One image -> what the conditioning of a stage is read from, at one image ``size``.
+        """
+        Encode one image into what the conditioning of a stage is read from.
 
-        Returns ``global`` (1, 5, D): class and register tokens; ``patches`` (1, D, size / 16, size / 16); and,
-        with ``upsample`` (the side of NAF's output), the upsampler's ``queries`` and ``keys``."""
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray` or `torch.Tensor`):
+                The image.
+            size (`int`, *optional*, defaults to 512):
+                The side the image is resized to.
+            masks (`list`, *optional*):
+                A one-element list with the foreground mask already computed with `remove_background`.
+            upsample (`int`, *optional*):
+                The side of the upsampled feature map. When given, the upsampler's queries and keys are computed
+                too. The structure stage does not use upsampled features.
+
+        Returns:
+            `dict`: `global`, the class and register tokens of shape `(1, 5, 1024)`; `patches`, the patch features
+            of shape `(1, 1024, size / 16, size / 16)`; `size`; and with `upsample`, the upsampler's `queries` and
+            `keys`.
+        """
         images = self.processor.as_list(image)
         if len(images) != 1:
             raise ValueError("Pixal3D conditions on a single image")
@@ -120,8 +151,29 @@ class Pixal3DPipeline(Trellis2Pipeline):
     @torch.no_grad()
     def project_features(self, encoded: dict, coords: torch.Tensor, grid_resolution: int, fov: float,
                          distance: Optional[float] = None, mesh_scale: float = 1.0) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Conditioning of a stage on the voxels ``coords`` (N, 3) of a ``grid_resolution``^3 grid:
-        ``(global tokens (1, 5, D), features at each voxel's projection (1, N, D or 2 D))``."""
+        """
+        Build the conditioning of a stage for a set of voxels: the global tokens, and for every voxel the image
+        features at the pixel it projects to.
+
+        Args:
+            encoded (`dict`):
+                The result of [`~Pixal3DPipeline.encode_image`].
+            coords (`torch.Tensor`):
+                The integer voxel coordinates `(N, 3)`.
+            grid_resolution (`int`):
+                The resolution of the grid the coordinates are on.
+            fov (`float`):
+                The horizontal field of view of the camera in radians.
+            distance (`float`, *optional*):
+                The distance of the camera. By default the one at which the middle slice of the cube spans the
+                image.
+            mesh_scale (`float`, *optional*, defaults to 1.0):
+                The size of the object relative to the unit cube.
+
+        Returns:
+            `tuple`: The global tokens `(1, 5, 1024)`, and the projected features `(1, N, 1024)`, or `(1, N, 2048)`
+            when `encoded` holds upsampled features.
+        """
         distance = camera_distance(fov, mesh_scale) if distance is None else distance
         points = project_voxels(coords.to(self.device), grid_resolution, fov, distance, mesh_scale, encoded["size"])
         patches = encoded["patches"]
@@ -166,17 +218,70 @@ class Pixal3DPipeline(Trellis2Pipeline):
         callback_on_step_end: Optional[Callable] = None,
     ):
         """
+        Generate a textured mesh aligned with an image.
+
         Args:
-            image: one image (PIL, array or tensor) or a list; a list is generated one image after another.
-                RGBA images use their alpha as the object mask; other images get one from the
-                ``background_remover`` component when the pipeline has it.
-            fov: horizontal field of view of the camera that took the image, in radians. Without it the original's
-                default (49 degrees) is used; the original estimates it from the image with MoGe-2.
-            mesh_scale: size of the object relative to the unit cube.
-            pipeline_type: ``"1024_cascade"`` or ``"1536_cascade"`` (the original's default).
-            max_num_tokens: token limit of the second shape sampling; see ``Trellis2Pipeline.sample_shape``.
-            num_inference_steps, guidance_scale, generator, latents, texture, texture_size, output_type, face_count,
-            callback_on_step_end: as in ``Trellis2Pipeline.__call__``.
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images of the object. A list is generated one image after another, all with the same
+                camera. The alpha channel of an RGBA image is used as the object mask; other images get a mask from
+                `background_remover` when the pipeline has one.
+            fov (`float`, *optional*):
+                The horizontal field of view of the camera that took the image, in radians. The model was trained
+                with the true one. `None` assumes the original's default of 0.8576 radians (49 degrees). The
+                original estimates the value from the image with MoGe-2, which is not ported.
+            mesh_scale (`float`, *optional*, defaults to 1.0):
+                The size of the object relative to the unit cube.
+            pipeline_type (`str`, *optional*, defaults to `"1536_cascade"`):
+                `"1536_cascade"`, the original's default, or `"1024_cascade"`.
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*):
+                The number of denoising steps of every sampling, or a dict naming stages among `"structure"`,
+                `"shape"`, `"shape_hr"` and `"texture"`. Stages that are not named keep the original's 12.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                The classifier-free guidance scale. One number sets the structure and shape samplings, whose
+                original value is 7.5, and leaves the texture sampling unguided. A dict names stages.
+            generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
+                The source of the starting noise of every sampling. A list gives one generator per image.
+            latents (`torch.Tensor` or `Dict[str, torch.Tensor]`, *optional*):
+                Starting noise in place of `generator`, as a dict naming stages; a single tensor is the structure
+                stage's. Only with a single image.
+            max_num_tokens (`int`, *optional*, defaults to 49152):
+                The token limit of the second shape sampling. See [`Trellis2Pipeline.sample_shape`].
+            texture (`bool`, *optional*, defaults to `True`):
+                Whether to run the texture stage. Without it the mesh has no material.
+            texture_size (`int`, *optional*, defaults to 2048):
+                The side of the baked textures in pixels.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns finished meshes, `"raw"` the decoders' output, and `"latent"` the latents with
+                nothing decoded.
+            face_count (`int`, *optional*):
+                The number of triangles of a finished mesh. `None` means 200,000.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~pipelines.pixal3d.pipeline_pixal3d.Pixal3DOutput`] or a tuple.
+            callback_on_step_end (`Callable`, *optional*):
+                A function called after every step of every sampling as
+                `callback_on_step_end(pipe, stage, step, timestep, callback_kwargs)`, where `stage` is the name of
+                the sampling, `step` its step index (restarting at 0 for each sampling) and `callback_kwargs` a dict
+                with the current `latents`. It may return a dict with `latents` to replace them.
+
+        Returns:
+            [`~pipelines.pixal3d.pipeline_pixal3d.Pixal3DOutput`] or `tuple`:
+            With `return_dict=True`, an output whose fields are filled according to `output_type`. Otherwise the
+            tuple of its fields, `meshes` first.
+
+        Examples:
+
+        ```py
+        >>> import math
+        >>> import PIL.Image
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto")
+        >>> pipe.enable_model_cpu_offload("cuda")
+        >>> image = PIL.Image.open("cutout.png")
+        >>> mesh = pipe(image=image, fov=math.radians(40), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+        >>> sc.export_to_glb(mesh, "out.glb")
+        ```
         """
         if pipeline_type not in ("1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")

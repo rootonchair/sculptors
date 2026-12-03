@@ -74,10 +74,29 @@ class _ImageEncoder(nn.Module):
 
 
 class NAFUpsampler(ModelMixin):
-    """``forward(image (1, 3, H, W) in [0, 1], features (1, C, h, w), size) -> (1, C, *size)``.
+    """
+    NAF, introduced in [NAF: Zero-Shot Feature Upsampling via Neighborhood Attention
+    Filtering](https://huggingface.co/papers/2511.18452): image-guided upsampling of a vision model's patch
+    features.
 
-    ``size`` must be a multiple of the feature map's size. ``upsample_at`` gives the same values at chosen
-    output pixels without building the whole map (a 1024^2 map of 1024 channels is 4 GB).
+    Each output pixel attends to the `kernel_size x kernel_size` patches centred on the one it falls in. The
+    queries and keys are computed from the image alone, so the same weights serve any feature extractor. The
+    original runs that attention through the compiled NATTEN extension; here it is gathers and a softmax, and
+    it can be evaluated at chosen pixels only.
+
+    Parameters:
+        dim (`int`, defaults to 256):
+            The number of channels of the queries and keys.
+        heads_attn (`int`, defaults to 4):
+            The number of attention heads. The feature channels are split evenly between them.
+        heads_rope (`int`, defaults to 4):
+            The number of heads of the rotary position embedding.
+        kernel_size (`int`, defaults to 9):
+            The side of the neighbourhood of patches a pixel attends to.
+        rope_base (`float`, defaults to 100.0):
+            The base of the periods of the rotary position embedding.
+        img_layers (`int`, defaults to 2):
+            The number of blocks of each of the two image encoders.
     """
 
     def __init__(self, dim: int = 256, heads_attn: int = 4, heads_rope: int = 4, kernel_size: int = 9, rope_base: float = 100.0,
@@ -88,7 +107,22 @@ class NAFUpsampler(ModelMixin):
 
     def queries_and_keys(self, image: torch.Tensor, feature_size: Tuple[int, int], size: Tuple[int, int]
                          ) -> Tuple[torch.Tensor, torch.Tensor]:
-        """(queries (H, W, dim) at the output size, keys (h, w, dim) at the feature size) of one image."""
+        """
+        Compute the attention queries and keys of one image. They depend on the image only, so they can be computed
+        once and used with [`~NAFUpsampler.attend`] for several sets of pixels.
+
+        Args:
+            image (`torch.Tensor` of shape `(1, 3, H, W)`):
+                The image, in `[0, 1]`.
+            feature_size (`Tuple[int, int]`):
+                The height and width of the feature map to upsample.
+            size (`Tuple[int, int]`):
+                The height and width of the upsampled map. Each must be a multiple of the feature map's.
+
+        Returns:
+            `tuple`: The queries of shape `(size[0], size[1], dim)` and the keys of shape
+            `(feature_size[0], feature_size[1], dim)`.
+        """
         if size[0] % feature_size[0] or size[1] % feature_size[1]:
             raise ValueError(f"output size {tuple(size)} is not a multiple of the feature size {tuple(feature_size)}")
         if min(feature_size) < self.kernel_size:
@@ -98,10 +132,29 @@ class NAFUpsampler(ModelMixin):
 
     def attend(self, queries: torch.Tensor, keys: torch.Tensor, features: torch.Tensor, pixels: torch.Tensor,
                size: Tuple[int, int], chunk: int = 4096) -> torch.Tensor:
-        """Upsampled features (M, C) at output pixels ``pixels`` (M, 2) as (row, column).
+        """
+        Compute the upsampled features at chosen output pixels.
 
-        A pixel attends to the ``kernel_size``^2 patches centred on its own; near a border the window is shifted
-        inside the map rather than cut, which is what NATTEN does."""
+        A pixel attends to the `kernel_size^2` patches centred on its own. Near a border the window is shifted
+        inside the map, not cut, which is what NATTEN does.
+
+        Args:
+            queries (`torch.Tensor`):
+                The queries from [`~NAFUpsampler.queries_and_keys`].
+            keys (`torch.Tensor`):
+                The keys from [`~NAFUpsampler.queries_and_keys`].
+            features (`torch.Tensor` of shape `(1, C, h, w)`):
+                The feature map to upsample.
+            pixels (`torch.Tensor` of shape `(num_pixels, 2)`):
+                The output pixels as `(row, column)`.
+            size (`Tuple[int, int]`):
+                The height and width of the upsampled map.
+            chunk (`int`, *optional*, defaults to 4096):
+                The number of pixels evaluated at once.
+
+        Returns:
+            `torch.Tensor` of shape `(num_pixels, C)`: The upsampled features at `pixels`.
+        """
         h, w, k, heads = keys.shape[0], keys.shape[1], self.kernel_size, self.heads
         values = features[0].permute(1, 2, 0)  # (h, w, C)
         steps = torch.arange(k, device=pixels.device)
@@ -122,10 +175,47 @@ class NAFUpsampler(ModelMixin):
 
     def upsample_at(self, image: torch.Tensor, features: torch.Tensor, size: Tuple[int, int], pixels: torch.Tensor,
                     chunk: int = 4096) -> torch.Tensor:
+        """
+        Upsample a feature map at chosen output pixels, without building the whole map: a 1024^2 map of 1024
+        channels would take 4 GB.
+
+        Args:
+            image (`torch.Tensor` of shape `(1, 3, H, W)`):
+                The image, in `[0, 1]`.
+            features (`torch.Tensor` of shape `(1, C, h, w)`):
+                The feature map to upsample.
+            size (`Tuple[int, int]`):
+                The height and width of the upsampled map.
+            pixels (`torch.Tensor` of shape `(num_pixels, 2)`):
+                The output pixels as `(row, column)`.
+            chunk (`int`, *optional*, defaults to 4096):
+                The number of pixels evaluated at once.
+
+        Returns:
+            `torch.Tensor` of shape `(num_pixels, C)`: The upsampled features at `pixels`.
+        """
+
         queries, keys = self.queries_and_keys(image, features.shape[-2:], size)
         return self.attend(queries, keys, features, pixels, size, chunk)
 
     def forward(self, image: torch.Tensor, features: torch.Tensor, size: Tuple[int, int], chunk: Optional[int] = 4096) -> torch.Tensor:
+        """
+        Upsample a whole feature map.
+
+        Args:
+            image (`torch.Tensor` of shape `(1, 3, H, W)`):
+                The image, in `[0, 1]`.
+            features (`torch.Tensor` of shape `(1, C, h, w)`):
+                The feature map to upsample.
+            size (`Tuple[int, int]`):
+                The height and width of the result. Each must be a multiple of the feature map's.
+            chunk (`int`, *optional*, defaults to 4096):
+                The number of pixels evaluated at once.
+
+        Returns:
+            `torch.Tensor` of shape `(1, C, size[0], size[1])`: The upsampled feature map.
+        """
+
         ys, xs = torch.arange(size[0], device=features.device), torch.arange(size[1], device=features.device)
         pixels = torch.stack(torch.meshgrid(ys, xs, indexing="ij"), -1).reshape(-1, 2)
         out = self.upsample_at(image, features, size, pixels, chunk)

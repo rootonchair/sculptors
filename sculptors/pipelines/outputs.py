@@ -11,8 +11,16 @@ from .pipeline_utils import PipelineOutput
 
 @dataclass
 class MeshOutput(PipelineOutput):
-    """Mesh-to-mesh and mesh-texturing pipelines. ``reports``: one dict per mesh, when the pipeline has
-    something to say about it (achieved face count, whether it was remeshed, topology checks)."""
+    """
+    Output of mesh-to-mesh and mesh-texturing pipelines.
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            One [`Mesh`] per input mesh, in order.
+        reports (`List[Dict[str, Any]]`, *optional*):
+            One dict per mesh with what the pipeline has to say about it, such as the achieved face count,
+            whether the mesh was remeshed, and topology checks. `None` when the pipeline reports nothing.
+    """
 
     meshes: Optional[List[Mesh]] = None
     reports: Optional[List[Dict[str, Any]]] = None
@@ -20,8 +28,18 @@ class MeshOutput(PipelineOutput):
 
 @dataclass
 class ImageTo3DOutput(PipelineOutput):
-    """Image-to-3D pipelines. ``meshes`` with ``output_type="mesh"``: export-ready, y up, inside [-1, 1]^3.
-    ``latents`` with ``output_type="latent"``. A model with an intermediate of its own subclasses this."""
+    """
+    Output of image-to-3D pipelines. A model with an intermediate result of its own subclasses this and adds a
+    field for it.
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            With `output_type="mesh"`: one finished [`Mesh`] per image, in order. Each is export-ready, lies
+            inside `[-1, 1]^3`, and has a `material` when the pipeline generated a texture.
+        latents (`Any`, *optional*):
+            With `output_type="latent"`: the latents after the samplings, with nothing decoded. Their form is
+            the pipeline's own and is described in its `__call__`.
+    """
 
     meshes: Optional[List[Mesh]] = None
     latents: Optional[Any] = None

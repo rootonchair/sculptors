@@ -317,10 +317,32 @@ class _Decoder(nn.Module):
 
 
 class BiRefNet(BackgroundRemoverMixin, ModelMixin):
-    """Foreground logits at input resolution: ``forward(pixel_values (B, 3, S, S)) -> (B, 1, S, S)``.
+    """
+    BiRefNet, introduced in [Bilateral Reference for High-Resolution Dichotomous Image
+    Segmentation](https://huggingface.co/papers/2401.03407): foreground segmentation at high resolution.
 
-    The defaults are the released general model (Swin-L, trained at 1024). ``input_size`` is the
-    size ``predict_masks`` resizes images to; ``forward`` takes any size that is a multiple of 32.
+    A Swin backbone runs on the image and on a half-size copy, and a decoder re-reads image patches at every
+    scale and mixes context with deformable convolutions. In sculptors the model is used as the
+    `background_remover` component of the image-to-3D pipelines, through
+    [`~BackgroundRemoverMixin.predict_masks`].
+
+    The defaults are the released general model: Swin-L, trained at 1024 pixels.
+
+    Parameters:
+        input_size (`int`, defaults to 1024):
+            The side [`~BackgroundRemoverMixin.predict_masks`] resizes images to.
+        embed_dim (`int`, defaults to 192):
+            The number of channels of the backbone's first stage.
+        depths (`Sequence[int]`, defaults to `(2, 2, 18, 2)`):
+            The number of blocks of each backbone stage.
+        num_heads (`Sequence[int]`, defaults to `(6, 12, 24, 48)`):
+            The number of attention heads of each backbone stage.
+        window_size (`int`, defaults to 12):
+            The side of the backbone's attention windows.
+        image_mean (`Sequence[float]`, defaults to `(0.485, 0.456, 0.406)`):
+            The mean [`~BackgroundRemoverMixin.predict_masks`] normalises images with.
+        image_std (`Sequence[float]`, defaults to `(0.229, 0.224, 0.225)`):
+            The standard deviation [`~BackgroundRemoverMixin.predict_masks`] normalises images with.
     """
 
     def __init__(self, input_size: int = 1024, embed_dim: int = 192, depths: Sequence[int] = (2, 2, 18, 2),
@@ -337,7 +359,14 @@ class BiRefNet(BackgroundRemoverMixin, ModelMixin):
         self.decoder = _Decoder(channels)
 
     def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
-        """Normalised images (B, 3, H, W), sides multiples of 32 -> foreground logits (B, 1, H, W)."""
+        """
+        Args:
+            pixel_values (`torch.Tensor` of shape `(batch_size, 3, H, W)`):
+                The normalised images. `H` and `W` must be multiples of 32.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, 1, H, W)`: The foreground logits. Apply a sigmoid for a mask.
+        """
         x = pixel_values.to(self.bb.patch_embed.proj.weight.dtype)
         if x.shape[-2] % 32 or x.shape[-1] % 32:
             raise ValueError(f"height and width must be multiples of 32, got {tuple(x.shape[-2:])}")

@@ -37,9 +37,29 @@ from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_r
 
 @dataclass
 class PipelineOutput:
-    """Base output object: attribute access, plus ``to_tuple`` for ``return_dict=False``."""
+    """
+    Base class of every pipeline output.
+
+    An output is a dataclass with one field per kind of result. A field that the call was not asked for is
+    `None`; the name of a field never depends on `output_type`.
+
+    Examples:
+
+    ```py
+    >>> out = pipe(image=image)
+    >>> mesh = out.meshes[0]  # by attribute
+    >>> meshes, *rest = pipe(image=image, return_dict=False)  # or as a tuple, `meshes` first
+    ```
+    """
 
     def to_tuple(self) -> Tuple:
+        """
+        Convert the output to a tuple holding every field, in the order the fields are declared.
+
+        Returns:
+            `tuple`: The values of all fields, `None` ones included. This is what a pipeline returns with
+            `return_dict=False`.
+        """
         return tuple(getattr(self, f.name) for f in fields(self))
 
 
@@ -74,10 +94,30 @@ def _resolve_class(entry):
 
 
 class Pipeline:
-    """Base class of every pipeline.
+    """
+    Base class of every pipeline.
 
-    Subclasses set ``component_names`` (and ``optional_components``), take those
-    names as ``__init__`` arguments and implement ``__call__``.
+    A pipeline bundles the components one task needs (models, a sampler, a processor) and runs them in one call.
+    [`Pipeline`] holds what all pipelines share:
+
+    - loading the components from a folder or a Hub repository, and saving them ([`~Pipeline.from_pretrained`],
+      [`~Pipeline.save_pretrained`]);
+    - moving the models between devices and precisions ([`~Pipeline.to`]);
+    - keeping the models on the CPU and moving each to the accelerator only while it runs
+      ([`~Pipeline.enable_model_cpu_offload`]).
+
+    It holds no call logic. Every pipeline writes its own `__call__`, as in 🤗 Diffusers, and belongs to a task
+    through one of the task classes: [`ImageTo3DPipeline`], [`MeshToMeshPipeline`], [`MeshTexturingPipeline`].
+
+    Class attributes:
+
+    - **component_names** (`Tuple[str, ...]`) -- The components the pipeline is built from, in the order of its
+      `__init__` arguments. Only these are loaded by [`~Pipeline.from_pretrained`].
+    - **optional_components** (`Tuple[str, ...]`) -- The components that may be `None`.
+    - **task** (`str`, *optional*) -- The task the pipeline belongs to, set by its task class.
+    - **output_types** (`Tuple[str, ...]`) -- The values `__call__` accepts for `output_type`.
+
+    Subclasses pass their components to [`~Pipeline.register_components`] in `__init__` and implement `__call__`.
     """
 
     component_names: Tuple[str, ...] = ()
@@ -86,6 +126,17 @@ class Pipeline:
     output_types: Tuple[str, ...] = ()  # the values ``__call__`` accepts for ``output_type``
 
     def register_components(self, **components) -> None:
+        """
+        Store the components of the pipeline as attributes. Called by the `__init__` of every pipeline.
+
+        Args:
+            components (keyword arguments):
+                One value per name in `component_names`. A component listed in `optional_components` may be `None`
+                or left out.
+
+        Raises:
+            `ValueError`: If a name is not a component of the pipeline, or a required component is missing.
+        """
         unknown = set(components) - set(self.component_names)
         if unknown:
             raise ValueError(f"{type(self).__name__} has no components {sorted(unknown)}")
@@ -100,13 +151,63 @@ class Pipeline:
     # -- loading and saving ---------------------------------------------------
     @classmethod
     def from_pretrained(cls, repo: str, *, dtype: Optional[torch.dtype] = None, variant: Optional[str] = None, **kwargs):
-        """Load a pipeline from a local folder or a Hub repo.
+        """
+        Load a pipeline from a local folder or a Hub repository.
 
-        Called on ``sculptors.Pipeline`` it builds the class named in the index;
-        called on a specific class it loads only that class's components. Any
-        component passed as a keyword (``image_encoder=other_pipe.image_encoder``)
-        is used as is instead of being loaded. ``dtype="auto"`` loads every model in the precision its
-        weights were released for, where the config records one, and in float32 otherwise.
+        Called on [`Pipeline`] it builds the class named in the repository's `sculptors_index.json`. Called on a
+        specific class it loads only the components that class declares, so a repository holding several stages can
+        be loaded partly.
+
+        When `repo` is the id of an original repository for which sculptors has a converter (for example
+        `"microsoft/TRELLIS.2-4B"`), the original weights are downloaded and converted on the first load, into
+        `~/.cache/sculptors` or the folder named by the `SCULPTORS_CACHE` environment variable. Later loads read the
+        converted folder.
+
+        Args:
+            repo (`str` or `os.PathLike`):
+                A local pipeline folder, the id of a Hub repository in the sculptors layout, or the id of an
+                original repository that has a converter.
+            dtype (`torch.dtype` or `str`, *optional*):
+                The precision to cast the models to. `"auto"` loads every model in the precision its weights were
+                released for, when its config records one, and in float32 otherwise. `None` keeps float32.
+            variant (`str`, *optional*):
+                Load `model.<variant>.safetensors` for every model, for example `"fp16"`.
+            revision (`str`, *optional*):
+                The branch, tag or commit of the Hub repository.
+            cache_dir (`str`, *optional*):
+                Where Hub downloads are cached.
+            token (`str` or `bool`, *optional*):
+                The Hub token, needed for gated or private repositories.
+            local_files_only (`bool`, *optional*):
+                Only use files already in the cache.
+            force_download (`bool`, *optional*):
+                Download the files again even when they are cached.
+            kwargs (remaining keyword arguments, *optional*):
+                Components to use in place of the ones in the repository, by name, for example
+                `image_encoder=other_pipe.image_encoder`. A component passed this way is not loaded.
+
+        Returns:
+            [`Pipeline`]: The pipeline, with every model in evaluation mode on the CPU.
+
+        Raises:
+            `FileNotFoundError`: If `repo` has no `sculptors_index.json`.
+            `ValueError`: If the repository lacks a component the class requires and it was not passed in.
+            `TypeError`: If a keyword argument is not a component of the class.
+
+        Examples:
+
+        ```py
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> # The class is read from the repository.
+        >>> pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+
+        >>> # The precision the weights were released for, and a component shared with another pipeline.
+        >>> pipe = sc.Trellis2Pipeline.from_pretrained(
+        ...     "microsoft/TRELLIS.2-4B", dtype="auto", background_remover=pipe.background_remover
+        ... )
+        ```
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         if not os.path.isdir(os.fspath(repo)):
@@ -160,11 +261,18 @@ class Pipeline:
         return pipe
 
     def save_pretrained(self, save_directory: str, index_class: Optional[str] = None) -> None:
-        """Write every component to its folder and (re)write the index.
+        """
+        Save every component to its own folder and write `sculptors_index.json`.
 
-        Saving into an existing pipeline repo merges with its index, so a shape
-        and a texture pipeline can be saved into one repo. ``index_class`` sets
-        the class that ``sculptors.Pipeline.from_pretrained`` builds.
+        Saving into a folder that already holds a pipeline merges the two indexes, so pipelines sharing components
+        can be saved into one folder.
+
+        Args:
+            save_directory (`str` or `os.PathLike`):
+                The folder to write to. It is created if needed.
+            index_class (`str`, *optional*):
+                The class [`Pipeline.from_pretrained`] builds from this folder. Defaults to the class already in the
+                index, or to the class of this pipeline.
         """
         os.makedirs(save_directory, exist_ok=True)
         path = os.path.join(save_directory, INDEX_NAME)
@@ -188,7 +296,16 @@ class Pipeline:
     # -- components, device, dtype -------------------------------------------
     @property
     def components(self) -> Dict[str, Any]:
-        """The raw components (``nn.Module`` s, samplers, processors) by name."""
+        """
+        `Dict[str, Any]`: The components of the pipeline by name: models, the sampler, the processor. Use it to build
+        another pipeline from the same components without loading them again.
+
+        Examples:
+
+        ```py
+        >>> shape_only = sc.Trellis2Pipeline(**{**pipe.components, "texture_decoder": None})
+        ```
+        """
         return {name: getattr(self, name) for name in self.component_names}
 
     def _modules(self) -> List[torch.nn.Module]:
@@ -201,7 +318,26 @@ class Pipeline:
         return mods
 
     def to(self, *args, **kwargs) -> "Pipeline":
-        """Move every model: ``pipe.to("cuda")``, ``pipe.to(torch.bfloat16)`` or both."""
+        """
+        Move every model of the pipeline to a device, a dtype, or both, as `torch.nn.Module.to` does.
+
+        Moving to a device turns model offloading off.
+
+        Args:
+            args, kwargs:
+                A device (`str` or `torch.device`), a `torch.dtype`, or both, by position or as `device=` and
+                `dtype=`.
+
+        Returns:
+            [`Pipeline`]: The pipeline itself.
+
+        Examples:
+
+        ```py
+        >>> pipe = pipe.to("cuda")
+        >>> pipe = pipe.to("cuda", torch.float16)
+        ```
+        """
         for mod in self._modules():
             mod.to(*args, **kwargs)
         device = kwargs.get("device") or next((a for a in args if isinstance(a, (str, torch.device))), None)
@@ -211,7 +347,10 @@ class Pipeline:
 
     @property
     def device(self) -> torch.device:
-        """Where inputs are sent: the offload device when offloading, else the first model's device."""
+        """
+        `torch.device`: The device the pipeline runs on and sends its inputs to: the offload device when model
+        offloading is on, otherwise the device of the first model.
+        """
         if self._offload_device is not None:
             return self._offload_device
         mods = self._modules()
@@ -219,6 +358,9 @@ class Pipeline:
 
     @property
     def dtype(self) -> torch.dtype:
+        """
+        `torch.dtype`: The dtype of the first model of the pipeline.
+        """
         mods = self._modules()
         return mods[0].dtype if mods else torch.float32
 
@@ -229,7 +371,25 @@ class Pipeline:
                 comp._set_offload(device)
 
     def enable_model_cpu_offload(self, device: Optional[str] = None) -> None:
-        """Keep models on the CPU and move each to the accelerator only while it runs."""
+        """
+        Keep the models on the CPU and move each one to the accelerator only while it runs.
+
+        Peak accelerator memory is then that of the largest single model plus its activations, at the cost of moving
+        weights back and forth. Use it for pipelines whose models do not fit on the accelerator together, such as
+        [`Trellis2Pipeline`] and [`Pixal3DPipeline`]. Call it after setting any extra component such as
+        `background_remover`.
+
+        Args:
+            device (`str`, *optional*):
+                The accelerator to run on. Defaults to `"cuda"` when available, then `"mps"`, then `"cpu"`.
+
+        Examples:
+
+        ```py
+        >>> pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+        >>> pipe.enable_model_cpu_offload("cuda")
+        ```
+        """
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
         for mod in self._modules():
@@ -238,7 +398,17 @@ class Pipeline:
 
     @contextlib.contextmanager
     def on_device(self, module: torch.nn.Module):
-        """Run a block with ``module`` on the execution device (a no-op unless offloading)."""
+        """
+        Context manager that puts `module` on the execution device for the duration of a block. It does nothing
+        unless model offloading is on. Pipelines wrap every use of a model in it.
+
+        Args:
+            module (`torch.nn.Module`):
+                The model about to run.
+
+        Yields:
+            `torch.nn.Module`: The same module, on the execution device.
+        """
         if self._offload_device is None:
             yield module
             return
@@ -251,6 +421,17 @@ class Pipeline:
                 torch.cuda.empty_cache()
 
     def provenance(self, **extra) -> Dict[str, Any]:
+        """
+        Where a result came from, for the `metadata` of the meshes a pipeline returns.
+
+        Args:
+            extra (keyword arguments, *optional*):
+                Further entries to record, such as the settings of the call.
+
+        Returns:
+            `Dict[str, Any]`: The repository the pipeline was loaded from, the pipeline class, the library version,
+            and `extra`.
+        """
         return {**self._provenance, "pipeline": type(self).__name__, "sculptors_version": library_version(), **extra}
 
     def __repr__(self) -> str:
@@ -262,22 +443,78 @@ class Pipeline:
 # One class per task. They name the task and hold no call logic: as in diffusers, every pipeline writes its own
 # explicit ``__call__``, and ``tests/test_pipeline_contract.py`` checks it against the task's signature.
 class ImageTo3DPipeline(Pipeline):
-    """``pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput``."""
+    """
+    Base class of the `image-to-3d` task: one or several images in, one finished mesh per image out.
+
+    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
+    signature, followed by the arguments of its kind and of the model itself, all keyword-only:
+
+    ```py
+    pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput
+    ```
+
+    - **image** -- A `PIL.Image.Image`, an array, a tensor, or a list of them. The alpha channel of an RGBA image
+      is the object mask; other images get one from the `background_remover` component when the pipeline has it.
+    - **output_type** -- `"mesh"` returns finished meshes in `meshes`. Other values, listed in `output_types`,
+      stop earlier and fill another field.
+    - **face_count** -- The triangle budget of a finished mesh. `None` means the model's own default.
+    - **return_dict** -- `False` returns the fields of the output as a tuple, `meshes` first.
+
+    A finished mesh can be passed to [`export_to_glb`] as it is. It lies inside the cube `[-1, 1]^3` and is
+    returned on the CPU.
+
+    Pipelines with a denoising loop add `num_inference_steps`, `guidance_scale`, `generator`, `latents` and
+    `callback_on_step_end`, and name their samplings in a `stages` attribute. Pipelines with a texture stage add
+    `texture` and `texture_size`. An argument a pipeline has no use for is absent from its signature.
+
+    `tests/test_pipeline_contract.py` checks every pipeline of the task against this contract.
+    """
 
     task = "image-to-3d"
     output_types = ("mesh",)
 
 
 class MeshToMeshPipeline(Pipeline):
-    """``pipe(mesh, *, face_count=None, return_dict=True, ...) -> MeshOutput``. Scale and position are kept."""
+    """
+    Base class of the `mesh-to-mesh` task: a mesh in, a mesh with other faces out. Retopology and simplification
+    belong here.
+
+    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
+    signature, followed by its own keyword-only arguments:
+
+    ```py
+    pipe(mesh, *, face_count=None, return_dict=True, ...) -> MeshOutput
+    ```
+
+    - **mesh** -- A [`Mesh`] or a list of them; one result per input.
+    - **face_count** -- The target number of triangles. `None` means the pipeline's own default.
+
+    The result keeps the scale and the position of the input. Its faces differ, so UVs and a material on the
+    input are not carried over.
+    """
 
     task = "mesh-to-mesh"
     output_types = ("mesh",)
 
 
 class MeshTexturingPipeline(Pipeline):
-    """``pipe(mesh, image, *, output_type="mesh", texture_size=2048, return_dict=True, ...) -> MeshOutput``.
-    The geometry is returned unchanged, with a material."""
+    """
+    Base class of the `mesh-texturing` task: a mesh and a reference image in, the same mesh with a material out.
+
+    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
+    signature, followed by its own keyword-only arguments:
+
+    ```py
+    pipe(mesh, image, *, output_type="mesh", texture_size=..., return_dict=True, ...) -> MeshOutput
+    ```
+
+    - **mesh** -- A [`Mesh`] or a list of them.
+    - **image** -- One image, or one per mesh.
+    - **texture_size** -- The side of the baked textures in pixels.
+
+    The geometry is returned unchanged; UVs are created when the mesh has none. No supported model implements
+    this task yet: it is exercised by a dummy pipeline in `sculptors.testing`.
+    """
 
     task = "mesh-texturing"
     output_types = ("mesh",)

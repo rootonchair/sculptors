@@ -101,11 +101,22 @@ def surface_nets(coords: torch.Tensor, values: torch.Tensor, resolution: int, le
 
 
 def extract_surface(sdf: SDFGrid, level: float = 0.0, method: str = "surface_nets", return_quads: bool = False):
-    """Turn an SDFGrid into a ``Mesh`` in world coordinates.
+    """
+    Turn a signed distance grid into a mesh, in the coordinates of the grid's `bounds`.
 
-    ``method``: ``"surface_nets"`` (pure PyTorch, dense or sparse) or
-    ``"marching_cubes"`` (scikit-image, dense grids only).
-    With ``return_quads=True`` also returns the (Q, 4) quads surface nets produced.
+    Args:
+        sdf (`SDFGrid`):
+            The grid, dense or sparse.
+        level (`float`, *optional*, defaults to 0.0):
+            The value of the surface to extract.
+        method (`str`, *optional*, defaults to `"surface_nets"`):
+            `"surface_nets"` is written in PyTorch and takes dense and sparse grids. `"marching_cubes"` uses
+            scikit-image and takes dense grids only.
+        return_quads (`bool`, *optional*, defaults to `False`):
+            Also return the quads surface nets produced, before they are split into triangles.
+
+    Returns:
+        [`Mesh`], or a tuple of the mesh and a tensor of shape `(num_quads, 4)` with `return_quads=True`.
     """
     scale, origin = sdf.voxel_size.to(sdf.device), sdf.bounds[0].to(sdf.device)
     if method == "marching_cubes":

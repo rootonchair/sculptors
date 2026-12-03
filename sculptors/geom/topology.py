@@ -18,7 +18,18 @@ def edge_face_counts(faces: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
 
 
 def topology_report(mesh: Mesh) -> Dict[str, float]:
-    """Counts used across the library: boundary / non-manifold edges, components, watertightness."""
+    """
+    Count what decides whether a mesh is usable downstream.
+
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+
+    Returns:
+        `Dict[str, float]`: `edges`, the number of distinct edges; `boundary_edges`, edges with one face;
+        `non_manifold_edges`, edges with more than two faces, and `non_manifold_edge_ratio`;
+        `connected_components`; and `watertight`, whether every edge has exactly two faces.
+    """
     if mesh.num_faces == 0:
         return {"edges": 0, "boundary_edges": 0, "non_manifold_edges": 0, "non_manifold_edge_ratio": 0.0,
                 "connected_components": 0, "watertight": False}
@@ -36,6 +47,15 @@ def topology_report(mesh: Mesh) -> Dict[str, float]:
 
 
 def is_watertight(mesh: Mesh) -> bool:
+    """
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+
+    Returns:
+        `bool`: Whether every edge of the mesh has exactly two faces.
+    """
+
     if mesh.num_faces == 0:
         return False
     _, counts = edge_face_counts(mesh.faces)
@@ -43,6 +63,15 @@ def is_watertight(mesh: Mesh) -> bool:
 
 
 def connected_components(mesh: Mesh) -> int:
+    """
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+
+    Returns:
+        `int`: The number of pieces of the mesh that share no vertex.
+    """
+
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components as cc
 
@@ -56,7 +85,18 @@ def connected_components(mesh: Mesh) -> int:
 
 
 def remove_small_components(mesh: Mesh, min_area_fraction: float = 1e-5) -> Mesh:
-    """Drop connected components whose surface area is below ``min_area_fraction`` of the total."""
+    """
+    Drop the connected components that are too small to matter, such as floating specks.
+
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+        min_area_fraction (`float`, *optional*, defaults to 1e-5):
+            Components whose surface area is below this fraction of the total are removed.
+
+    Returns:
+        [`Mesh`]: The mesh without those components.
+    """
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components as cc
 
@@ -75,7 +115,18 @@ def remove_small_components(mesh: Mesh, min_area_fraction: float = 1e-5) -> Mesh
 
 
 def merge_vertices(mesh: Mesh, tolerance: float = 0.0) -> Mesh:
-    """Weld vertices at the same position (after rounding to ``tolerance``) and drop degenerate faces."""
+    """
+    Weld vertices that share a position, and drop the faces that become degenerate.
+
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+        tolerance (`float`, *optional*, defaults to 0.0):
+            Positions are rounded to this precision before they are compared. 0 merges exact duplicates only.
+
+    Returns:
+        [`Mesh`]: The welded mesh.
+    """
     v = mesh.vertices
     key = torch.round(v / tolerance).long() if tolerance > 0 else v
     _, inv = torch.unique(key, dim=0, return_inverse=True)
@@ -87,11 +138,18 @@ def merge_vertices(mesh: Mesh, tolerance: float = 0.0) -> Mesh:
 
 
 def fill_holes(mesh: Mesh, max_edges: int = 0) -> Mesh:
-    """Close boundary loops with a triangle fan around their centroid.
+    """
+    Close the boundary loops of a mesh with triangle fans around their centroids.
 
-    ``max_edges`` > 0 leaves loops longer than that open (0 fills everything).
-    Only vertex positions are kept for the new centre vertices; other vertex
-    attributes are dropped when any hole is filled.
+    Args:
+        mesh ([`Mesh`]):
+            The mesh.
+        max_edges (`int`, *optional*, defaults to 0):
+            Leave loops longer than this open. 0 fills every loop.
+
+    Returns:
+        [`Mesh`]: The mesh with its holes filled. When any hole is filled, per-vertex attributes other than the
+        positions are dropped.
     """
     f = mesh.faces.cpu().numpy()
     half = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])

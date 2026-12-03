@@ -26,11 +26,19 @@ def _read_bytes(source: str) -> bytes:
 
 
 def load_image(image: Union[str, PIL.Image.Image]) -> PIL.Image.Image:
-    """Load a path, URL or PIL image and convert it to RGB. Nothing more.
+    """
+    Load an image and convert it to RGB.
 
-    Background removal and cropping belong to the model's processor. To keep an
-    existing alpha channel as the foreground mask, pass the RGBA ``PIL.Image``
-    straight to the pipeline or processor instead.
+    The conversion drops an alpha channel. For the image-to-3D pipelines the alpha channel of a cut-out is the
+    object mask, so open such files with `PIL.Image.open` and pass the RGBA image, or use [`pipeline`], which
+    keeps it.
+
+    Args:
+        image (`str` or `PIL.Image.Image`):
+            A path, a URL or an image.
+
+    Returns:
+        `PIL.Image.Image`: The image in RGB, with its EXIF orientation applied.
     """
     if isinstance(image, str):
         image = PIL.Image.open(io.BytesIO(_read_bytes(image)))
@@ -196,9 +204,19 @@ _LOADERS = {".obj": _load_obj, ".stl": _load_stl, ".ply": _load_ply, ".glb": _lo
 
 
 def load_mesh(mesh: Union[str, Mesh]) -> Mesh:
-    """Load a mesh from a path or URL (.obj, .ply, .stl, .glb). Polygons are fan-triangulated.
+    """
+    Load a mesh from a file.
 
-    Other formats are read through trimesh when it is installed.
+    `.obj`, `.ply`, `.stl` and `.glb` are read by the library; other formats are read through trimesh when it
+    is installed. Polygons are split into triangle fans. Of a GLB, the geometry and the UVs of every mesh of
+    the default scene are read, with the node transforms applied; materials are not read.
+
+    Args:
+        mesh (`str` or [`Mesh`]):
+            A path or a URL. A [`Mesh`] is returned as it is.
+
+    Returns:
+        [`Mesh`]: The mesh on the CPU.
     """
     if isinstance(mesh, Mesh):
         return mesh

@@ -212,7 +212,21 @@ def mesh_to_sdf(
 
 
 def watertight(mesh: Mesh, resolution: int = 256) -> Mesh:
-    """Remesh into a closed surface through a flood-filled SDF (see ``mesh_to_sdf``)."""
+    """
+    Rebuild a mesh as a closed surface, through a flood-filled signed distance field (see `mesh_to_sdf`).
+
+    The result is the input offset outwards by a little under one grid cell: closed meshes stay solid, and open
+    sheets become thin solids.
+
+    Args:
+        mesh ([`Mesh`]):
+            Any triangle mesh, closed or not.
+        resolution (`int`, *optional*, defaults to 256):
+            The number of lattice points per axis of the field. Detail finer than a cell is lost.
+
+    Returns:
+        [`Mesh`]: A watertight mesh at the scale and position of the input, without attributes.
+    """
     from .extract import extract_surface
 
     return extract_surface(mesh_to_sdf(mesh, resolution))

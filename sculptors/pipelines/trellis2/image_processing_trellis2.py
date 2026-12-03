@@ -19,12 +19,29 @@ from ...processors.processing_utils import BatchFeature
 
 
 class Trellis2ImageProcessor(ImageProcessor):
-    """Object on black, square crop around it, Lanczos resize, ImageNet normalisation.
+    """
+    The image processor of TRELLIS.2 and Pixal3D. It follows the original's preprocessing: the object on black,
+    a square crop around it, a Lanczos resize, and ImageNet normalisation.
 
-    The foreground comes from the ``masks`` argument, else from the image's alpha channel
-    when that is not opaque everywhere, else the whole image is used and a warning says so.
-    The model is conditioned at two sizes (512 and 1024), so ``__call__`` takes ``size``.
-    ``crop_scale`` widens the crop around the object (1 for TRELLIS.2, 1.1 for Pixal3D).
+    The foreground comes from the `masks` argument of the call, else from the image's alpha channel when that
+    is not opaque everywhere, else the whole image is used and a warning says so. The models are conditioned at
+    two image sizes, so the call takes `size`.
+
+    Args:
+        size (`int`, *optional*, defaults to 512):
+            The default side of the output in pixels. The call can override it.
+        max_image_size (`int`, *optional*, defaults to 1024):
+            Larger images are downscaled to this size on their longer side before cropping.
+        alpha_threshold (`float`, *optional*, defaults to 0.8):
+            The alpha above which a pixel counts as the object when the crop is computed.
+        background (`str`, *optional*, defaults to `"auto"`):
+            `"auto"` uses a mask when there is one. `"none"` ignores every mask and uses the whole image.
+        image_mean (`Sequence[float]`, *optional*, defaults to `(0.485, 0.456, 0.406)`):
+            The per-channel mean subtracted from the image.
+        image_std (`Sequence[float]`, *optional*, defaults to `(0.229, 0.224, 0.225)`):
+            The per-channel standard deviation the image is divided by.
+        crop_scale (`float`, *optional*, defaults to 1.0):
+            The side of the crop relative to the object's larger side: 1 for TRELLIS.2, 1.1 for Pixal3D.
     """
 
     def __init__(self, size: int = 512, max_image_size: int = 1024, alpha_threshold: float = 0.8, background: str = "auto",
@@ -34,7 +51,18 @@ class Trellis2ImageProcessor(ImageProcessor):
                                 image_mean=list(image_mean), image_std=list(image_std), crop_scale=crop_scale)
 
     def prepare(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> PIL.Image.Image:
-        """The cropped RGB image the encoder sees before resizing: the object premultiplied by its alpha."""
+        """
+        Crop an image to its object, before the resize.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray` or `torch.Tensor`):
+                The image.
+            mask (`torch.Tensor` of shape `(H, W)`, *optional*):
+                The foreground mask in `[0, 1]`. Without it the image's alpha channel is used.
+
+        Returns:
+            `PIL.Image.Image`: The cropped RGB image the encoder sees: the object multiplied by its alpha, on black.
+        """
         cfg = self.config
         rgb, alpha = self.to_tensor(image)
         if mask is not None:
@@ -70,7 +98,24 @@ class Trellis2ImageProcessor(ImageProcessor):
 
     def __call__(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt",
                  size: Optional[int] = None) -> BatchFeature:
-        """As ``ImageProcessor.__call__``, with ``size`` to override the configured conditioning size."""
+        """
+        Process one image or a batch.
+
+        Args:
+            images (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
+            masks (`torch.Tensor` or `list`, *optional*):
+                Foreground masks of shape `(H, W)` in `[0, 1]`, one per image. An entry of `None` falls back to
+                that image's alpha channel.
+            return_tensors (`str`, *optional*, defaults to `"pt"`):
+                The framework of the returned tensors. Only `"pt"` is supported.
+            size (`int`, *optional*):
+                The side of the output in pixels, in place of the configured one.
+
+        Returns:
+            [`BatchFeature`]: `pixel_values` of shape `(batch_size, 3, size, size)` and `masks` of shape
+            `(batch_size, size, size)`.
+        """
         self._check_return_tensors(return_tensors)
         images = self.as_list(images)
         if masks is None:

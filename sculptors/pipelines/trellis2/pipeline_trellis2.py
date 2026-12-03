@@ -83,11 +83,29 @@ VOXEL_MARGIN = 0.5  # how far outside its voxel a dual vertex may sit, in voxels
 
 @dataclass
 class Trellis2Output(ImageTo3DOutput):
-    """With ``output_type="raw"``, the decoders' output before the export step: ``raw_meshes`` (geometry in
-    [-0.5, 0.5]^3, z up, millions of triangles, with open and non-manifold edges), and per mesh ``voxel_coords``
-    (N, 3) and ``voxel_attrs`` (N, 6): PBR attributes in [0, 1] on a ``resolutions[i]``^3 grid over the same
-    cube, laid out as ``PBR_LAYOUT`` (base colour, metallic, roughness, alpha). ``postprocess`` turns one of
-    them into a finished mesh, which is what ``output_type="mesh"`` returns in ``meshes``."""
+    """
+    Output of [`Trellis2Pipeline`] and [`Pixal3DPipeline`].
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            With `output_type="mesh"`: one finished [`Mesh`] per image, y up inside `[-1, 1]^3`, with a
+            `material` unless the texture stage was skipped.
+        latents (`List[Dict[str, SparseTensor]]`, *optional*):
+            With `output_type="latent"`: per image, a dict with the `"shape"` latent and the `"texture"` latent
+            (`None` without the texture stage), as the decoders take them.
+        raw_meshes (`List[Mesh]`, *optional*):
+            With `output_type="raw"`: per image, the mesh the shape decoder gives, in the model's frame (inside
+            `[-0.5, 0.5]^3`). It has millions of triangles, and open and non-manifold edges.
+        voxel_coords (`List[torch.Tensor]`, *optional*):
+            With `output_type="raw"`: per image, the integer coordinates `(N, 3)` of the surface voxels on a
+            `resolutions[i]^3` grid over the same cube. Empty without the texture stage.
+        voxel_attrs (`List[torch.Tensor]`, *optional*):
+            With `output_type="raw"`: per image, the PBR attributes `(N, 6)` of those voxels in `[0, 1]`: base
+            colour (3 channels), metallic, roughness and alpha.
+        resolutions (`List[int]`, *optional*):
+            With `output_type="raw"`: per image, the resolution the shape was decoded at: 512, 1024 or up to
+            1536.
+    """
 
     raw_meshes: Optional[List[Mesh]] = None
     voxel_coords: Optional[List[torch.Tensor]] = None
@@ -96,20 +114,56 @@ class Trellis2Output(ImageTo3DOutput):
 
     def postprocess(self, index: int = 0, face_count: int = 200_000, texture_size: int = 2048, remesh: Optional[int] = 512,
                     project: float = 0.5, uv_method: Optional[str] = None, common_frame: bool = True, device=None) -> Mesh:
-        """A textured, export-ready mesh from the raw mesh and the PBR voxels of shape ``index``.
+        """
+        Turn the raw output of one image into a finished, textured mesh. The pipeline calls this for every image
+        with `output_type="mesh"`; with `output_type="raw"` you call it yourself, as many times as needed.
 
-        The raw mesh has open and non-manifold edges that no edge collapse gets through, so it is first rebuilt
-        as a closed surface on a ``remesh``^3 grid (``geom.watertight``: thin sheets become thin solids, about
-        one grid cell thicker), then simplified to ``face_count`` triangles (``geom.decimate``) and small
-        floating pieces are dropped; its vertices are then moved the fraction ``project`` of the way back to the
-        raw surface. ``remesh=None`` skips the rebuild; simplification then falls back to
-        vertex clustering, which breaks thin parts up. The result is UV-unwrapped (``geom.uv_unwrap``) and base
-        colour, metallic and roughness are baked from the voxels into ``texture_size`` textures, each texel read
-        at the closest point of the raw mesh as in the original.
-        ``common_frame`` puts the result in the frame of every finished mesh: y up as the original's export
-        turns it, and scaled to [-1, 1]^3. False keeps the model's frame, z up in [-0.5, 0.5]^3.
-        ``device``: where the mesh work and the baking run (default: the mesh's device).
-        Without a texture stage the mesh has no material.
+        The steps are:
+
+        1. Rebuild the raw mesh as a closed surface on a `remesh^3` grid. The raw mesh has open and non-manifold
+           edges that no edge collapse gets through. Thin sheets come out as thin solids, about one grid cell
+           thicker.
+        2. Simplify to `face_count` triangles and drop small floating pieces.
+        3. Move the vertices the fraction `project` of the way back to the raw surface, which undoes most of the
+           thickening and keeps nearby sheets from taking each other's colour.
+        4. Unwrap UVs.
+        5. Bake base colour, metallic and roughness from the voxels into textures, reading each texel at the
+           closest point of the raw mesh, as the original does.
+
+        Args:
+            index (`int`, *optional*, defaults to 0):
+                Which image's result to process.
+            face_count (`int`, *optional*, defaults to 200000):
+                The number of triangles of the result.
+            texture_size (`int`, *optional*, defaults to 2048):
+                The side of the baked textures in pixels.
+            remesh (`int`, *optional*, defaults to 512):
+                The grid resolution of the rebuild. `None` skips it; simplification then cannot get through the
+                open edges and falls back to vertex clustering, which breaks thin parts up.
+            project (`float`, *optional*, defaults to 0.5):
+                The fraction of the way the vertices move back to the raw surface. 0 leaves them where
+                simplification put them.
+            uv_method (`str`, *optional*):
+                The method of `sculptors.geom.uv_unwrap`. By default xatlas below 50,000 faces when it is
+                installed, and a box projection above.
+            common_frame (`bool`, *optional*, defaults to `True`):
+                Put the result in the frame of every finished mesh: turned y up as the original's export does, and
+                scaled by two into `[-1, 1]^3`. `False` keeps the model's frame.
+            device (`str` or `torch.device`, *optional*):
+                Where the mesh work and the baking run. Defaults to the device of the raw mesh, the CPU. A CUDA
+                device is several times faster.
+
+        Returns:
+            [`Mesh`]: The finished mesh on the CPU, with UVs and a `material`. Without a texture stage it has
+            neither.
+
+        Examples:
+
+        ```py
+        >>> out = pipe(image=image, generator=generator, output_type="raw")
+        >>> preview = out.postprocess(face_count=20_000, texture_size=1024, device="cuda")
+        >>> final = out.postprocess(face_count=200_000, texture_size=4096, device="cuda")
+        ```
         """
         raw = mesh = self.raw_meshes[index].to(device) if device is not None else self.raw_meshes[index]
         if remesh:
@@ -143,13 +197,45 @@ class Trellis2Output(ImageTo3DOutput):
 
 
 class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
-    """Image -> mesh with PBR attributes on voxels.
+    """
+    Pipeline for image-to-3D generation with TRELLIS.2. It generates a mesh with PBR textures.
 
-    Components: ``processor``, ``image_encoder`` (DINOv3 from ``transformers``), the structure stage
-    (``structure_flow``, ``structure_decoder``), the shape stage (``shape_flow_512``, ``shape_flow_1024``,
-    ``shape_decoder``), the texture stage (``texture_flow_512``, ``texture_flow_1024``, ``texture_decoder``),
-    ``sampler`` and an optional ``background_remover``. A pipeline holding only the structure stage, or
-    no texture stage, can run the stages it has.
+    Three flow-matching stages run on voxels: the structure stage finds the occupied voxels of a coarse grid,
+    the shape stage generates a latent on them that is decoded to a mesh, and the texture stage generates a
+    latent on the same voxels that is decoded to PBR attributes. An export step then turns the decoders' output
+    into a finished mesh; see [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`].
+
+    This pipeline inherits from [`ImageTo3DPipeline`]. Check [`Pipeline`] for the methods shared by all pipelines
+    (loading, saving, moving between devices).
+
+    Args:
+        processor ([`Trellis2ImageProcessor`]):
+            Crops the image to the object, puts it on black and normalises it for the image encoder.
+        image_encoder (`transformers.DINOv3ViTModel`):
+            The image encoder. The image is encoded at 512 pixels and, for all types but `"512"`, at 1024.
+        structure_flow ([`Trellis2FlowTransformer`]):
+            The flow transformer of the structure stage, on a dense 16^3 grid.
+        structure_decoder ([`Trellis2StructureDecoder`]):
+            Decodes the structure latent to occupancy on a 64^3 grid.
+        sampler ([`FlowMatchEulerSampler`]):
+            The sampler used with every flow transformer.
+        shape_flow_512 ([`Trellis2FlowTransformer`], *optional*):
+            The flow transformer of the shape stage at 512.
+        shape_flow_1024 ([`Trellis2FlowTransformer`], *optional*):
+            The flow transformer of the shape stage at 1024 and above.
+        shape_decoder ([`Trellis2SparseDecoder`], *optional*):
+            Decodes the shape latent to a flexible dual grid, which becomes the raw mesh.
+        texture_flow_512 ([`Trellis2FlowTransformer`], *optional*):
+            The flow transformer of the texture stage at 512.
+        texture_flow_1024 ([`Trellis2FlowTransformer`], *optional*):
+            The flow transformer of the texture stage at 1024 and above.
+        texture_decoder ([`Trellis2SparseDecoder`], *optional*):
+            Decodes the texture latent to PBR attributes on the surface voxels.
+        background_remover ([`BackgroundRemoverMixin`], *optional*):
+            Gives images without an alpha channel their object mask, for example [`BiRefNet`].
+
+    A pipeline that holds only some of the optional components can run the stages it has through the stage
+    methods.
     """
 
     component_names = ("processor", "image_encoder", "structure_flow", "structure_decoder", "shape_flow_512", "shape_flow_1024",
@@ -170,11 +256,24 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None) -> torch.Tensor:
-        """Image(s) -> conditioning tokens (B, 5 + (size / 16)^2, D) at one conditioning size.
+        """
+        Encode images into the tokens that condition the flow transformers.
 
-        As in the original these are the last layer's tokens before the encoder's own final norm,
-        normalised without learned scale: class token, register tokens and patches. ``masks``: foreground masks
-        already computed with ``remove_background`` (one per image, None to use the image's alpha)."""
+        As in the original, these are the tokens of the encoder's last layer before its own final norm, normalised
+        without a learned scale: the class token, the register tokens and the patches.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
+            size (`int`, *optional*, defaults to 512):
+                The side the image is resized to. The 512 models are conditioned at 512 and the 1024 models at 1024.
+            masks (`list`, *optional*):
+                Foreground masks already computed with `remove_background`, one per image, so that the background
+                remover runs once for both sizes. An entry of `None` uses the image's own alpha channel.
+
+        Returns:
+            `torch.Tensor`: The conditioning tokens, of shape `(batch_size, 5 + (size / 16)^2, 1024)`.
+        """
         images = self.processor.as_list(image)
         inputs = self.processor(images=images, masks=self.remove_background(images) if masks is None else masks, size=size)
         with self.on_device(self.image_encoder) as enc:
@@ -215,10 +314,37 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
                          guidance_rescale: float = 0.7, guidance_interval: Sequence[float] = (0.6, 1.0), shift: float = 5.0,
                          generator: Optional[torch.Generator] = None, latents: Optional[torch.Tensor] = None,
                          callback_on_step_end: Optional[Callable] = None) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Conditioning tokens of one image -> (occupied voxel coordinates (N, 3) on a ``resolution``^3 grid, structure latent).
+        """
+        Run the structure stage: sample the structure latent and decode it to occupied voxels.
 
-        ``latents``: starting noise (1, C, R, R, R) instead of drawing it from ``generator``.
-        ``callback_on_step_end``: ``fn(pipe, stage, step, timestep, {"latents"})``, here with stage ``"structure"``.
+        The sampling settings default to the original's.
+
+        Args:
+            cond (`torch.Tensor`):
+                The conditioning tokens of one image, from [`~Trellis2Pipeline.encode_image`].
+            resolution (`int`, *optional*, defaults to 32):
+                The grid the occupied voxels are returned on: 32 for the 512 shape model, 64 for the 1024 model
+                used without a cascade. The decoder's 64^3 occupancy is pooled down to it.
+            num_inference_steps (`int`, *optional*, defaults to 12):
+                The number of denoising steps.
+            guidance_scale (`float`, *optional*, defaults to 7.5):
+                The classifier-free guidance scale.
+            guidance_rescale (`float`, *optional*, defaults to 0.7):
+                How far the guided prediction is rescaled to the spread of the conditional one, between 0 and 1.
+            guidance_interval (`Sequence[float]`, *optional*, defaults to `(0.6, 1.0)`):
+                The range of noise levels in which guidance is applied. Outside it the model is called once per step.
+            shift (`float`, *optional*, defaults to 5.0):
+                The timestep shift of the schedule. Above 1 it spends more steps at high noise.
+            generator (`torch.Generator`, *optional*):
+                The source of the starting noise.
+            latents (`torch.Tensor`, *optional*):
+                Starting noise of shape `(1, 8, 16, 16, 16)`, used in place of `generator`.
+            callback_on_step_end (`Callable`, *optional*):
+                Called after every step as `callback_on_step_end(pipe, "structure", step, timestep, {"latents": ...})`.
+
+        Returns:
+            `tuple`: The integer coordinates `(N, 3)` of the occupied voxels on a `resolution^3` grid, and the
+            structure latent of shape `(1, 8, 16, 16, 16)`.
         """
         flow = self.structure_flow
         r, device = flow.resolution, self.device
@@ -266,18 +392,60 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
                      latents_hr: Optional[torch.Tensor] = None, callback_on_step_end: Optional[Callable] = None,
                      flow=None, num_inference_steps_hr: Optional[int] = None,
                      guidance_scale_hr: Optional[float] = None) -> Tuple[SparseTensor, int]:
-        """Occupied voxels -> (shape latent on a ``resolution // 16`` grid, the resolution it decodes at).
+        """
+        Run the shape stage: sample the shape latent on the occupied voxels.
 
-        Without ``cond_hr`` the latent is sampled once on ``coords`` with ``flow``: the 512 model by default
-        (``coords`` on a 32^3 grid), or ``shape_flow_1024`` with ``coords`` on a 64^3 grid and the 1024 tokens as ``cond``.
-        With ``cond_hr`` (tokens of the 1024 image) it is a cascade: the 512 latent is upsampled through
-        the decoder to find the surface more finely, and the 1024 model samples again on those voxels.
-        If they exceed ``max_num_tokens``, the resolution drops in steps of 128, down to 1024 at least.
-        ``cond_hr`` may be a function ``(voxels (N, 3), resolution) -> conditioning`` for a conditioning that
-        depends on the voxels.
-        ``latents`` / ``latents_hr``: starting noise (N, C) for the two samplings.
-        ``num_inference_steps_hr`` / ``guidance_scale_hr``: for the cascade's second sampling, the first one's by default.
-        The callback gets the stage ``"shape"``, and ``"shape_hr"`` for the cascade's second sampling.
+        Without `cond_hr` the latent is sampled once on `coords`. With `cond_hr` it is a cascade: the 512 latent is
+        upsampled through the decoder to find the surface more finely, and the 1024 model samples again on those
+        voxels.
+
+        The sampling settings default to the original's.
+
+        Args:
+            cond (`torch.Tensor` or `tuple`):
+                The conditioning of the first sampling: the tokens of the image at 512, or at 1024 when `flow` is
+                the 1024 model.
+            coords (`torch.Tensor`):
+                The occupied voxels `(N, 3)` from [`~Trellis2Pipeline.sample_structure`].
+            cond_hr (`torch.Tensor`, `tuple` or `Callable`, *optional*):
+                The conditioning of the cascade's second sampling: the tokens of the image at 1024. It may be a
+                function `(voxels, resolution) -> conditioning` for a conditioning that depends on the voxels, as in
+                Pixal3D.
+            resolution (`int`, *optional*, defaults to 1024):
+                The target resolution of the cascade: 1024 or 1536.
+            max_num_tokens (`int`, *optional*, defaults to 49152):
+                The token limit of the second sampling. When the voxels exceed it, the resolution drops in steps of
+                128, down to 1024 at least.
+            num_inference_steps (`int`, *optional*, defaults to 12):
+                The number of denoising steps of the first sampling.
+            guidance_scale (`float`, *optional*, defaults to 7.5):
+                The classifier-free guidance scale of the first sampling.
+            guidance_rescale (`float`, *optional*, defaults to 0.5):
+                How far the guided prediction is rescaled to the spread of the conditional one.
+            guidance_interval (`Sequence[float]`, *optional*, defaults to `(0.6, 1.0)`):
+                The range of noise levels in which guidance is applied.
+            shift (`float`, *optional*, defaults to 3.0):
+                The timestep shift of the schedule.
+            generator (`torch.Generator`, *optional*):
+                The source of the starting noise of both samplings.
+            latents (`torch.Tensor`, *optional*):
+                Starting noise `(N, 32)` of the first sampling.
+            latents_hr (`torch.Tensor`, *optional*):
+                Starting noise of the cascade's second sampling, one row per voxel it runs on.
+            callback_on_step_end (`Callable`, *optional*):
+                Called after every step as `callback_on_step_end(pipe, stage, step, timestep, {"latents": ...})`,
+                with the stage `"shape"`, then `"shape_hr"` for the cascade's second sampling.
+            flow ([`Trellis2FlowTransformer`], *optional*):
+                The model of a single sampling. Defaults to `shape_flow_512`; pass `shape_flow_1024` with `coords`
+                on a 64^3 grid for the `"1024"` type. Ignored with `cond_hr`.
+            num_inference_steps_hr (`int`, *optional*):
+                The number of steps of the cascade's second sampling. Defaults to `num_inference_steps`.
+            guidance_scale_hr (`float`, *optional*):
+                The guidance scale of the cascade's second sampling. Defaults to `guidance_scale`.
+
+        Returns:
+            `tuple`: The shape latent as a [`SparseTensor`] on a `resolution // 16` grid, and the resolution it
+            decodes at.
         """
         sampling = dict(num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, guidance_rescale=guidance_rescale,
                         guidance_interval=guidance_interval, shift=shift)
@@ -310,7 +478,19 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
 
     @torch.no_grad()
     def decode_shape(self, slat: SparseTensor, resolution: int) -> Tuple[Mesh, List[torch.Tensor], SparseTensor]:
-        """Shape latent -> (mesh in [-0.5, 0.5]^3, the decoder's subdivisions for the texture decoder, its raw output)."""
+        """
+        Decode a shape latent to the raw mesh.
+
+        Args:
+            slat ([`SparseTensor`]):
+                The shape latent from [`~Trellis2Pipeline.sample_shape`].
+            resolution (`int`):
+                The resolution the latent decodes at, as returned with it.
+
+        Returns:
+            `tuple`: The raw [`Mesh`] in `[-0.5, 0.5]^3`; the subdivisions the decoder predicted, which the texture
+            decoder follows; and the decoder's raw output as a [`SparseTensor`].
+        """
         with self.on_device(self.shape_decoder) as dec:
             raw, subs = dec(slat.replace(slat.feats.to(dec.dtype)))
         h = raw.feats.float()
@@ -325,7 +505,36 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
                        guidance_scale: float = 1.0, guidance_rescale: float = 0.0, guidance_interval: Sequence[float] = (0.6, 0.9),
                        shift: float = 3.0, generator: Optional[torch.Generator] = None, latents: Optional[torch.Tensor] = None,
                        callback_on_step_end: Optional[Callable] = None) -> SparseTensor:
-        """Texture latent on the voxels of ``shape_slat``, conditioned on it and on the image tokens ``cond``."""
+        """
+        Run the texture stage: sample the texture latent on the voxels of the shape latent, conditioned on it.
+
+        Args:
+            cond (`torch.Tensor` or `tuple`):
+                The conditioning tokens of the image, at the size the model was trained with.
+            shape_slat ([`SparseTensor`]):
+                The shape latent from [`~Trellis2Pipeline.sample_shape`].
+            flow ([`Trellis2FlowTransformer`], *optional*):
+                The texture model. Defaults to `texture_flow_1024`; pass `texture_flow_512` for a 512 shape.
+            num_inference_steps (`int`, *optional*, defaults to 12):
+                The number of denoising steps.
+            guidance_scale (`float`, *optional*, defaults to 1.0):
+                The classifier-free guidance scale. The original samples the texture without guidance.
+            guidance_rescale (`float`, *optional*, defaults to 0.0):
+                How far the guided prediction is rescaled to the spread of the conditional one.
+            guidance_interval (`Sequence[float]`, *optional*, defaults to `(0.6, 0.9)`):
+                The range of noise levels in which guidance is applied, when it is on.
+            shift (`float`, *optional*, defaults to 3.0):
+                The timestep shift of the schedule.
+            generator (`torch.Generator`, *optional*):
+                The source of the starting noise.
+            latents (`torch.Tensor`, *optional*):
+                Starting noise `(N, 32)`, one row per voxel of `shape_slat`.
+            callback_on_step_end (`Callable`, *optional*):
+                Called after every step as `callback_on_step_end(pipe, "texture", step, timestep, {"latents": ...})`.
+
+        Returns:
+            [`SparseTensor`]: The texture latent on the voxels of `shape_slat`.
+        """
         flow = flow or self.texture_flow_1024
         shape = self.shape_decoder.normalize(shape_slat.feats)
         tex = self._sample_latent(
@@ -336,7 +545,20 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
 
     @torch.no_grad()
     def decode_texture(self, tex_slat: SparseTensor, subs: List[torch.Tensor]) -> Tuple[torch.Tensor, torch.Tensor]:
-        """Texture latent -> (voxel coordinates (N, 3), PBR attributes (N, 6) in [0, 1]) on the shape's fine voxels."""
+        """
+        Decode a texture latent to PBR attributes on the surface voxels.
+
+        Args:
+            tex_slat ([`SparseTensor`]):
+                The texture latent from [`~Trellis2Pipeline.sample_texture`].
+            subs (`List[torch.Tensor]`):
+                The subdivisions from [`~Trellis2Pipeline.decode_shape`], so that the texture lands on the voxels
+                of the shape.
+
+        Returns:
+            `tuple`: The voxel coordinates `(N, 3)` and the attributes `(N, 6)` in `[0, 1]`: base colour, metallic,
+            roughness and alpha.
+        """
         with self.on_device(self.texture_decoder) as dec:
             out, _ = dec(tex_slat.replace(tex_slat.feats.to(dec.dtype)), guide_subs=subs)
         return out.coords[:, 1:].cpu(), (out.feats.float() * 0.5 + 0.5).cpu()
@@ -393,30 +615,72 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
         callback_on_step_end: Optional[Callable] = None,
     ):
         """
-        Args:
-            image: one image (PIL, array or tensor) or a list; a list is generated one image after another.
-                RGBA images use their alpha as the object mask; other images get one from the
-                ``background_remover`` component when the pipeline has it.
-            pipeline_type: ``"512"`` (one sampling at 512), ``"1024"`` (one sampling at 1024 on a 64^3 structure),
-                ``"1024_cascade"`` (512 then 1024, the original's default) or ``"1536_cascade"``.
-            num_inference_steps: steps of every sampling, or a dict naming ``structure``, ``shape``, ``shape_hr``
-                (the cascade's second sampling) and ``texture``. Default: the original's 12 each.
-            guidance_scale: guidance of the structure and shape samplings, or a dict naming stages. Default: the
-                original's 7.5. The texture sampling is unguided in the original and one number leaves it so;
-                ``{"texture": ...}`` changes it.
-            generator: one generator, or one per image.
-            latents: starting noise as a dict naming stages (or one tensor: the structure stage's), for one image.
-            max_num_tokens: token limit of the cascade's second sampling; see ``sample_shape``.
-            texture: also run the texture stage. Without it the mesh has no material.
-            texture_size: side of the baked textures in pixels.
-            output_type: ``"mesh"``: finished meshes in ``.meshes``, see ``Trellis2Output.postprocess``; the
-                export step adds its time to the call. ``"raw"``: the decoders' output, for exporting yourself
-                with other settings. ``"latent"``: per image ``{"shape": ..., "texture": ...}``, nothing decoded.
-            face_count: triangles of a finished mesh. None means 200,000.
-            callback_on_step_end: ``fn(pipe, stage, step, timestep, {"latents"})`` after every step of every sampling;
-                ``step`` restarts at 0 for each sampling. May return ``{"latents": ...}``.
+        Generate a textured mesh from an image.
 
-        Other sampling settings (rescale, interval, shift) are the original's; call the stage methods to change them.
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images of the object. A list is generated one image after another. The alpha channel
+                of an RGBA image is used as the object mask; other images get a mask from `background_remover` when
+                the pipeline has one.
+            pipeline_type (`str`, *optional*, defaults to `"1024_cascade"`):
+                One of the original's four configurations: `"512"` (one shape sampling at 512), `"1024"` (one shape
+                sampling at 1024 on a 64^3 structure), `"1024_cascade"` (512, then 1024) or `"1536_cascade"` (512,
+                then up to 1536).
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*):
+                The number of denoising steps of every sampling, or a dict naming stages among `"structure"`,
+                `"shape"`, `"shape_hr"` (the cascade's second sampling) and `"texture"`. Stages that are not named
+                keep the original's 12.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                The classifier-free guidance scale. One number sets the structure and shape samplings, whose
+                original value is 7.5; the texture sampling is unguided in the original and one number leaves it so.
+                A dict names stages, `"texture"` included.
+            generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
+                The source of the starting noise of every sampling. A list gives one generator per image.
+            latents (`torch.Tensor` or `Dict[str, torch.Tensor]`, *optional*):
+                Starting noise in place of `generator`, as a dict naming stages; a single tensor is the structure
+                stage's. Only with a single image.
+            max_num_tokens (`int`, *optional*, defaults to 49152):
+                The token limit of the cascade's second sampling. See [`~Trellis2Pipeline.sample_shape`].
+            texture (`bool`, *optional*, defaults to `True`):
+                Whether to run the texture stage. Without it the mesh has no material.
+            texture_size (`int`, *optional*, defaults to 2048):
+                The side of the baked textures in pixels.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns finished meshes; the export step adds its time to the call. `"raw"` returns the
+                decoders' output, to export yourself with
+                [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`]. `"latent"` returns the
+                latents with nothing decoded.
+            face_count (`int`, *optional*):
+                The number of triangles of a finished mesh. `None` means 200,000.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`] or a tuple.
+            callback_on_step_end (`Callable`, *optional*):
+                A function called after every step of every sampling as
+                `callback_on_step_end(pipe, stage, step, timestep, callback_kwargs)`, where `stage` is the name of
+                the sampling, `step` its step index (restarting at 0 for each sampling) and `callback_kwargs` a dict
+                with the current `latents`. It may return a dict with `latents` to replace them.
+
+        The other sampling settings of the original (guidance rescale and interval, timestep shift) are not
+        arguments of this call; use the stage methods to change them.
+
+        Returns:
+            [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`] or `tuple`:
+            With `return_dict=True`, an output whose fields are filled according to `output_type`. Otherwise the
+            tuple of its fields, `meshes` first.
+
+        Examples:
+
+        ```py
+        >>> import PIL.Image
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+        >>> pipe.enable_model_cpu_offload("cuda")
+        >>> image = PIL.Image.open("object.png")  # an RGBA cut-out
+        >>> mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+        >>> sc.export_to_glb(mesh, "object.glb")
+        ```
         """
         if pipeline_type not in ("512", "1024", "1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")

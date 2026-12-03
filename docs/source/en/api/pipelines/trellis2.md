@@ -1,99 +1,152 @@
 # TRELLIS.2
 
-TRELLIS.2 generates a mesh with PBR textures from one image. It was released by Microsoft at [microsoft/TRELLIS.2](https://github.com/microsoft/TRELLIS.2) under the MIT licence.
+TRELLIS.2 was proposed in [Native and Compact Structured Latents for 3D Generation](https://huggingface.co/papers/2512.14692) by Jianfeng Xiang, Xiaoxue Chen, Sicheng Xu, Ruicheng Wang, Zelong Lv, Yu Deng, Hongyuan Zhu, Yue Dong, Hao Zhao, Nicholas Jing Yuan and Jiaolong Yang.
 
-Three flow-matching stages run on voxels, as in the original:
+The abstract from the paper is:
 
-1. **Structure:** which voxels of a coarse grid are occupied.
-2. **Shape:** a latent on those voxels, decoded to a mesh. The cascade types sample at 512, then again at 1024 or 1536 on the voxels the first result points at.
-3. **Texture:** a latent on the same voxels, conditioned on the shape latent, decoded to base colour, metallic and roughness on the surface voxels.
+*Recent advancements in 3D generative modeling have significantly improved the generation realism, yet the field is still hampered by existing representations, which struggle to capture assets with complex topologies and detailed appearance. This paper present an approach for learning a structured latent representation from native 3D data to address this challenge. At its core is a new sparse voxel structure called O-Voxel, an omni-voxel representation that encodes both geometry and appearance. O-Voxel can robustly model arbitrary topology, including open, non-manifold, and fully-enclosed surfaces, while capturing comprehensive surface attributes beyond texture color, such as physically-based rendering parameters. Based on O-Voxel, we design a Sparse Compression VAE which provides a high spatial compression rate and a compact latent space. We train large-scale flow-matching models comprising 4B parameters for 3D generation using diverse public 3D asset datasets. Despite their scale, inference remains highly efficient. Meanwhile, the geometry and material quality of our generated assets far exceed those of existing models. We believe our approach offers a significant advancement in 3D generative modeling.*
 
-An export step then turns the decoders' raw output into a finished mesh.
+The original code is at [microsoft/TRELLIS.2](https://github.com/microsoft/TRELLIS.2) and the weights at [microsoft/TRELLIS.2-4B](https://huggingface.co/microsoft/TRELLIS.2-4B), both under the MIT licence.
+
+## Overview
+
+TRELLIS.2 generates a mesh with PBR textures from one image. Three flow-matching stages run on voxels:
+
+1. **Structure.** A flow transformer on a dense 16^3 grid generates a latent that is decoded to the occupied voxels of a coarse grid.
+2. **Shape.** A flow transformer generates a latent on those voxels. A sparse decoder turns it into a grid 16 times finer, holding a flexible dual grid from which the mesh is built. In the cascade types this is done at 512, then again at 1024 or 1536 on the voxels the first result points at.
+3. **Texture.** A flow transformer generates a second latent on the same voxels, conditioned on the shape latent. A sparse decoder turns it into base colour, metallic, roughness and alpha on the surface voxels.
+
+An export step then turns the decoders' output into a finished mesh.
 
 | | |
 |---|---|
 | Task | `image-to-3d` |
-| Weights | [microsoft/TRELLIS.2-4B](https://huggingface.co/microsoft/TRELLIS.2-4B), 15 GB, converted on first load |
-| Image encoder | DINOv3 (`facebook/dinov3-vitl16-pretrain-lvd1689m`), a gated repository: accept its licence first |
-| Components | `processor` ([`Trellis2ImageProcessor`]), `image_encoder`, `structure_flow`, `shape_flow_512`, `shape_flow_1024`, `texture_flow_512`, `texture_flow_1024` ([`Trellis2FlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `shape_decoder`, `texture_decoder` ([`Trellis2SparseDecoder`]), `sampler`, optional `background_remover` |
-| Stages | `structure`, `shape`, `shape_hr` (cascade types only), `texture`: 12 steps each; guidance 7.5, texture unguided |
+| Components | `processor` ([`Trellis2ImageProcessor`]), `image_encoder` (`transformers.DINOv3ViTModel`), `structure_flow`, `shape_flow_512`, `shape_flow_1024`, `texture_flow_512`, `texture_flow_1024` ([`Trellis2FlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `shape_decoder`, `texture_decoder` ([`Trellis2SparseDecoder`]), `sampler` ([`FlowMatchEulerSampler`]), `background_remover` (optional) |
+| Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
-| Result frame | y up, inside [-1, 1]^3 |
+| Download | 15 GB, plus the DINOv3 encoder, converted on first load |
+| Result | A closed mesh of 200,000 faces with 2048 px PBR textures, y up inside `[-1, 1]^3` |
+
+> [!WARNING]
+> The image encoder is DINOv3, whose repository `facebook/dinov3-vitl16-pretrain-lvd1689m` is gated. Accept its licence on the Hub and run `hf auth login` before the first load.
 
 ## Usage
 
-```python
-import PIL.Image, torch
+```py
+import PIL.Image
+import torch
 import sculptors as sc
 
 pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
 pipe.enable_model_cpu_offload("cuda")
-mesh = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
-sc.export_to_glb(mesh, "object.glb")                      # 200,000 faces, 2048 px PBR textures
+
+image = PIL.Image.open("object.png")  # an RGBA cut-out
+mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+sc.export_to_glb(mesh, "object.glb")
 ```
 
 `examples/trellis2_image_to_glb.py` is a command-line version that also removes the background of a photo.
 
-## Pipeline types
+> [!TIP]
+> `dtype="auto"` loads the precision the weights were released for and is two to three times faster than float32. [`~Pipeline.enable_model_cpu_offload`] is needed on most GPUs: the models do not fit together. See [Speed and precision](../../optimization/speed) and [Reduce memory usage](../../optimization/memory).
+
+### Pipeline types
 
 `pipeline_type` selects one of the original's four configurations.
 
 | `pipeline_type` | Samplings | Notes |
 |---|---|---|
-| `"1024_cascade"` (default) | structure, shape at 512, shape at 1024, texture | the original's default |
-| `"1536_cascade"` | the same, second shape sampling at up to 1536 | drops in steps of 128 when the voxels exceed `max_num_tokens` |
-| `"512"` | structure, shape at 512, texture | fastest |
-| `"1024"` | structure on a 64^3 grid, shape at 1024, texture | ran on one photo; not compared with the original as a whole |
+| `"1024_cascade"` (default) | structure, shape at 512, shape at 1024, texture | The original's default |
+| `"1536_cascade"` | structure, shape at 512, shape at up to 1536, texture | The resolution drops in steps of 128 when the voxels exceed `max_num_tokens` |
+| `"512"` | structure, shape at 512, texture | The fastest |
+| `"1024"` | structure on a 64^3 grid, shape at 1024, texture | Ran on one photo (65 s, 15 GB peak). Each model it uses was compared with the original; the type as a whole was not |
 
-## Precision
+```py
+mesh = pipe(image=image, pipeline_type="512").meshes[0]
+```
 
-`dtype="auto"` loads the precision the weights were released for: the blocks of the flow models in bfloat16 and of the decoders in float16, with the layers around them in float32. It is two to three times faster than float32 and is the configuration in which the flow models match the original bit for bit.
+### Per-stage settings
 
-## The raw output and the export step
+```py
+mesh = pipe(
+    image=image,
+    num_inference_steps={"shape": 20, "shape_hr": 20},
+    guidance_scale=6.0,                 # structure and shape; the texture stays unguided
+).meshes[0]
+```
 
-The default call returns the finished mesh, which adds the export time to the call. `output_type="raw"` stops before it, so that one generation can be exported several times.
+See [Controlling generation](../../using/controlling_generation#stages).
 
-```python
-out = pipe(image=image, generator=g, output_type="raw")
-raw = out.raw_meshes[0]                                   # [-0.5, 0.5]^3, z up, millions of faces
-coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]   # PBR attributes on a 1024^3 grid
+### Geometry only
+
+```py
+mesh = pipe(image=image, texture=False).meshes[0]   # no UVs, no material
+```
+
+## The export step
+
+The decoders output a mesh of 3 to 20 million triangles with PBR attributes on voxels. On the test shapes about 5% of that mesh's edges are open and 5% non-manifold. [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`] turns it into a finished mesh in five steps:
+
+1. **Rebuild** the mesh as a closed surface on a 512^3 grid. No edge collapse gets through the open edges otherwise. Thin sheets come out as thin solids, about one grid cell thicker.
+2. **Simplify** to `face_count` triangles and drop floating specks.
+3. **Pull back.** Move the vertices half of the way back to the raw surface, which undoes most of the thickening.
+4. **Unwrap.** Above 50,000 faces a box projection is used. It takes seconds at any size.
+5. **Bake** base colour, metallic and roughness from the voxels, reading each texel at the closest point of the raw mesh, as the original does.
+
+The result is turned y up, as the original's export does, and scaled by two into `[-1, 1]^3`.
+
+The default call runs this step. To run it yourself, several times or with other settings, ask for the raw output:
+
+```py
+out = pipe(image=image, generator=generator, output_type="raw")
 mesh = out.postprocess(face_count=50_000, texture_size=4096, device="cuda")
 ```
 
-[`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`] does five things:
+> [!TIP]
+> The box projection cuts intricate shapes into many charts: about 30,000 on the two test shapes, filling a third of the atlas. Use `texture_size=4096` for close-ups.
 
-1. **Rebuild.** The raw mesh has open and non-manifold edges that stop every edge-collapse simplifier. It is rebuilt as a closed surface on a 512^3 grid; thin sheets come out about one grid cell thicker.
-2. **Simplify** to `face_count` and drop floating specks.
-3. **Pull back.** The vertices move half of the way back to the raw surface.
-4. **Unwrap.** Above 50,000 faces a box projection is used: it takes seconds at any size but cuts intricate shapes into many charts, so use `texture_size=4096` for close-ups.
-5. **Bake** base colour, metallic and roughness from the voxels, each texel read at the closest point of the raw mesh.
+## Differences from the original
 
-## Sampling one stage at a time
+- **No compiled extension.** The original needs CUDA extensions for sparse convolution, attention, mesh processing and rasterisation. The sparse convolution, the rebuild, the simplification call, the unwrap and the baking here are the library's own.
+- **The export is a different algorithm with the same goal.** The original fills holes and remeshes with its mesh extension; the steps above replace that. Reading the voxels and baking agree numerically with the original. The exported meshes differ in triangulation and UV layout.
+- **The frame of the result** is scaled by two relative to the original's export, to match the other models of the library. `postprocess(common_frame=False)` keeps the model's frame.
+- **A list of images** is accepted and generated one after another. The original takes one image.
 
-The stage methods are public. They take the original's sampling settings (`guidance_rescale`, `guidance_interval`, `shift`) that `__call__` does not expose.
+## Results against the original
 
-```python
-cond = pipe.encode_image(image, 512)
-coords, _ = pipe.sample_structure(cond, 32, generator=g)
-slat, resolution = pipe.sample_shape(cond, coords, generator=g)
-mesh, subs, _ = pipe.decode_shape(slat, resolution)
-```
+On five inputs, on an RTX PRO 6000 with PyTorch 2.7.
 
-## Measurements
-
-Compared with the original on five inputs on an RTX PRO 6000.
-
-| Check | Released precision | float32 |
+| Check | Released precision (`dtype="auto"`) | float32 |
 |---|---|---|
-| One call of a shape or texture flow model | identical, bit for bit | 0.6–1.4%, the size of the GPU's own run-to-run differences |
+| Preprocessing | identical pixels | identical pixels |
+| Structure stage: one flow call | within 1e-6 | 2e-6 (Apple GPU) |
+| One call of a shape or texture flow model | identical, bit for bit | 0.6–1.4%; the same call repeated differs from itself by as much |
 | The three samplings, 12 steps each, from the same noise | identical, bit for bit | texture latent within 0.4–0.7% |
-| Shape decoder, from the same latent | values 4–9% apart (float16 rounding), 99.5–99.9% of voxels equal | values within 0.1–0.3% |
-| Generation time per shape | 37–60 s | 100–170 s |
-| Peak memory with offloading | 3–9 GB | 6–12 GB |
+| Whole cascade from the 512 noise | the same 1024 voxels in 4 cases, one voxel of 18,730 apart in the fifth | 98–99% of the 1024 voxels in common |
+| Shape decoder, from the same latent | values 4–9% apart, 99.5–99.9% of edge flags and voxels equal | values within 0.1–0.3% |
+| Mesh | vertices 0.001–0.003 voxels apart on average | vertices 3e-7 to 4e-6 voxels apart |
+| PBR voxels, from the same latent | 2e-4 mean difference | 1e-4 mean difference |
 
-The export of a 19–22 million face bust to 200,000 faces takes 48 s, against 31–42 s for the original's export with its CUDA extensions. The exported meshes differ in triangulation and UV layout; they were compared by eye.
+The decoder difference in the released precision is float16 rounding: the library's float32 decoder is as far from the original's float16 output as its float16 decoder is. The two sum the 27 taps of a convolution in a different order.
 
-The original's sparse convolution extension did not compile on the test machine, so the reference ran its plain PyTorch path. The sparse convolution here is the library's own.
+Two conditions of the reference run: the original's sparse convolution kernels did not compile on the test machine, so it ran its plain PyTorch path; and its attention went through PyTorch's `scaled_dot_product_attention`, because the extension it uses has no half-precision kernel for that GPU.
+
+The export was compared on a bust generated with two pipeline types:
+
+| Check | Result |
+|---|---|
+| Reading the voxels at 200,000 points of the raw surface | within 5e-7 of the original |
+| The library's baking on the original's exported mesh and UVs | 0.003 mean difference from the original's texture; 0.01% of texels differ by more than 0.1 |
+| Whole export, same face budget and texture size | no visible difference in four views; compared by eye |
+
+## Speed and memory
+
+| | Released precision | float32 |
+|---|---|---|
+| Generation, `"1024_cascade"` | 37–60 s | 100–170 s |
+| Peak GPU memory with offloading | 3–9 GB | 6–12 GB |
+
+The export of a bust of 19–22 million raw faces to 200,000 faces with 2048 px textures takes 48 s. The original's export takes 31–42 s on the same shape.
 
 ## Trellis2Pipeline
 
@@ -111,7 +164,3 @@ The original's sparse convolution extension did not compile on the test machine,
 
 [[autodoc]] pipelines.trellis2.pipeline_trellis2.Trellis2Output
     - postprocess
-
-## Trellis2ImageProcessor
-
-[[autodoc]] Trellis2ImageProcessor

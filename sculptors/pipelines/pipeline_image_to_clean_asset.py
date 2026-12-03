@@ -12,13 +12,23 @@ from .pipeline_utils import ImageTo3DPipeline, Pipeline
 
 
 class ImageToCleanAssetPipeline(ImageTo3DPipeline):
-    """A composite: an image-to-3D pipeline, a mesh-to-mesh pipeline on its result, and optionally a
-    mesh-texturing pipeline on that.
+    """
+    Composite pipeline for image-to-3D generation followed by retopology and, optionally, texturing.
 
-    ``base`` is any image-to-3D pipeline. ``retopology`` is any mesh-to-mesh pipeline (the classical one by
-    default). ``texture`` is any mesh-texturing pipeline, or None for an untextured result: retopology changes
-    the faces, so a material made by ``base`` does not survive it. The components are passed as loaded
-    pipelines, the way diffusers takes ``controlnet=``.
+    It runs an image-to-3D pipeline, a mesh-to-mesh pipeline on its result, and a mesh-texturing pipeline on
+    that when one is given. Its components are loaded pipelines, passed in the way 🤗 Diffusers takes
+    `controlnet=`.
+
+    This pipeline inherits from [`ImageTo3DPipeline`].
+
+    Args:
+        base ([`ImageTo3DPipeline`]):
+            The pipeline that generates the mesh.
+        retopology ([`MeshToMeshPipeline`], *optional*):
+            The pipeline that reduces the mesh. Defaults to [`ClassicalRetopologyPipeline`].
+        texture ([`MeshTexturingPipeline`], *optional*):
+            The pipeline that textures the reduced mesh. Without it the result is untextured: retopology
+            changes the faces, so a material made by `base` does not survive it.
     """
 
     component_names = ("base", "retopology", "texture")
@@ -32,6 +42,22 @@ class ImageToCleanAssetPipeline(ImageTo3DPipeline):
 
     @classmethod
     def from_pretrained(cls, repo: str, *, retopology: Optional[Pipeline] = None, texture: Optional[Pipeline] = None, **kwargs):
+        """
+        Load the base pipeline from a repository and wrap it.
+
+        Args:
+            repo (`str`):
+                The repository or folder of the image-to-3D pipeline.
+            retopology ([`MeshToMeshPipeline`], *optional*):
+                The retopology pipeline. Defaults to [`ClassicalRetopologyPipeline`].
+            texture ([`MeshTexturingPipeline`], *optional*):
+                The texturing pipeline.
+            kwargs (keyword arguments, *optional*):
+                Passed to [`Pipeline.from_pretrained`] for the base pipeline.
+
+        Returns:
+            [`ImageToCleanAssetPipeline`]
+        """
         return cls(Pipeline.from_pretrained(repo, **kwargs), retopology, texture)
 
     def save_pretrained(self, save_directory: str, **kwargs) -> None:
@@ -51,11 +77,40 @@ class ImageToCleanAssetPipeline(ImageTo3DPipeline):
         texture_kwargs: Optional[dict] = None,
     ):
         """
+        Generate a mesh from an image and reduce it to a face budget.
+
         Args:
-            image: one image or a list, as the base pipeline takes it.
-            face_count: target triangle count handed to the retopology pipeline.
-            base_kwargs, retopology_kwargs, texture_kwargs: extra arguments for each component's call, e.g.
-                ``base_kwargs={"num_inference_steps": 30, "generator": g}``.
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images, as the base pipeline takes them.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                Only `"mesh"` is supported.
+            face_count (`int`, *optional*):
+                The target number of triangles, passed to the retopology pipeline.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return an [`ImageTo3DOutput`] or a tuple.
+            base_kwargs (`dict`, *optional*):
+                Arguments for the call of the base pipeline, for example
+                `{"num_inference_steps": 30, "generator": generator}`.
+            retopology_kwargs (`dict`, *optional*):
+                Arguments for the call of the retopology pipeline, for example `{"hard_budget": True}`.
+            texture_kwargs (`dict`, *optional*):
+                Arguments for the call of the texturing pipeline.
+
+        Returns:
+            [`ImageTo3DOutput`] or `tuple`:
+            With `return_dict=True`, an output with `meshes`. Otherwise the tuple `(meshes, None)`.
+
+        Examples:
+
+        ```py
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> base = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+        >>> pipe = sc.ImageToCleanAssetPipeline(base)
+        >>> generator = torch.Generator("cpu").manual_seed(0)
+        >>> mesh = pipe(image=image, face_count=5000, base_kwargs={"generator": generator}).meshes[0]
+        ```
         """
         if output_type != "mesh":
             raise ValueError(f"unknown output_type {output_type!r}")

@@ -19,15 +19,33 @@ from ...processors.image_processing import ImageInput, ImageProcessor
 
 
 class TripoSGImageProcessor(ImageProcessor):
-    """Foreground on a flat background, square crop with ``crop_padding``, resize, centre crop, normalise.
+    """
+    The image processor of TripoSG. It follows the original's preprocessing step for step: the object on a flat
+    background, a padded square crop, a bicubic resize of the short side, a centre crop, and normalisation.
 
-    The foreground comes from the ``masks`` argument (binarised at 0.5), else from
-    the image's alpha channel when that has both clearly transparent and clearly
-    opaque regions, else the whole image is used and a warning says so.
+    The foreground comes from the `masks` argument of the call (binarised at 0.5), else from the image's alpha
+    channel when that has both clearly transparent and clearly opaque regions, else the whole image is used and
+    a warning says so.
 
-    Differences from the original: a mask from a background remover is used as
-    given (the original also Otsu-thresholds it, drops components under 200 pixels
-    and crops to the largest one), and images over 2000 pixels are not downscaled first.
+    Two things differ from the original. A mask from a background remover is used as given, where the original
+    also thresholds it, drops components under 200 pixels and crops to the largest one. And images over 2000
+    pixels are not downscaled first.
+
+    Args:
+        size (`int`, *optional*, defaults to 224):
+            The side of the centre crop, and of the output, in pixels.
+        resize_shortest_edge (`int`, *optional*, defaults to 256):
+            The size the shorter side is resized to before the centre crop.
+        background (`str`, *optional*, defaults to `"auto"`):
+            `"auto"` uses a mask when there is one. `"none"` ignores every mask and uses the whole image.
+        crop_padding (`float`, *optional*, defaults to 0.1):
+            The margin left around the object, as a fraction of its larger side.
+        background_color (`float`, *optional*, defaults to 1.0):
+            The value the background is filled with: white.
+        image_mean (`Sequence[float]`, *optional*, defaults to `(0.485, 0.456, 0.406)`):
+            The per-channel mean subtracted from the image.
+        image_std (`Sequence[float]`, *optional*, defaults to `(0.229, 0.224, 0.225)`):
+            The per-channel standard deviation the image is divided by.
     """
 
     def __init__(self, size: int = 224, resize_shortest_edge: int = 256, background: str = "auto", crop_padding: float = 0.1,

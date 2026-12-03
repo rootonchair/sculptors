@@ -1,55 +1,84 @@
-# Quicktour
+# Quickstart
 
-This page generates a mesh from an image, exports it, and reduces its face count. Every image-to-3D pipeline is used the same way, so the first example works with any of them.
+sculptors turns an image into a 3D mesh in three lines: load a pipeline, call it, export the result. This page walks through that, then through the two things most people do next: getting a textured mesh, and reducing its face count.
+
+Before you start, [install](installation) the library with the `transformers` extra.
 
 ## Generate a mesh
 
-[`Pipeline.from_pretrained`] reads the pipeline class from the repository and loads its components. The call returns an output object whose `meshes` field holds one finished [`Mesh`] per image.
+A [`Pipeline`] bundles everything a task needs: the models, the sampler and the image processor. [`~Pipeline.from_pretrained`] reads which pipeline class a repository holds and loads its components.
 
-```python
-import PIL.Image, torch
+```py
+import PIL.Image
+import torch
 import sculptors as sc
 
 pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
-image = PIL.Image.open("object.png")                      # an RGBA cut-out: its alpha channel is the object mask
+```
 
-mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
+The first load downloads the original weights (8 GB for TripoSG) and converts them, which takes a few minutes. Later loads read the converted folder.
+
+Call the pipeline with an image. The result has a `meshes` field with one [`Mesh`] per image.
+
+```py
+image = PIL.Image.open("object.png")  # an RGBA cut-out: its alpha channel is the object mask
+generator = torch.Generator("cpu").manual_seed(0)
+
+mesh = pipe(image=image, generator=generator).meshes[0]
+print(mesh)
+# Mesh(vertices=..., faces=...)
+
 sc.export_to_glb(mesh, "object.glb")
 ```
 
-The first load downloads the original weights and converts them, which takes a few minutes; later loads read the converted folder.
+Every image-to-3D pipeline is called this way and returns `meshes`, whichever model is behind it.
 
-Randomness comes from `generator` only; there is no `seed` argument. Noise is drawn on the CPU, so a seed gives the same starting noise on every device.
+> [!TIP]
+> Randomness comes from `generator` only; there is no `seed` argument. See [Reproducibility](using/reproducibility).
 
-## Use a photo
+## Start from a photo
 
-For an image without an alpha channel, give the pipeline a background remover. It runs only on images that have no mask of their own.
+The models expect the object alone. An image with an alpha channel is taken as a cut-out. For a photo, give the pipeline a background remover: it runs only on images that have no mask of their own.
 
-```python
-pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet").to("cuda")
-mesh = pipe(image=PIL.Image.open("photo.jpg")).meshes[0]
+```py
+pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet", dtype=torch.float16).to("cuda")
+mesh = pipe(image=PIL.Image.open("photo.jpg"), generator=generator).meshes[0]
 ```
+
+Without an alpha channel and without a background remover, the whole image is treated as the object and the pipeline warns about it.
 
 ## Get a textured mesh
 
-TRELLIS.2 and Pixal3D also generate PBR textures. The call is the same; the mesh comes back with a `material`, and [`export_to_glb`] writes it.
+TripoSG generates geometry only. TRELLIS.2 and Pixal3D also generate PBR textures. The call is the same; the mesh comes back with a `material`, and [`export_to_glb`] writes it.
 
-```python
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")   # the precision the weights were released for
-pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time
+```py
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+pipe.enable_model_cpu_offload("cuda")
+
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
-print(mesh)                                                                  # Mesh(vertices=..., faces=..., uvs, material=[...])
+print(mesh)
+# Mesh(vertices=..., faces=..., uvs, material=['base_color', 'metallic', 'roughness'])
+
 sc.export_to_glb(mesh, "object.glb")
 ```
 
-## Chain tasks
+Two things in this snippet matter for TRELLIS.2:
 
-A pipeline of one task takes what a pipeline of another returns, because both use [`Mesh`]. Here a mesh-to-mesh pipeline reduces the generated mesh to 5,000 faces.
+- `dtype="auto"` loads each model in the precision its weights were released for, which is two to three times faster than float32.
+- [`~Pipeline.enable_model_cpu_offload`] keeps one model on the GPU at a time. The models of TRELLIS.2 do not fit together on most GPUs.
 
-```python
+> [!WARNING]
+> TRELLIS.2 and Pixal3D use the gated DINOv3 encoder. Accept its licence on the Hub and log in first; see [Installation](installation#gated-weights).
+
+## Reduce the face count
+
+A pipeline of one task takes what a pipeline of another returns, because both use [`Mesh`]. [`ClassicalRetopologyPipeline`] is a mesh-to-mesh pipeline: it reduces a mesh to a face budget and reports on the result.
+
+```py
 retopo = sc.ClassicalRetopologyPipeline()
 out = retopo(mesh=mesh, face_count=5000)
-print(out.reports[0])                                     # achieved face count, topology checks
+
+print(out.reports[0]["face_count"], out.reports[0]["watertight"])
 sc.export_to_glb(out.meshes[0], "object_low.glb")
 ```
 
@@ -57,29 +86,18 @@ Retopology changes the faces, so the result has no UVs and no material.
 
 ## The one-liner
 
-[`pipeline`] builds a pipeline by task and accepts file paths.
+[`pipeline`] builds a pipeline by task and takes file paths directly.
 
-```python
-to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
+```py
+to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda", dtype=torch.float16)
 mesh = to_3d("cutout.png")
 
-clean = sc.pipeline("mesh-to-mesh")("scan.obj", face_count=6000)
+low = sc.pipeline("mesh-to-mesh")("scan.obj", face_count=6000)
 ```
 
-## Control the sampling
+## Next steps
 
-Pipelines with a denoising loop take the arguments below under the same names. `pipe.stages` lists a pipeline's samplings; a setting takes one value for all of them or a dict naming stages.
-
-```python
-print(pipe.stages)                                        # ('structure', 'shape', 'shape_hr', 'texture') for TRELLIS.2
-
-mesh = pipe(
-    image=image,
-    num_inference_steps={"shape": 20, "shape_hr": 20},    # the other samplings keep the released 12
-    guidance_scale=6.0,
-    generator=torch.Generator("cpu").manual_seed(0),
-    callback_on_step_end=lambda pipe, stage, step, timestep, data: print(stage, step),
-).meshes[0]
-```
-
-See the [pipelines overview](api/pipelines/overview) for the full contract.
+- [Image-to-3D](using/image_to_3d) compares the models and explains how to prepare the image.
+- [Controlling generation](using/controlling_generation) covers steps, guidance and the per-stage settings of the multi-stage models.
+- [Outputs and export](using/outputs_and_export) covers the file formats, the intermediate results and exporting one generation several times.
+- [Reduce memory usage](optimization/memory) gives the measured memory of each model.
