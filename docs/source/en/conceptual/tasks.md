@@ -7,12 +7,13 @@ Every pipeline belongs to a task. A task fixes three things: what goes in, what 
 | Task | Class | In | Out |
 |---|---|---|---|
 | `image-to-3d` | [`ImageTo3DPipeline`] | one or several images | one finished mesh per image |
+| `text-to-3d` | [`TextTo3DPipeline`] | one or several prompts | one finished mesh per prompt |
 | `mesh-to-mesh` | [`MeshToMeshPipeline`] | one or several meshes | one mesh per input, with other faces |
 | `mesh-texturing` | [`MeshTexturingPipeline`] | meshes and reference images | the same meshes with a material |
 
-A `text-to-3d` task is specified, with `prompt` in place of `image`, and is not built yet. No supported model implements `mesh-texturing`; the task is exercised by a dummy pipeline in the test suite.
+No pipeline implements `text-to-3d` yet. No supported model implements `mesh-texturing`; the task is exercised by a dummy pipeline in the test suite.
 
-The task classes carry the `task` name and hold no logic. `pipe.task` tells a tool what a pipeline does:
+Each task class defines the call of its task in its `__call__`: the inputs, the shared arguments with their defaults, and the output. It holds no logic. A pipeline subclasses the class of its task and overrides `__call__` with its own, and the contract test compares the two signatures. `pipe.task` tells a tool what a pipeline does:
 
 ```py
 pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG")
@@ -27,6 +28,9 @@ The inputs of the task come first and may be passed by position. Everything else
 ```py
 # image-to-3d
 pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput
+
+# text-to-3d
+pipe(prompt, *, output_type="mesh", face_count=None, return_dict=True, ...) -> TextTo3DOutput
 
 # mesh-to-mesh
 pipe(mesh, *, face_count=None, return_dict=True, ...) -> MeshOutput

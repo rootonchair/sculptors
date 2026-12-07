@@ -34,17 +34,29 @@ For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image
     - on_device
     - provenance
 
-## ImageTo3DPipeline
+## Task classes
+
+There is one class per task, and its `__call__` defines the call of the task: the inputs, the shared arguments with their defaults, and the output. A pipeline subclasses the class of its task and overrides `__call__` with its own, which starts with the same signature.
+
+### ImageTo3DPipeline
 
 [[autodoc]] ImageTo3DPipeline
+    - __call__
 
-## MeshToMeshPipeline
+### TextTo3DPipeline
+
+[[autodoc]] TextTo3DPipeline
+    - __call__
+
+### MeshToMeshPipeline
 
 [[autodoc]] MeshToMeshPipeline
+    - __call__
 
-## MeshTexturingPipeline
+### MeshTexturingPipeline
 
 [[autodoc]] MeshTexturingPipeline
+    - __call__
 
 ## pipeline
 

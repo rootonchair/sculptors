@@ -27,6 +27,8 @@ from .pipelines import (
     MeshToMeshPipeline,
     MeshOutput,
     Pixal3DPipeline,
+    TextTo3DOutput,
+    TextTo3DPipeline,
     Trellis2ImageProcessor,
     Trellis2Pipeline,
     TripoSGImageProcessor,

@@ -107,7 +107,9 @@ class Pipeline:
       ([`~Pipeline.enable_model_cpu_offload`]).
 
     It holds no call logic. Every pipeline writes its own `__call__`, as in 🤗 Diffusers, and belongs to a task
-    through one of the task classes: [`ImageTo3DPipeline`], [`MeshToMeshPipeline`], [`MeshTexturingPipeline`].
+    through one of the task classes: [`ImageTo3DPipeline`], [`TextTo3DPipeline`], [`MeshToMeshPipeline`],
+    [`MeshTexturingPipeline`]. The `__call__` of the task class defines the signature a pipeline's own `__call__`
+    starts with.
 
     Class attributes:
 
@@ -440,38 +442,88 @@ class Pipeline:
 
 
 # -- tasks ----------------------------------------------------------------------
-# One class per task. They name the task and hold no call logic: as in diffusers, every pipeline writes its own
-# explicit ``__call__``, and ``tests/test_pipeline_contract.py`` checks it against the task's signature.
+# One class per task, as transformers has one pipeline class per task. Each defines the call of its task: the
+# inputs, the shared arguments with their defaults, and the output. As in diffusers there is no shared call logic:
+# a pipeline overrides ``__call__`` with its own explicit one, which starts with the task's signature, and
+# ``tests/test_pipeline_contract.py`` checks every pipeline against the ``__call__`` of its task class.
 class ImageTo3DPipeline(Pipeline):
     """
     Base class of the `image-to-3d` task: one or several images in, one finished mesh per image out.
 
-    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
-    signature, followed by the arguments of its kind and of the model itself, all keyword-only:
+    [`~ImageTo3DPipeline.__call__`] defines the call every pipeline of the task accepts. A pipeline overrides it
+    with the same inputs and arguments, followed by the arguments of its kind and of the model itself, all
+    keyword-only:
 
-    ```py
-    pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput
-    ```
+    - Pipelines with a denoising loop add `num_inference_steps`, `guidance_scale`, `generator`, `latents` and
+      `callback_on_step_end`, name their samplings in a `stages` attribute and accept `output_type="latent"`.
+    - Pipelines with a texture stage add `texture` and `texture_size`.
 
-    - **image** -- A `PIL.Image.Image`, an array, a tensor, or a list of them. The alpha channel of an RGBA image
-      is the object mask; other images get one from the `background_remover` component when the pipeline has it.
-    - **output_type** -- `"mesh"` returns finished meshes in `meshes`. Other values, listed in `output_types`,
-      stop earlier and fill another field.
-    - **face_count** -- The triangle budget of a finished mesh. `None` means the model's own default.
-    - **return_dict** -- `False` returns the fields of the output as a tuple, `meshes` first.
-
-    A finished mesh can be passed to [`export_to_glb`] as it is. It lies inside the cube `[-1, 1]^3` and is
-    returned on the CPU.
-
-    Pipelines with a denoising loop add `num_inference_steps`, `guidance_scale`, `generator`, `latents` and
-    `callback_on_step_end`, and name their samplings in a `stages` attribute. Pipelines with a texture stage add
-    `texture` and `texture_size`. An argument a pipeline has no use for is absent from its signature.
-
-    `tests/test_pipeline_contract.py` checks every pipeline of the task against this contract.
+    An argument a pipeline has no use for is absent from its signature.
     """
 
     task = "image-to-3d"
     output_types = ("mesh",)
+
+    def __call__(self, image, *, output_type: str = "mesh", face_count: Optional[int] = None, return_dict: bool = True, **kwargs):
+        """
+        Generate one mesh per image.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images to turn into meshes. The alpha channel of an RGBA image is the object mask;
+                other images get one from the `background_remover` component when the pipeline has it.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns finished meshes in `meshes`. The other values, listed in the pipeline's
+                `output_types`, stop earlier and fill another field of the output.
+            face_count (`int`, *optional*):
+                The triangle budget of a finished mesh. `None` means the model's own default.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return an [`ImageTo3DOutput`] instead of a plain tuple.
+            kwargs (keyword arguments, *optional*):
+                The arguments of the pipeline's kind and of the model, described in the pipeline's own `__call__`.
+
+        Returns:
+            [`ImageTo3DOutput`] or `tuple`: With `return_dict=False`, the fields of the output as a tuple,
+            `meshes` first. A finished mesh can be passed to [`export_to_glb`] as it is: it lies inside the cube
+            `[-1, 1]^3`, y up, and is returned on the CPU.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
+
+
+class TextTo3DPipeline(Pipeline):
+    """
+    Base class of the `text-to-3d` task: one or several prompts in, one finished mesh per prompt out.
+
+    [`~TextTo3DPipeline.__call__`] defines the call every pipeline of the task accepts; it is that of
+    [`ImageTo3DPipeline`] with `prompt` in place of `image`, and the same argument groups are added in the same
+    way. No pipeline implements this task yet.
+    """
+
+    task = "text-to-3d"
+    output_types = ("mesh",)
+
+    def __call__(self, prompt, *, output_type: str = "mesh", face_count: Optional[int] = None, return_dict: bool = True, **kwargs):
+        """
+        Generate one mesh per prompt.
+
+        Args:
+            prompt (`str` or `List[str]`):
+                The prompt or prompts describing the objects to generate.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns finished meshes in `meshes`. The other values, listed in the pipeline's
+                `output_types`, stop earlier and fill another field of the output.
+            face_count (`int`, *optional*):
+                The triangle budget of a finished mesh. `None` means the model's own default.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`TextTo3DOutput`] instead of a plain tuple.
+            kwargs (keyword arguments, *optional*):
+                The arguments of the pipeline's kind and of the model, described in the pipeline's own `__call__`.
+
+        Returns:
+            [`TextTo3DOutput`] or `tuple`: With `return_dict=False`, the fields of the output as a tuple,
+            `meshes` first. The meshes are as those of [`ImageTo3DPipeline`].
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
 
 
 class MeshToMeshPipeline(Pipeline):
@@ -479,45 +531,71 @@ class MeshToMeshPipeline(Pipeline):
     Base class of the `mesh-to-mesh` task: a mesh in, a mesh with other faces out. Retopology and simplification
     belong here.
 
-    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
-    signature, followed by its own keyword-only arguments:
-
-    ```py
-    pipe(mesh, *, face_count=None, return_dict=True, ...) -> MeshOutput
-    ```
-
-    - **mesh** -- A [`Mesh`] or a list of them; one result per input.
-    - **face_count** -- The target number of triangles. `None` means the pipeline's own default.
-
-    The result keeps the scale and the position of the input. Its faces differ, so UVs and a material on the
-    input are not carried over.
+    [`~MeshToMeshPipeline.__call__`] defines the call every pipeline of the task accepts. A pipeline overrides it
+    with the same inputs and arguments, followed by its own keyword-only arguments.
     """
 
     task = "mesh-to-mesh"
     output_types = ("mesh",)
+
+    def __call__(self, mesh, *, face_count: Optional[int] = None, return_dict: bool = True, **kwargs):
+        """
+        Rebuild the faces of one or several meshes.
+
+        Args:
+            mesh ([`Mesh`] or `List[Mesh]`):
+                The mesh or meshes to process; one result per input, in order.
+            face_count (`int`, *optional*):
+                The target number of triangles. `None` means the pipeline's own default.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`MeshOutput`] instead of a plain tuple.
+            kwargs (keyword arguments, *optional*):
+                The pipeline's own arguments, described in its `__call__`.
+
+        Returns:
+            [`MeshOutput`] or `tuple`: With `return_dict=False`, the fields of the output as a tuple, `meshes`
+            first. A result keeps the scale and the position of its input. Its faces differ, so UVs and a
+            material on the input are not carried over.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
 
 
 class MeshTexturingPipeline(Pipeline):
     """
     Base class of the `mesh-texturing` task: a mesh and a reference image in, the same mesh with a material out.
 
-    The class names the task and holds no call logic. A pipeline of this task writes its own `__call__` with this
-    signature, followed by its own keyword-only arguments:
-
-    ```py
-    pipe(mesh, image, *, output_type="mesh", texture_size=..., return_dict=True, ...) -> MeshOutput
-    ```
-
-    - **mesh** -- A [`Mesh`] or a list of them.
-    - **image** -- One image, or one per mesh.
-    - **texture_size** -- The side of the baked textures in pixels.
-
-    The geometry is returned unchanged; UVs are created when the mesh has none. No supported model implements
-    this task yet: it is exercised by a dummy pipeline in `sculptors.testing`.
+    [`~MeshTexturingPipeline.__call__`] defines the call every pipeline of the task accepts. A pipeline overrides
+    it with the same inputs and arguments, followed by its own keyword-only arguments. No supported model
+    implements this task yet: it is exercised by a dummy pipeline in `sculptors.testing`.
     """
 
     task = "mesh-texturing"
     output_types = ("mesh",)
+
+    def __call__(self, mesh, image, *, output_type: str = "mesh", texture_size: int = 2048, return_dict: bool = True, **kwargs):
+        """
+        Texture one or several meshes after reference images.
+
+        Args:
+            mesh ([`Mesh`] or `List[Mesh]`):
+                The mesh or meshes to texture.
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The reference image, or one per mesh.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns the textured meshes in `meshes`. The other values are listed in the pipeline's
+                `output_types`.
+            texture_size (`int`, *optional*, defaults to 2048):
+                The side of the baked textures in pixels.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`MeshOutput`] instead of a plain tuple.
+            kwargs (keyword arguments, *optional*):
+                The pipeline's own arguments, described in its `__call__`.
+
+        Returns:
+            [`MeshOutput`] or `tuple`: With `return_dict=False`, the fields of the output as a tuple, `meshes`
+            first. The geometry is returned unchanged; UVs are created when a mesh has none.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
 
 
 # Argument groups of a pipeline's ``__call__``. A pipeline has a group's arguments, all of them, or none.

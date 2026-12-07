@@ -43,3 +43,20 @@ class ImageTo3DOutput(PipelineOutput):
 
     meshes: Optional[List[Mesh]] = None
     latents: Optional[Any] = None
+
+
+@dataclass
+class TextTo3DOutput(PipelineOutput):
+    """
+    Output of text-to-3D pipelines. A model with an intermediate result of its own subclasses this and adds a
+    field for it.
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            With `output_type="mesh"`: one finished [`Mesh`] per prompt, in order, as in [`ImageTo3DOutput`].
+        latents (`Any`, *optional*):
+            With `output_type="latent"`: the latents after the samplings, with nothing decoded.
+    """
+
+    meshes: Optional[List[Mesh]] = None
+    latents: Optional[Any] = None

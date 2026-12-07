@@ -14,12 +14,35 @@ import torch
 import sculptors as sc
 import sculptors.testing as st
 from sculptors.pipelines.pipeline_utils import DENOISING_ARGUMENTS, TEXTURE_ARGUMENTS, Pipeline
+from sculptors.pipelines.task import TASKS
 
 STEPS = dict(num_inference_steps=2)
-TASK_INPUTS = {"image-to-3d": ("image",), "mesh-to-mesh": ("mesh",), "mesh-texturing": ("mesh", "image")}
+# The class of each task defines its call; every pipeline of the task is checked against it.
+TASK_CLASSES = {cls.task: cls for cls in (sc.ImageTo3DPipeline, sc.TextTo3DPipeline, sc.MeshToMeshPipeline, sc.MeshTexturingPipeline)}
 PIPELINES = sorted({cls for module in (sc, st) for cls in vars(module).values()
-                    if isinstance(cls, type) and issubclass(cls, Pipeline) and cls.task is not None and "__call__" in vars(cls)},
+                    if isinstance(cls, type) and issubclass(cls, Pipeline) and cls.task is not None
+                    and "__call__" in vars(cls) and cls not in TASK_CLASSES.values()},
                    key=lambda cls: cls.__name__)
+
+
+def task_signature(task):
+    """(inputs, {shared argument: default}) of a task, read from the ``__call__`` of its class."""
+    params = list(inspect.signature(TASK_CLASSES[task].__call__).parameters.values())[1:]
+    inputs = tuple(p.name for p in params if p.kind is inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    shared = {p.name: p.default for p in params if p.kind is inspect.Parameter.KEYWORD_ONLY}
+    return inputs, shared
+
+
+def test_every_task_has_a_class_that_defines_its_call():
+    assert set(TASK_CLASSES) == set(TASKS)
+    for task, cls in TASK_CLASSES.items():
+        assert "__call__" in vars(cls) and cls.__call__.__doc__, task
+        inputs, shared = task_signature(task)
+        assert inputs and shared["return_dict"] is True
+        for name in (*inputs, *shared):  # every argument is documented
+            assert f"{name} (" in cls.__call__.__doc__, (task, name)
+        with pytest.raises(NotImplementedError):
+            cls()(*[None] * len(inputs))
 
 
 def test_every_model_pipeline_is_covered():
@@ -28,17 +51,21 @@ def test_every_model_pipeline_is_covered():
             "SparseFlowPipeline", "SparseFlowShapePipeline", "SparseFlowTexturePipeline"} <= names
     for cls in vars(sc).values():  # every exported pipeline belongs to a task
         if isinstance(cls, type) and issubclass(cls, Pipeline) and "__call__" in vars(cls):
-            assert cls.task in TASK_INPUTS, cls.__name__
+            assert cls.task in TASK_CLASSES and issubclass(cls, TASK_CLASSES[cls.task]), cls.__name__
 
 
 @pytest.mark.parametrize("cls", PIPELINES, ids=lambda cls: cls.__name__)
 def test_signature_follows_the_task(cls):
     params = inspect.signature(cls.__call__).parameters
     names = list(params)[1:]
-    inputs = TASK_INPUTS[cls.task]
+    inputs, shared = task_signature(cls.task)
     assert tuple(names[: len(inputs)]) == inputs, "the task's inputs come first, in order"
     for name in names[len(inputs):]:  # everything else by keyword, so an argument can be added without breaking callers
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
+    for name, default in shared.items():  # the task's shared arguments, with the task's defaults
+        assert name in params, f"{name} is part of the {cls.task} call"
+        if name != "texture_size":  # the default size is the model's own
+            assert params[name].default == default, name
     assert params["return_dict"].default is True
     assert "seed" not in params, "randomness comes from generator only"
     assert "mesh" in cls.output_types

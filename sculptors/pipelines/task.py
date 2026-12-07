@@ -16,6 +16,7 @@ from .pipeline_utils import Pipeline
 # sculptors' own names.
 TASKS = {
     "image-to-3d": {"default": None, "input": "image"},
+    "text-to-3d": {"default": None, "input": "text"},
     "mesh-to-mesh": {"default": "classical", "input": "mesh"},
     "mesh-texturing": {"default": None, "input": "mesh"},
 }
@@ -51,8 +52,9 @@ class TaskPipeline:
 
         Args:
             inputs (`str`, `PIL.Image.Image`, [`Mesh`] or a `list` of them):
-                The input of the task. A string is a path or a URL: images are opened keeping their alpha channel,
-                which is the object mask, and meshes are read with [`load_mesh`].
+                The input of the task. For the image and mesh tasks a string is a path or a URL: images are
+                opened keeping their alpha channel, which is the object mask, and meshes are read with
+                [`load_mesh`]. For `"text-to-3d"` a string is the prompt.
             kwargs (keyword arguments, *optional*):
                 Passed to the pipeline's `__call__`.
 
@@ -63,6 +65,8 @@ class TaskPipeline:
         items = list(inputs) if many else [inputs]
         if TASKS[self.task]["input"] == "image":
             out = self.pipe(image=[_open_image(x) if isinstance(x, str) else x for x in items], **kwargs)
+        elif TASKS[self.task]["input"] == "text":
+            out = self.pipe(prompt=items, **kwargs)
         else:
             if "image" in kwargs and isinstance(kwargs["image"], str):
                 kwargs["image"] = _open_image(kwargs["image"])
@@ -77,7 +81,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
 
     Args:
         task (`str`):
-            `"image-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
+            `"image-to-3d"`, `"text-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
             earlier name of `"mesh-to-mesh"`.
         model (`str` or [`Pipeline`], *optional*):
             A repository id, a local folder, or a loaded pipeline. Without it the task's default is used:
