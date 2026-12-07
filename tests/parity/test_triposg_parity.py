@@ -79,15 +79,16 @@ def test_image_tokens(pipe, case):
 @torch.no_grad()
 def test_transformer_call(pipe, case, meta, tol):
     _, ref = case
-    out = pipe.transformer(ref["noise"].to(pipe.device), torch.tensor(meta["dit_timestep"], device=pipe.device),
-                           ref["image_embeds"].to(pipe.device)).sample
+    device, dtype = pipe.device, pipe.transformer.dtype  # the inputs in the precision the model was loaded in
+    out = pipe.transformer(ref["noise"].to(device, dtype), torch.tensor(meta["dit_timestep"], device=device, dtype=dtype),
+                           ref["image_embeds"].to(device, dtype)).sample
     assert rel(out, ref["dit_out"]) < tol[0]
 
 
 @torch.no_grad()
 def test_vae_field(pipe, case, tol):
     _, ref = case
-    field = pipe.vae.decode(ref["latents"].to(pipe.device), ref["points"]).sample
+    field = pipe.vae.decode(ref["latents"].to(pipe.device, pipe.vae.dtype), ref["points"]).sample
     assert rel(field, ref["logits"]) < tol[1]
     assert ((field.cpu() > 0) == (ref["logits"] > 0)).float().mean() > tol[2]
 
