@@ -26,7 +26,15 @@ The build does not stop on a name it cannot find: it leaves the reference in bra
 grep -rhoE '\[`~?[A-Za-z_\.]+`\]([^(]|$)' build_docs | sort | uniq -c
 ```
 
-`doc-builder preview sculptors docs/source/en` serves a local site; it needs Node.js.
+## Read it as a site
+
+The build above writes pages for huggingface.co, which supplies the navigation and the stylesheet; opened anywhere else they are bare. To read the documentation locally, or to host it yourself, build the styled site:
+
+```bash
+python docs/build_html.py --serve        # builds into build_docs_html, serves http://127.0.0.1:8000
+```
+
+It needs Node.js 20 or later and git, and fetches doc-builder at a pinned commit. The layout, with the sidebar, the page outline, dark mode and the syntax colours, is in `docs/site`. Add `?theme=light` or `?theme=dark` to a page address to force a theme.
 
 The pages also read as plain Markdown on GitHub. There the `[[autodoc]]` lines show as they are; the reference they stand for is the docstring of the named class or function.
 

@@ -1,0 +1,95 @@
+
+/* -- sculptors site: syntax colours, which the stock kit leaves to the huggingface.co stylesheet -- */
+.hljs-comment,
+.hljs-quote {
+	color: #6b7280;
+	font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-meta {
+	color: #be185d;
+}
+.hljs-string,
+.hljs-doctag,
+.hljs-regexp,
+.hljs-addition {
+	color: #047857;
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+	color: #b45309;
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title.class_ {
+	color: #1d4ed8;
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-attr,
+.hljs-attribute {
+	color: #6d28d9;
+}
+.hljs-deletion {
+	color: #b91c1c;
+}
+.dark .hljs-comment,
+.dark .hljs-quote {
+	color: #9ca3af;
+}
+.dark .hljs-keyword,
+.dark .hljs-selector-tag,
+.dark .hljs-literal,
+.dark .hljs-meta {
+	color: #f9a8d4;
+}
+.dark .hljs-string,
+.dark .hljs-doctag,
+.dark .hljs-regexp,
+.dark .hljs-addition {
+	color: #6ee7b7;
+}
+.dark .hljs-number,
+.dark .hljs-symbol,
+.dark .hljs-bullet {
+	color: #fcd34d;
+}
+.dark .hljs-built_in,
+.dark .hljs-type,
+.dark .hljs-class .hljs-title,
+.dark .hljs-title.class_ {
+	color: #93c5fd;
+}
+.dark .hljs-title,
+.dark .hljs-title.function_,
+.dark .hljs-section,
+.dark .hljs-attr,
+.dark .hljs-attribute {
+	color: #c4b5fd;
+}
+html {
+	scroll-padding-top: 4.5rem;
+}
+
+/* Dark text colours of the article. The kit's own dark typography loses to its light one in a standalone build. */
+.dark article.prose {
+	color: #b3bcc9;
+}
+.dark article.prose :is(h1, h2, h3, h4, h5, h6, thead th) {
+	color: #e5e7eb;
+}
+.dark article.prose :is(strong, td, li, code, blockquote, figcaption) {
+	color: #d1d5db;
+}
+.dark article.prose pre {
+	color: #d1d5db;
+	background-color: #101623;
+}
+.dark article.prose :is(thead, tbody tr, hr) {
+	border-color: #374151;
+}
