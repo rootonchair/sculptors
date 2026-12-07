@@ -98,7 +98,8 @@ For a result that is the same to the bit, generate with `output_type="raw"` and 
 
 ```py
 out = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0), output_type="raw")
-mesh = out.postprocess()   # no device: runs on the CPU
+raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
+mesh = pipe.mesh_processor.postprocess(*raw)   # no device: runs on the CPU
 ```
 
 For TripoSG everything after sampling is repeatable on CUDA: the same seed gave the same mesh twice.

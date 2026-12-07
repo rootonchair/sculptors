@@ -27,31 +27,33 @@ import torch
 mesh = sc.Mesh(vertices=torch.rand(100, 3), faces=torch.randint(0, 100, (50, 3)))
 ```
 
-## Chain tasks
+## Post-process a mesh
 
-The output of one task is the input of another. Here an image becomes a mesh, and the mesh is reduced to 5,000 faces.
+Finishing a mesh is post-processing, and it lives on a processor, as `VaeImageProcessor.postprocess` does in 🤗 Diffusers. [`MeshProcessor.postprocess`] closes a mesh that is not watertight by rebuilding it through a signed distance field, simplifies it to a face budget, and can report on the result. It has no weights and works on any mesh.
 
 ```py
-generate = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
-retopo = sc.ClassicalRetopologyPipeline()
-
-mesh = generate(image=image).meshes[0]
-low = retopo(mesh=mesh, face_count=5000).meshes[0]
+processor = sc.MeshProcessor()
+low, reports = processor.postprocess(sc.load_mesh("scan.stl"), face_count=5000, return_reports=True)
+reports[0]["face_count"], reports[0]["watertight"], reports[0]["remeshed"]
 ```
 
-[`ImageToCleanAssetPipeline`] packages that chain as one image-to-3D pipeline:
+The generating pipelines have one as `pipe.mesh_processor` and call it for `face_count`. The two lines below give the same kind of result:
 
 ```py
-pipe = sc.ImageToCleanAssetPipeline(generate, retopo)
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+
 low = pipe(image=image, face_count=5000).meshes[0]
+low = pipe.mesh_processor.postprocess(pipe(image=image).meshes[0], face_count=5000)
 ```
+
+TRELLIS.2 and Pixal3D have a processor of their own, [`Trellis2MeshProcessor`], whose `postprocess` also unwraps and bakes the textures; see [Outputs and export](outputs_and_export).
 
 > [!WARNING]
-> Retopology and simplification change the faces, so the UVs and the material of a textured mesh do not survive them; [`ClassicalRetopologyPipeline`] warns when it drops a material. For a textured mesh with fewer faces, set `face_count` on the generating pipeline, which simplifies before it unwraps and bakes.
+> Simplification changes the faces, so the UVs and the material of a textured mesh do not survive it; [`MeshProcessor.postprocess`] warns when it drops a material. For a textured mesh with fewer faces, set `face_count` on the generating pipeline, which simplifies before it unwraps and bakes.
 
 ## Reduce the face count
 
-[`ClassicalRetopologyPipeline`] is the pipeline for this: it repairs a mesh that is not watertight, simplifies it, and reports on the result. The functions it is built on are available directly.
+[`MeshProcessor.postprocess`] does this in one call. The functions it is built on are available directly.
 
 ```py
 low = sc.geom.decimate(mesh, face_count=10_000)

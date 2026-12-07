@@ -26,21 +26,12 @@ with tempfile.TemporaryDirectory() as repo:
     mesh = pipe(image=image, num_inference_steps=8, generator=g, texture_size=256).meshes[0]
     print("one call:        ", mesh)
 
-    # By hand, one pipeline per task: image-to-3d -> mesh-to-mesh -> mesh-texturing, sharing the image encoder.
+    # By hand: an image-to-3d pipeline, the mesh processor, then a mesh-texturing pipeline sharing the image encoder.
     shape_pipe = SparseFlowShapePipeline.from_pretrained(repo)
     tex_pipe = SparseFlowTexturePipeline.from_pretrained(repo, image_encoder=shape_pipe.image_encoder)
-    retopo = sc.ClassicalRetopologyPipeline()
     g = torch.Generator("cpu").manual_seed(0)
     shape = shape_pipe(image=image, num_inference_steps=8, generator=g).meshes[0]
-    clean = retopo(mesh=shape, face_count=1000, remesh=True, resolution=96).meshes[0]
+    clean = sc.MeshProcessor().postprocess(shape, face_count=1000, remesh=True, resolution=96)
     mesh = tex_pipe(mesh=clean, image=image, num_inference_steps=8, generator=g, texture_size=256).meshes[0]
     print("combined by hand:", mesh)
-
-    # The same flow as a ready-made composite pipeline.
-    clean_pipe = sc.ImageToCleanAssetPipeline(shape_pipe, retopo, tex_pipe)
-    g = torch.Generator().manual_seed(0)
-    mesh = clean_pipe(image=image, face_count=1000, base_kwargs={"num_inference_steps": 8, "generator": g},
-                      retopology_kwargs={"remesh": True, "resolution": 96},
-                      texture_kwargs={"num_inference_steps": 8, "generator": g, "texture_size": 256}).meshes[0]
-    print("ready-made:      ", mesh)
     print("wrote", sc.export_to_glb(mesh, "sparseflow_random.glb"))

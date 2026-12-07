@@ -12,6 +12,7 @@ from ..utils.mesh import Mesh
 from ..utils.sdf import SDFGrid
 from .image_encoder_patch import PatchImageEncoder
 from .matting_patch import PatchMattingModel
+from .pipeline_remesh import RemeshPipeline
 from .pipeline_sparseflow import SparseFlowPipeline, SparseFlowShapePipeline, SparseFlowTexturePipeline
 from .transformer_sparseflow import SparseFlowTransformer, StructureFlowTransformer
 from .vae_sparseflow import SparsePBRDecoder, SparseSDFVAE

@@ -203,48 +203,31 @@ def test_dtype_and_offload(tiny_repo, image):
     assert pipe._offload_device is None
 
 
-def test_retopology_any_mesh(sphere):
-    retopo = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))
+def test_mesh_processor_finishes_any_mesh(sphere):
+    proc = sc.MeshProcessor(resolution=64)
     moved = sphere.transformed(4.0, [1.0, 2.0, 3.0])
-    out = retopo(mesh=moved, face_count=600)
-    assert out.reports[0]["face_count"] == out.meshes[0].num_faces <= 612
-    assert not out.reports[0]["remeshed"] and out.reports[0]["watertight"]
-    assert torch.allclose(out.meshes[0].bounds, moved.bounds, atol=0.05)  # scale and position kept
+    low, reports = proc.postprocess(moved, face_count=600, return_reports=True)
+    assert isinstance(low, Mesh) and reports[0]["face_count"] == low.num_faces <= 612
+    assert not reports[0]["remeshed"] and reports[0]["watertight"]
+    assert torch.allclose(low.bounds, moved.bounds, atol=0.05)  # scale and position kept
     half = Mesh(sphere.vertices, sphere.faces[sphere.vertices[sphere.faces][:, :, 0].mean(1) > 0]).compact()
     with pytest.warns(UserWarning, match="not watertight"):
-        out = retopo(mesh=half, face_count=600)
-    assert out.reports[0]["remeshed"] and out.reports[0]["watertight"]
-    filled = retopo(mesh=half, fill_holes=True)
-    assert filled.reports[0]["watertight"] and not filled.reports[0]["remeshed"]
+        _, reports = proc.postprocess(half, face_count=600, return_reports=True)
+    assert reports[0]["remeshed"] and reports[0]["watertight"]
+    _, reports = proc.postprocess(half, fill_holes=True, return_reports=True)
+    assert reports[0]["watertight"] and not reports[0]["remeshed"]
     textured = Mesh(sphere.vertices, sphere.faces, material=sc.Material(base_color=torch.rand(4, 4, 3)), metadata={"from": "test"})
     with pytest.warns(UserWarning, match="no material"):
-        out = retopo(mesh=textured, face_count=600, return_dict=False)
-    assert out[0][0].material is None and out[0][0].metadata["from"] == "test" and out[1][0]["face_count"] <= 612
-
-
-def test_image_to_clean_asset(tiny_repo, image, gen):
-    retopo = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))
-    tiny = sc.Pipeline.from_pretrained(tiny_repo)
-    pipe = sc.ImageToCleanAssetPipeline(tiny.shape_pipeline, retopo, tiny.texture_pipeline)
-    assert pipe.retopology is retopo and pipe.task == "image-to-3d"
-    pipe.enable_model_cpu_offload("cpu")
-    with pytest.warns(UserWarning):  # the random-weight mesh is not watertight
-        mesh = pipe(image=image, face_count=300, base_kwargs=dict(generator=gen, **STEPS),
-                    texture_kwargs=dict(generator=gen, texture_size=64, **STEPS)).meshes[0]
-    from sculptors.geom.simplify import _has_meshoptimizer
-
-    # Without meshoptimizer the collapse keeps topology, so it cannot always reach the budget on a noisy multi-component mesh.
-    assert mesh.num_faces <= 310 or not _has_meshoptimizer()
-    assert mesh.metadata["retopology"] == "ClassicalRetopologyPipeline" and mesh.material.base_color.shape == (64, 64, 3)
-    plain = sc.ImageToCleanAssetPipeline.from_pretrained(tiny_repo)  # the base alone: no texturing pipeline
-    assert isinstance(plain.retopology, sc.ClassicalRetopologyPipeline) and plain.texture is None
-    with pytest.raises(TypeError, match="not a mesh-to-mesh"):
-        sc.ImageToCleanAssetPipeline(tiny, tiny.texture_pipeline)
+        both = proc.postprocess([textured, sphere], face_count=600)  # a list in, a list out
+    assert len(both) == 2 and both[0].material is None and both[0].metadata["from"] == "test"
+    assert both[0].metadata["target_face_count"] == 600 and both[0].metadata["remeshed"] is False
 
 
 def test_task_one_liner(tiny_repo, tiny_pipe, sphere, image, tmp_path):
-    retopo = sc.pipeline("mesh-to-mesh")
-    assert sc.pipeline("mesh-retopology").task == "mesh-to-mesh"  # the earlier name
+    retopo = sc.pipeline("mesh-to-mesh", model=st.RemeshPipeline())
+    assert sc.pipeline("mesh-retopology", model=st.RemeshPipeline()).task == "mesh-to-mesh"  # the earlier name
+    with pytest.raises(ValueError, match="no default checkpoint"):
+        sc.pipeline("mesh-to-mesh")
     path = sc.export_to_ply(sphere, str(tmp_path / "s.ply"))
     assert retopo(path, face_count=400).num_faces <= 408  # path in, Mesh out
     to3d = sc.pipeline("image-to-3d", model=tiny_repo)
@@ -418,7 +401,7 @@ def test_serve_rejects_bad_requests(server):
 
 
 def test_serve_mesh_pipeline(sphere):
-    retopo = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))
+    retopo = st.RemeshPipeline()
     body = {"inputs": {"mesh": base64.b64encode(sc.export_to_glb(sphere)).decode(), "mesh_format": "glb"},
             "parameters": {"face_count": 500}, "output_format": "ply"}
     out = sc.serve.run_request(retopo, body)

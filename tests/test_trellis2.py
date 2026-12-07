@@ -274,12 +274,12 @@ def test_call_follows_the_image_to_3d_contract(monkeypatch):
 
     # the default result is the finished mesh of every image
     calls = []
-    monkeypatch.setattr(Trellis2Output, "postprocess", lambda self, *a, **kw: calls.append((a, kw)) or "finished")
+    monkeypatch.setattr(type(pipe.mesh_processor), "postprocess", lambda self, raw, *a, **kw: calls.append(kw) or "finished")
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert isinstance(out, Trellis2Output) and out.meshes == ["finished"] and out.raw_meshes is None
-    assert calls == [((0, 200_000, 2048), {"device": pipe.device})]
+    assert calls == [{"face_count": 200_000, "texture_size": 2048, "device": pipe.device, "metadata": {"pipeline": "Trellis2Pipeline"}}]
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, face_count=500, texture_size=64, return_dict=False)
-    assert out[0] == ["finished"] and calls[-1] == ((0, 500, 64), {"device": pipe.device})
+    assert out[0] == ["finished"] and (calls[-1]["face_count"], calls[-1]["texture_size"]) == (500, 64)
     with pytest.raises(ValueError, match="output_type"):
         pipe(image=cutout(), pipeline_type="512", output_type="asset")
 
@@ -311,7 +311,6 @@ def test_half_precision_stays_inside_the_torso(tmp_path):
 
 def test_postprocess_bakes_the_voxels():
     from sculptors.geom import sample_voxels
-    from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
     from sculptors.testing import sphere_mesh
 
     mesh, r = sphere_mesh(64, radius=0.35), 64
@@ -322,9 +321,11 @@ def test_postprocess_bakes_the_voxels():
     def colour(p):  # smooth, in [0, 1], 6 channels
         return torch.cat([p + 0.5, (p + 0.5).flip(1)], 1)
 
-    out = Trellis2Output(raw_meshes=[mesh], voxel_coords=[grid[shell]], voxel_attrs=[colour(centre[shell])], resolutions=[r])
-    result = out.postprocess(face_count=1500, texture_size=128, uv_method="per_triangle")
-    assert result.num_faces <= 1500 and result.uvs is not None and result.metadata["pipeline"] == "Trellis2Pipeline"
+    proc = sc.Trellis2MeshProcessor()
+    assert proc.config.face_count == 200_000 and proc.config.texture_size == 2048 and proc.config.source_frame == "z_up"
+    raw = (mesh, grid[shell], colour(centre[shell]), r)
+    result = proc.postprocess(*raw, face_count=1500, texture_size=128, uv_method="per_triangle", metadata={"pipeline": "Trellis2Pipeline"})
+    assert result.num_faces <= 1500 and result.uvs is not None and result.metadata == {"pipeline": "Trellis2Pipeline", "resolution": r}
     assert result.material.base_color.shape == (128, 128, 3) and result.material.roughness.shape == (128, 128, 1)
     # the common frame: twice the model's size, so the sphere of radius 0.35 has radius 0.7
     assert torch.allclose(result.vertices.norm(dim=1), torch.full((result.num_vertices,), 0.7), atol=0.04)
@@ -338,11 +339,17 @@ def test_postprocess_bakes_the_voxels():
     expected = colour(model[result.faces].mean(1))[:, :3]
     assert (baked - expected).abs().mean() < 0.02
     assert sc.export_to_glb(result)[:4] == b"glTF"
-    kept = out.postprocess(face_count=1500, texture_size=32, uv_method="per_triangle", common_frame=False)
+    kept = proc.postprocess(*raw, face_count=1500, texture_size=32, uv_method="per_triangle", common_frame=False)
     assert torch.allclose(kept.vertices.norm(dim=1), torch.full((kept.num_vertices,), 0.35), atol=0.02)  # the model's frame
     # points away from every voxel fall back to the nearest one
     values, found = sample_voxels(grid[shell], colour(centre[shell]), r, torch.tensor([[0.0, 0.0, 0.0], [0.35, 0.0, 0.0]]))
     assert found.tolist() == [False, True] and torch.isfinite(values).all() and abs(float(values[1, 0]) - 0.85) < 0.02
 
-    without = Trellis2Output(raw_meshes=[mesh], voxel_coords=[], voxel_attrs=[], resolutions=[r]).postprocess(face_count=1500)
+    without = proc.postprocess(mesh, face_count=1500)
     assert without.material is None and without.uvs is None
+    # Pixal3D's frame is y up with the camera on +z: its results are turned half a turn about the vertical axis
+    turned = sc.Trellis2MeshProcessor(source_frame="y_up").postprocess(mesh, face_count=1500, remesh=None)
+    plain = proc.postprocess(mesh, face_count=1500, remesh=None, common_frame=False)
+    assert torch.allclose(turned.vertices, 2 * plain.vertices * torch.tensor([-1.0, 1.0, -1.0]), atol=1e-6)
+    with pytest.raises(ValueError, match="source_frame"):
+        sc.Trellis2MeshProcessor(source_frame="x_up")

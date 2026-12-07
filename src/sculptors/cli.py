@@ -32,7 +32,7 @@ def main(argv=None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("env", help="print versions and available backends")
     s = sub.add_parser("serve", help="serve a pipeline over HTTP")
-    s.add_argument("repo", help="pipeline repo id or local folder; 'classical-retopology' for the weight-free baseline")
+    s.add_argument("repo", help="pipeline repo id or local folder")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--device", default=None)
@@ -47,10 +47,7 @@ def main(argv=None) -> None:
     import sculptors
     from sculptors.serve import serve
 
-    if args.repo == "classical-retopology":
-        pipe = sculptors.ClassicalRetopologyPipeline()
-    else:
-        pipe = sculptors.Pipeline.from_pretrained(args.repo, dtype=getattr(torch, args.dtype) if args.dtype else None)
+    pipe = sculptors.Pipeline.from_pretrained(args.repo, dtype=getattr(torch, args.dtype) if args.dtype else None)
     if args.offload:
         pipe.enable_model_cpu_offload(args.device)
     elif args.device:

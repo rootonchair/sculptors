@@ -18,8 +18,8 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
-| Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `ClassicalRetopologyPipeline` (no weights), the composite `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)`; one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 141 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
+| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 139 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -116,7 +116,7 @@ The call returns the finished mesh: the decoders' raw output goes through the ex
 out  = pipe(image=image, generator=g, output_type="raw")
 raw  = out.raw_meshes[0]                                 # geometry in [-0.5, 0.5]^3, several million faces at 1024
 coords, attrs = out.voxel_coords[0], out.voxel_attrs[0]  # base colour, metallic, roughness, alpha on a 1024^3 grid
-mesh = out.postprocess(face_count=50_000, texture_size=4096, device="cuda")
+mesh = pipe.mesh_processor.postprocess(raw, coords, attrs, out.resolutions[0], face_count=50_000, texture_size=4096, device="cuda")
 ```
 
 `num_inference_steps` and `guidance_scale` take one number or a dict naming the samplings (`structure`, `shape`, `shape_hr`, `texture`); by default each runs 12 steps with guidance 7.5 and the texture sampling unguided, as in the original. A list of images is generated one after another.
@@ -161,7 +161,7 @@ Bit-for-bit agreement needs the arithmetic around the models in the original's o
 
 ### Export
 
-`Trellis2Output.postprocess` turns the raw mesh and the voxels into a textured `Mesh`, in five steps. `pipe(...)` runs it by default; with `output_type="raw"` you call it yourself:
+`Trellis2MeshProcessor.postprocess`, the post-processing of the pipeline's `mesh_processor`, turns the raw mesh and the voxels into a textured `Mesh`, in five steps. `pipe(...)` runs it by default; with `output_type="raw"` you call it yourself:
 
 1. **Rebuild.** The raw mesh has open and non-manifold edges (5% each on the test shapes) that stop every edge-collapse simplifier far above its target. It is rebuilt as a closed surface on a 512³ grid (`geom.watertight`); thin sheets come out as thin solids, about one grid cell thicker. `remesh=None` skips this and simplification falls back to vertex clustering, which breaks thin stems up.
 2. **Simplify** to `face_count` (200,000 by default) and drop floating specks.
@@ -216,16 +216,15 @@ Measured against the original on an RTX PRO 6000, on 5 images, each step fed wit
 
 The float32 differences are the size of that GPU's own run-to-run differences in float32, as for TRELLIS.2.
 
-## Retopology on any mesh
+## Post-process any mesh
 
 ```python
 import sculptors as sc
 
-mesh  = sc.load_mesh("scan.stl")
-retopo = sc.ClassicalRetopologyPipeline()
-out   = retopo(mesh=mesh, face_count=6000)      # original scale and position kept
-print(out.reports[0])                            # achieved face count, topology report
-sc.export_to_glb(out.meshes[0], "scan_retopo.glb")
+mesh = sc.load_mesh("scan.stl")
+low, reports = sc.MeshProcessor().postprocess(mesh, face_count=6000, return_reports=True)   # scale and position kept
+print(reports[0])                                # achieved face count, topology report
+sc.export_to_glb(low, "scan_low.glb")
 ```
 
 `face_count` is a target; `hard_budget=True` guarantees it. Meshes that are not watertight are remeshed through a flood-filled SDF first, with a warning. The faces change, so a material on the input is dropped, with a warning.
@@ -247,8 +246,8 @@ pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("c
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "chair.glb")                      # the same two lines for every image-to-3d pipeline
 
-low  = sc.ClassicalRetopologyPipeline()(mesh=mesh, face_count=4000).meshes[0]            # tasks chain: a Mesh in, a Mesh out
-both = sc.ImageToCleanAssetPipeline(pipe, sc.ClassicalRetopologyPipeline())              # the same, as one image-to-3d pipeline
+low  = pipe(image=image, face_count=4000).meshes[0]                  # a face budget, on every image-to-3d pipeline
+low  = pipe.mesh_processor.postprocess(mesh, face_count=4000)         # or afterwards, on any mesh
 ```
 
 `Mesh` is the only result type: a textured result is a mesh with a `material`, and `sc.export_to_glb` writes it. A finished mesh is in the cube [-1, 1]^3 with y up.
@@ -280,13 +279,11 @@ inputs = proc(images=image, return_tensors="pt")             # crop to the mask,
 inputs = sc.MeshProcessor(resolution=256)(meshes=mesh)       # watertight, unit cube, sparse SDF band
 inputs.sdf, inputs.transform                                  # SparseTensor; transform.undo(mesh) maps results back
 
-retopo = sc.pipeline("mesh-to-mesh")                         # checks that the model is a pipeline of that task
-clean  = retopo("scan.obj", face_count=6000)                 # paths, URLs or loaded objects in; a Mesh out
 mesh   = sc.pipeline("image-to-3d", "VAST-AI/TripoSG")("cutout.png")   # an alpha channel in the file is kept as the mask
 ```
 
 ```bash
-sculptors serve path/or/repo --port 8000        # or: sculptors serve classical-retopology
+sculptors serve path/or/repo --port 8000
 ```
 
 `POST /v1/generate` takes `{"inputs": {"image" | "mesh": <base64>}, "parameters": {...}, "seed": 0, "output_format": "glb"}` for every pipeline and returns its `.meshes`; `GET /v1/pipeline` lists what the loaded pipeline accepts. The server has no per-model code: it reads the pipeline's signature. It was tested with the dummy pipelines and the retopology pipeline, not with the generators. Files travel inline; the server does not read paths or fetch URLs from requests.

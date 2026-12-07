@@ -14,8 +14,6 @@ Each pipeline also belongs to a task through one of the task classes below. A ta
 | [`TripoSGPipeline`](triposg) | `image-to-3d` | `shape` | `"mesh"`, `"sdf"`, `"latent"` | one batch |
 | [`Trellis2Pipeline`](trellis2) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
 | [`Pixal3DPipeline`](pixal3d) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
-| [`ClassicalRetopologyPipeline`](classical_retopology) | `mesh-to-mesh` | none | `"mesh"` | |
-| [`ImageToCleanAssetPipeline`](image_to_clean_asset) | `image-to-3d` | those of its components | `"mesh"` | as its base pipeline |
 
 For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image-to-3D](../../using/image_to_3d).
 

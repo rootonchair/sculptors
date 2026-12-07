@@ -1,6 +1,6 @@
-"""Retopologize any mesh towards a face budget and report how close the result stays.
+"""Reduce any mesh towards a face budget with the mesh processor, and report how close the result stays.
 
-    python examples/retopologize_mesh.py scan.stl --faces 6000 --out scan_retopo.glb
+    python examples/postprocess_mesh.py scan.stl --faces 6000 --out scan_low.glb
 """
 
 import argparse
@@ -17,10 +17,9 @@ p.add_argument("--hard-budget", action="store_true")
 args = p.parse_args()
 
 mesh = sc.load_mesh(args.mesh)
-retopo = sc.ClassicalRetopologyPipeline()
-out = retopo(mesh=mesh, face_count=args.faces, remesh=True if args.remesh else "auto", hard_budget=args.hard_budget)
-clean = out.meshes[0]
-print(f"{mesh.num_faces} -> {out.reports[0]["face_count"]} faces (target {args.faces})")
+clean, reports = sc.MeshProcessor().postprocess(mesh, face_count=args.faces, remesh=True if args.remesh else "auto",
+                                                hard_budget=args.hard_budget, return_reports=True)
+print(f"{mesh.num_faces} -> {reports[0]['face_count']} faces (target {args.faces})")
 
 # Metrics in unit-cube units, so they compare across meshes.
 normalized, tf = sc.geom.normalize_to_unit_cube(mesh)

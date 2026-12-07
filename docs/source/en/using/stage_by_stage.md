@@ -54,10 +54,7 @@ voxel_coords, voxel_attrs = pipe.decode_texture(tex_slat, subs)
 **6. Export.** Put the pieces in an output object and run the export step.
 
 ```py
-from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
-
-out = Trellis2Output(raw_meshes=[raw_mesh], voxel_coords=[voxel_coords], voxel_attrs=[voxel_attrs], resolutions=[resolution])
-mesh = out.postprocess(device="cuda")
+mesh = pipe.mesh_processor.postprocess(raw_mesh, voxel_coords, voxel_attrs, resolution, device="cuda")
 sc.export_to_glb(mesh, "object.glb")
 ```
 

@@ -24,12 +24,11 @@ Serves one pipeline over HTTP. It is meant for evaluation and for tools that can
 
 ```bash
 sculptors serve VAST-AI/TripoSG --device cuda --dtype float16 --port 8000
-sculptors serve classical-retopology
 ```
 
 | Option | Meaning |
 |---|---|
-| `repo` | A repository id or a local pipeline folder, or `classical-retopology` for the pipeline without weights |
+| `repo` | A repository id or a local pipeline folder |
 | `--host` | The address to listen on. Defaults to `127.0.0.1` |
 | `--port` | Defaults to 8000 |
 | `--device` | The device to move the pipeline to |

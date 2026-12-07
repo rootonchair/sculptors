@@ -41,6 +41,6 @@ mesh = pipe(
 ).meshes[0]
 print(f"{mesh.num_faces} faces in {time.time() - start:.0f}s, watertight: {sc.geom.is_watertight(mesh)}")
 if args.faces:
-    mesh = sc.ClassicalRetopologyPipeline()(mesh=mesh, face_count=args.faces).meshes[0]
-    print(f"retopologized to {mesh.num_faces} faces")
+    mesh = pipe.mesh_processor.postprocess(mesh, face_count=args.faces)
+    print(f"reduced to {mesh.num_faces} faces")
 sc.export_to_glb(mesh, args.output)

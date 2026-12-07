@@ -27,10 +27,8 @@ from .models import (
     TripoSGVAE,
 )
 from .pipelines import (
-    ClassicalRetopologyPipeline,
     ImageTo3DOutput,
     ImageTo3DPipeline,
-    ImageToCleanAssetPipeline,
     MeshTexturingPipeline,
     MeshToMeshPipeline,
     MeshOutput,
@@ -38,6 +36,7 @@ from .pipelines import (
     TextTo3DOutput,
     TextTo3DPipeline,
     Trellis2ImageProcessor,
+    Trellis2MeshProcessor,
     Trellis2Pipeline,
     TripoSGImageProcessor,
     TripoSGPipeline,

@@ -85,7 +85,7 @@ mesh = pipe(image=image, texture=False).meshes[0]   # no UVs, no material
 
 ## The export step
 
-The decoders output a mesh of 3 to 20 million triangles with PBR attributes on voxels. On the test shapes about 5% of that mesh's edges are open and 5% non-manifold. [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`] turns it into a finished mesh in five steps:
+The decoders output a mesh of 3 to 20 million triangles with PBR attributes on voxels. On the test shapes about 5% of that mesh's edges are open and 5% non-manifold. [`Trellis2MeshProcessor.postprocess`], the post-processing of the pipeline's `mesh_processor`, turns it into a finished mesh in five steps:
 
 1. **Rebuild** the mesh as a closed surface on a 512^3 grid. No edge collapse gets through the open edges otherwise. Thin sheets come out as thin solids, about one grid cell thicker.
 2. **Simplify** to `face_count` triangles and drop floating specks.
@@ -99,7 +99,8 @@ The default call runs this step. To run it yourself, several times or with other
 
 ```py
 out = pipe(image=image, generator=generator, output_type="raw")
-mesh = out.postprocess(face_count=50_000, texture_size=4096, device="cuda")
+raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
+mesh = pipe.mesh_processor.postprocess(*raw, face_count=50_000, texture_size=4096, device="cuda")
 ```
 
 > [!TIP]
@@ -167,4 +168,8 @@ The same seed gives the same raw output, bit for bit. The export step is repeata
 ## Trellis2Output
 
 [[autodoc]] pipelines.trellis2.pipeline_trellis2.Trellis2Output
+
+## Trellis2MeshProcessor
+
+[[autodoc]] Trellis2MeshProcessor
     - postprocess

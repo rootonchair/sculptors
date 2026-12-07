@@ -19,7 +19,6 @@ A model is listed here only when a parity test compares it, stage by stage, with
 | [TripoSG](api/pipelines/triposg) | image → mesh | [TripoSG: High-Fidelity 3D Shape Synthesis using Large-Scale Rectified Flow Models](https://huggingface.co/papers/2502.06608) | [VAST-AI/TripoSG](https://huggingface.co/VAST-AI/TripoSG) | MIT |
 | [TRELLIS.2](api/pipelines/trellis2) | image → mesh with PBR textures | [Native and Compact Structured Latents for 3D Generation](https://huggingface.co/papers/2512.14692) | [microsoft/TRELLIS.2-4B](https://huggingface.co/microsoft/TRELLIS.2-4B) | MIT. The DINOv3 image encoder is gated under its own licence |
 | [Pixal3D](api/pipelines/pixal3d) | image → mesh with PBR textures, aligned with the image | [Pixal3D: Pixel-Aligned 3D Generation from Images](https://huggingface.co/papers/2605.10922) | [TencentARC/Pixal3D](https://huggingface.co/TencentARC/Pixal3D) | MIT. DINOv3 as above; the NAF upsampler is Apache-2.0 |
-| [Classical retopology](api/pipelines/classical_retopology) | mesh → mesh with fewer faces | none: not a learned model | none | |
 
 [BiRefNet](api/models/birefnet) ([paper](https://huggingface.co/papers/2401.03407), MIT) is supported as the optional `background_remover` component of the image-to-3D pipelines.
 

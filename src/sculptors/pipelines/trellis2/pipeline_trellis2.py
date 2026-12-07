@@ -6,7 +6,7 @@ voxels and decodes it to a mesh; stage 3 samples a texture latent and decodes it
 PBR attributes on the surface voxels.
 
 The three stages are checked against the original (see the README). The decoders give a raw mesh plus
-PBR attributes on voxels (``output_type="raw"``); ``Trellis2Output.postprocess`` rebuilds, simplifies, unwraps
+PBR attributes on voxels (``output_type="raw"``); ``Trellis2MeshProcessor.postprocess`` rebuilds, simplifies, unwraps
 and bakes them into the finished textured mesh the call returns by default.
 """
 
@@ -19,19 +19,15 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ...utils.mesh import Material, Mesh
+from ...utils.mesh import Mesh
 from ...geom.dual_grid import flexible_dual_grid_to_mesh
-from ...geom.sdf import closest_point_on_mesh, watertight
-from ...geom.simplify import cluster_decimate, decimate
-from ...geom.topology import fill_holes, remove_small_components
-from ...geom.uv import uv_unwrap
-from ...raster.bake import bake_voxels
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
 from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
+from .mesh_processing_trellis2 import PBR_LAYOUT, Trellis2MeshProcessor  # noqa: F401
 
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 
@@ -77,7 +73,6 @@ def guided_velocity(model: Callable, sample: torch.Tensor, sigma: float, cond: U
     return pred
 
 
-PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
 VOXEL_MARGIN = 0.5  # how far outside its voxel a dual vertex may sit, in voxels
 
 
@@ -112,89 +107,6 @@ class Trellis2Output(ImageTo3DOutput):
     voxel_attrs: Optional[List[torch.Tensor]] = None
     resolutions: Optional[List[int]] = None
 
-    def postprocess(self, index: int = 0, face_count: int = 200_000, texture_size: int = 2048, remesh: Optional[int] = 512,
-                    project: float = 0.5, uv_method: Optional[str] = None, common_frame: bool = True, device=None) -> Mesh:
-        """
-        Turn the raw output of one image into a finished, textured mesh. The pipeline calls this for every image
-        with `output_type="mesh"`; with `output_type="raw"` you call it yourself, as many times as needed.
-
-        The steps are:
-
-        1. Rebuild the raw mesh as a closed surface on a `remesh^3` grid. The raw mesh has open and non-manifold
-           edges that no edge collapse gets through. Thin sheets come out as thin solids, about one grid cell
-           thicker.
-        2. Simplify to `face_count` triangles and drop small floating pieces.
-        3. Move the vertices the fraction `project` of the way back to the raw surface, which undoes most of the
-           thickening and keeps nearby sheets from taking each other's colour.
-        4. Unwrap UVs.
-        5. Bake base colour, metallic and roughness from the voxels into textures, reading each texel at the
-           closest point of the raw mesh, as the original does.
-
-        Args:
-            index (`int`, *optional*, defaults to 0):
-                Which image's result to process.
-            face_count (`int`, *optional*, defaults to 200000):
-                The number of triangles of the result.
-            texture_size (`int`, *optional*, defaults to 2048):
-                The side of the baked textures in pixels.
-            remesh (`int`, *optional*, defaults to 512):
-                The grid resolution of the rebuild. `None` skips it; simplification then cannot get through the
-                open edges and falls back to vertex clustering, which breaks thin parts up.
-            project (`float`, *optional*, defaults to 0.5):
-                The fraction of the way the vertices move back to the raw surface. 0 leaves them where
-                simplification put them.
-            uv_method (`str`, *optional*):
-                The method of `sculptors.geom.uv_unwrap`. By default xatlas below 50,000 faces when it is
-                installed, and a box projection above.
-            common_frame (`bool`, *optional*, defaults to `True`):
-                Put the result in the frame of every finished mesh: turned y up as the original's export does, and
-                scaled by two into `[-1, 1]^3`. `False` keeps the model's frame.
-            device (`str` or `torch.device`, *optional*):
-                Where the mesh work and the baking run. Defaults to the device of the raw mesh, the CPU. A CUDA
-                device is several times faster.
-
-        Returns:
-            [`Mesh`]: The finished mesh on the CPU, with UVs and a `material`. Without a texture stage it has
-            neither.
-
-        Examples:
-
-        ```py
-        >>> out = pipe(image=image, generator=generator, output_type="raw")
-        >>> preview = out.postprocess(face_count=20_000, texture_size=1024, device="cuda")
-        >>> final = out.postprocess(face_count=200_000, texture_size=4096, device="cuda")
-        ```
-        """
-        raw = mesh = self.raw_meshes[index].to(device) if device is not None else self.raw_meshes[index]
-        if remesh:
-            # the rebuild samples every triangle; beyond a few triangles per grid cell they add nothing
-            mesh = watertight(cluster_decimate(mesh, 3_000_000), remesh).to(mesh.device)
-        mesh = remove_small_components(decimate(mesh, face_count))
-        nearest: dict = {}  # the raw mesh's vertex tree, shared by the two uses below
-        if remesh and project:
-            # Rebuilding and simplifying leave the surface a few voxels off the raw one. Where two sheets lie that
-            # close, a patch can end up nearer the wrong one and take its colour; pulling the vertices back avoids it.
-            v = mesh.vertices
-            mesh = Mesh(v + project * (closest_point_on_mesh(raw, v, cache=nearest) - v), mesh.faces)
-        if not remesh:
-            mesh = fill_holes(mesh, max_edges=64)
-        material = None
-        if self.voxel_attrs:
-            mesh = uv_unwrap(mesh, uv_method)
-            tex, _ = bake_voxels(mesh, self.voxel_coords[index], self.voxel_attrs[index], self.resolutions[index], texture_size,
-                                 reference=raw, reference_cache=nearest)
-            tex = tex.clamp(0, 1).cpu()
-            material = Material(**{k: tex[..., PBR_LAYOUT[k]] for k in ("base_color", "metallic", "roughness")})
-        vertices = 2.0 * self._to_gltf_frame(mesh.vertices) if common_frame else mesh.vertices
-        return Mesh(vertices, mesh.faces, uvs=mesh.uvs, material=material,
-                    metadata={"pipeline": self._pipeline_name, "resolution": self.resolutions[index]}).to("cpu")
-
-    _pipeline_name = "Trellis2Pipeline"
-
-    @staticmethod
-    def _to_gltf_frame(v: torch.Tensor) -> torch.Tensor:
-        return torch.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
-
 
 class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     """
@@ -203,7 +115,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     Three flow-matching stages run on voxels: the structure stage finds the occupied voxels of a coarse grid,
     the shape stage generates a latent on them that is decoded to a mesh, and the texture stage generates a
     latent on the same voxels that is decoded to PBR attributes. An export step then turns the decoders' output
-    into a finished mesh; see [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`].
+    into a finished mesh: the `postprocess` of the pipeline's `mesh_processor`, a [`Trellis2MeshProcessor`].
 
     This pipeline inherits from [`ImageTo3DPipeline`]. Check [`Pipeline`] for the methods shared by all pipelines
     (loading, saving, moving between devices).
@@ -253,6 +165,12 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
             scheduler=scheduler, background_remover=background_remover)
+        self.mesh_processor = self._mesh_processor()
+
+    @staticmethod
+    def _mesh_processor() -> Trellis2MeshProcessor:
+        """The processor that finishes the decoders' output. Built here, not loaded, as diffusers builds its image processor."""
+        return Trellis2MeshProcessor()
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None) -> torch.Tensor:
@@ -590,7 +508,12 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
         """The result of ``__call__`` from the raw output of every image."""
         if output_type == "mesh":
             count = 200_000 if face_count is None else face_count
-            out = type(out)(meshes=[out.postprocess(i, count, texture_size, device=self.device) for i in range(len(out.raw_meshes))])
+            textured = bool(out.voxel_attrs)
+            out = type(out)(meshes=[
+                self.mesh_processor.postprocess(
+                    raw, out.voxel_coords[i] if textured else None, out.voxel_attrs[i] if textured else None, out.resolutions[i],
+                    face_count=count, texture_size=texture_size, device=self.device, metadata={"pipeline": type(self).__name__})
+                for i, raw in enumerate(out.raw_meshes)])
         elif output_type == "latent":
             out = type(out)(latents=out.latents)
         else:
@@ -649,7 +572,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             output_type (`str`, *optional*, defaults to `"mesh"`):
                 `"mesh"` returns finished meshes; the export step adds its time to the call. `"raw"` returns the
                 decoders' output, to export yourself with
-                [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`]. `"latent"` returns the
+                [`Trellis2MeshProcessor.postprocess`]. `"latent"` returns the
                 latents with nothing decoded.
             face_count (`int`, *optional*):
                 The number of triangles of a finished mesh. `None` means 200,000.

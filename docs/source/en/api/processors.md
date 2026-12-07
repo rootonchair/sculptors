@@ -8,7 +8,8 @@ For images that means finding the object, cropping to it, putting it on the back
 |---|---|---|
 | [`TripoSGImageProcessor`] | TripoSG | Object on white, padded square crop, bicubic resize to 256, centre crop to 224 |
 | [`Trellis2ImageProcessor`] | TRELLIS.2, Pixal3D | Object on black, square crop, Lanczos resize to 512 or 1024 |
-| [`MeshProcessor`] | [`ClassicalRetopologyPipeline`] | Mesh to a sparse signed distance band in the unit cube |
+| [`MeshProcessor`] | TripoSG, as `mesh_processor`; any mesh on its own | `preprocess`: mesh to a sparse signed distance band in the unit cube. `postprocess`: close a mesh and reduce it to a face budget |
+| [`Trellis2MeshProcessor`] | TRELLIS.2, Pixal3D, as `mesh_processor` | `postprocess`: the decoders' raw output to a finished, textured mesh |
 | [`ImageProcessor`] | base class | The generic steps |
 
 ## The object mask
@@ -75,6 +76,12 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
 
 [[autodoc]] MeshProcessor
     - preprocess
+    - postprocess
+
+## Trellis2MeshProcessor
+
+[[autodoc]] Trellis2MeshProcessor
+    - postprocess
 
 ## BatchFeature
 

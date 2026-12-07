@@ -87,13 +87,15 @@ mesh = sc.Mesh.load("object.npz")
 
 TRELLIS.2 and Pixal3D generate a raw result, a mesh of millions of triangles with PBR attributes on voxels, and then run an export step that takes about as long as the generation. With the default `output_type="mesh"` that step is part of the call.
 
-To try several face counts or texture sizes, ask for the raw result once and export it yourself with [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output.postprocess`].
+To try several face counts or texture sizes, ask for the raw result once and export it yourself with the `postprocess` of the pipeline's mesh processor, a [`Trellis2MeshProcessor`].
 
 ```py
 out = pipe(image=image, generator=generator, output_type="raw")
 
-preview = out.postprocess(face_count=20_000, texture_size=1024, device="cuda")
-final = out.postprocess(face_count=200_000, texture_size=4096, device="cuda")
+raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
+
+preview = pipe.mesh_processor.postprocess(*raw, face_count=20_000, texture_size=1024, device="cuda")
+final = pipe.mesh_processor.postprocess(*raw, face_count=200_000, texture_size=4096, device="cuda")
 ```
 
 The raw result is also there to use directly:

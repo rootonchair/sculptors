@@ -17,7 +17,7 @@ from .pipeline_utils import Pipeline
 TASKS = {
     "image-to-3d": {"default": None, "input": "image"},
     "text-to-3d": {"default": None, "input": "text"},
-    "mesh-to-mesh": {"default": "classical", "input": "mesh"},
+    "mesh-to-mesh": {"default": None, "input": "mesh"},
     "mesh-texturing": {"default": None, "input": "mesh"},
 }
 ALIASES = {"mesh-retopology": "mesh-to-mesh"}
@@ -84,8 +84,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
             `"image-to-3d"`, `"text-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
             earlier name of `"mesh-to-mesh"`.
         model (`str` or [`Pipeline`], *optional*):
-            A repository id, a local folder, or a loaded pipeline. Without it the task's default is used:
-            [`ClassicalRetopologyPipeline`] for `"mesh-to-mesh"`. The other tasks have no default yet.
+            A repository id, a local folder, or a loaded pipeline. It is required: no task has a default yet.
         device (`str`, *optional*):
             The device to move the pipeline to.
         dtype (`torch.dtype` or `str`, *optional*):
@@ -107,9 +106,6 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
 
     >>> to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
     >>> mesh = to_3d("cutout.png")  # an alpha channel in the file is kept as the object mask
-
-    >>> retopo = sc.pipeline("mesh-to-mesh")
-    >>> low = retopo("scan.obj", face_count=6000)
     ```
     """
     task = ALIASES.get(task, task)
@@ -123,10 +119,6 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
                 "pass model=<repo id or local pipeline folder>")
     if isinstance(model, Pipeline):
         pipe = model
-    elif model == "classical":
-        from .classical import ClassicalRetopologyPipeline
-
-        pipe = ClassicalRetopologyPipeline()
     else:
         pipe = Pipeline.from_pretrained(model, dtype=dtype, **kwargs)
     if pipe.task != task:

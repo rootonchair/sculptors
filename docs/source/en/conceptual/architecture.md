@@ -81,11 +81,9 @@ classDiagram
     ImageTo3DPipeline <|-- TripoSGPipeline
     ImageTo3DPipeline <|-- Trellis2Pipeline
     Trellis2Pipeline <|-- Pixal3DPipeline
-    ImageTo3DPipeline <|-- ImageToCleanAssetPipeline
-    MeshToMeshPipeline <|-- ClassicalRetopologyPipeline
 ```
 
-`TripoSGPipeline` and `Trellis2Pipeline` also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No pipeline implements `text-to-3d` or, among the supported models, `mesh-texturing` yet.
+`TripoSGPipeline` and `Trellis2Pipeline` also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
 
 ## Models, schedulers and processors
 
@@ -115,6 +113,14 @@ classDiagram
     ProcessorMixin <|-- MeshProcessor
     ImageProcessor <|-- TripoSGImageProcessor
     ImageProcessor <|-- Trellis2ImageProcessor
+    ProcessorMixin <|-- Trellis2MeshProcessor
+    class MeshProcessor {
+        preprocess()
+        postprocess()
+    }
+    class Trellis2MeshProcessor {
+        postprocess()
+    }
 ```
 
 The image encoders, DINOv2 and DINOv3, are 🤗 Transformers models and are not in these diagrams.
@@ -149,7 +155,6 @@ classDiagram
         voxel_coords
         voxel_attrs
         resolutions
-        postprocess()
     }
     BaseOutput <|-- ImageTo3DOutput
     BaseOutput <|-- TextTo3DOutput

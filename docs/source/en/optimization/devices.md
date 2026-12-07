@@ -35,7 +35,7 @@ For TRELLIS.2, only the structure stage has been run and compared on an Apple GP
 
 ## CPU
 
-[`ClassicalRetopologyPipeline`] and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU, but that has not been timed; expect it to be much slower than an Apple GPU.
+[`MeshProcessor`] and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU, but that has not been timed; expect it to be much slower than an Apple GPU.
 
 A pipeline returns its meshes on the CPU whatever device it ran on. Move a mesh with [`Mesh.to`] for GPU work such as baking.
 
@@ -46,5 +46,5 @@ Three steps take a device of their own:
 | Step | How to set it |
 |---|---|
 | The models | `pipe.to(device)` or `pipe.enable_model_cpu_offload(device)` |
-| The export step of TRELLIS.2 and Pixal3D | The pipeline's device, or `out.postprocess(device=...)` after `output_type="raw"` |
+| The export step of TRELLIS.2 and Pixal3D | The pipeline's device, or `pipe.mesh_processor.postprocess(..., device=...)` after `output_type="raw"` |
 | The noise | The device of `generator`; keep it on the CPU for the same noise everywhere |

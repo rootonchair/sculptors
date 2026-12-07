@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from ..pipeline_utils import per_image
+from ..trellis2.mesh_processing_trellis2 import Trellis2MeshProcessor
 from ..trellis2.pipeline_trellis2 import Trellis2Output, Trellis2Pipeline
 
 DEFAULT_FOV = 0.8575560450553894  # radians; the original's default horizontal field of view
@@ -65,20 +66,11 @@ def _bilinear(points: torch.Tensor, height: int, width: int) -> Tuple[torch.Tens
 
 class Pixal3DOutput(Trellis2Output):
     """
-    Output of [`Pixal3DPipeline`]. It has the fields and the `postprocess` method of
-    [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`].
+    Output of [`Pixal3DPipeline`]. It has the fields of [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`].
 
     The model's own frame, in which `raw_meshes` are given, has the image's right as +x, its up as +y and the
     camera on +z.
     """
-
-    _pipeline_name = "Pixal3DPipeline"
-
-    @staticmethod
-    def _to_gltf_frame(v: torch.Tensor) -> torch.Tensor:
-        # the original exports through TRELLIS.2's z-up conversion and then turns the result: together, half a
-        # turn about the vertical axis
-        return torch.stack([-v[:, 0], v[:, 1], -v[:, 2]], 1)
 
 
 class Pixal3DPipeline(Trellis2Pipeline):
@@ -108,6 +100,11 @@ class Pixal3DPipeline(Trellis2Pipeline):
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
             scheduler=scheduler, background_remover=background_remover, feature_upsampler=feature_upsampler)
+        self.mesh_processor = self._mesh_processor()
+
+    @staticmethod
+    def _mesh_processor() -> Trellis2MeshProcessor:
+        return Trellis2MeshProcessor(source_frame="y_up")  # the model's frame: the image's up is +y, the camera on +z
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None, upsample: Optional[int] = None) -> dict:

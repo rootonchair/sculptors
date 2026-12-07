@@ -95,11 +95,12 @@ def test_schedulers_share_a_base_class(tmp_path):
 
 def test_processors_share_a_base_class(sphere):
     processors = exported(sc.ProcessorMixin)
-    assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor} <= set(processors)
+    assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor, sc.Trellis2MeshProcessor} <= set(processors)
     for cls in processors:
         assert cls.config_name == "preprocessor_config.json"
         assert cls.__call__ is sc.ProcessorMixin.__call__, "a processor implements preprocess; the call is the base's"
-        assert "preprocess" in {name for klass in cls.__mro__[:-3] for name in vars(klass)}
+        own = {name for klass in cls.__mro__[:-3] for name in vars(klass)}
+        assert own & {"preprocess", "postprocess"}, "a processor prepares inputs, finishes outputs, or both"
     with pytest.raises(NotImplementedError):
         sc.ProcessorMixin()()
     proc = sc.MeshProcessor(resolution=16)
@@ -109,7 +110,7 @@ def test_processors_share_a_base_class(sphere):
 
 def test_from_pretrained_takes_the_same_first_argument_everywhere():
     for fn in (sc.Pipeline.from_pretrained, sc.ModelMixin.from_pretrained, sc.ConfigMixin.from_pretrained, sc.ConfigMixin.load_config,
-               sc.AutoProcessor.from_pretrained, sc.ImageToCleanAssetPipeline.from_pretrained, sc.ClassicalRetopologyPipeline.from_pretrained):
+               sc.AutoProcessor.from_pretrained):
         assert list(inspect.signature(fn).parameters)[0] == "pretrained_model_name_or_path", fn.__qualname__
 
 

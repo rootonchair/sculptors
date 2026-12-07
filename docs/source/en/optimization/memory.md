@@ -75,11 +75,12 @@ The peak is in the sparse decoders, which upsample the shape to millions of voxe
 
 ## The export step
 
-For TRELLIS.2 and Pixal3D the export step runs on the pipeline's device. It works on a mesh of millions of triangles and on textures of `texture_size^2` texels. To run it on the CPU, ask for the raw output and call `postprocess` without a device:
+For TRELLIS.2 and Pixal3D the export step runs on the pipeline's device. It works on a mesh of millions of triangles and on textures of `texture_size^2` texels. To run it on the CPU, ask for the raw output and call the mesh processor's `postprocess` without a device:
 
 ```py
 out = pipe(image=image, output_type="raw")
-mesh = out.postprocess()      # on the CPU: no GPU memory
+raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
+mesh = pipe.mesh_processor.postprocess(*raw)      # on the CPU: no GPU memory
 ```
 
 On the CPU the export is much slower: 329 s against 47 s on CUDA for one shape exported to 100,000 faces. It is also repeatable to the bit there, which it is not on CUDA; see [Reproducibility](../using/reproducibility#the-export-step).

@@ -56,10 +56,6 @@
       title: TRELLIS.2
     - local: api/pipelines/pixal3d
       title: Pixal3D
-    - local: api/pipelines/classical_retopology
-      title: Classical retopology
-    - local: api/pipelines/image_to_clean_asset
-      title: Image to clean asset
     title: Pipelines
   - sections:
     - local: api/models/overview

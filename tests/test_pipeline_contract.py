@@ -47,7 +47,7 @@ def test_every_task_has_a_class_that_defines_its_call():
 
 def test_every_model_pipeline_is_covered():
     names = {cls.__name__ for cls in PIPELINES}
-    assert {"TripoSGPipeline", "Trellis2Pipeline", "Pixal3DPipeline", "ClassicalRetopologyPipeline", "ImageToCleanAssetPipeline",
+    assert {"TripoSGPipeline", "Trellis2Pipeline", "Pixal3DPipeline", "RemeshPipeline",
             "SparseFlowPipeline", "SparseFlowShapePipeline", "SparseFlowTexturePipeline"} <= names
     for cls in vars(sc).values():  # every exported pipeline belongs to a task
         if isinstance(cls, type) and issubclass(cls, Pipeline) and "__call__" in vars(cls):
@@ -146,7 +146,7 @@ def test_per_stage_settings(tiny_pipe, image):
 
 def test_mesh_tasks_behaviour(tiny_pipe, image, sphere):
     moved = sphere.transformed(3.0, [1.0, -2.0, 0.5])
-    out = sc.ClassicalRetopologyPipeline(sc.MeshProcessor(resolution=64))(mesh=[moved, sphere], face_count=500)
+    out = st.RemeshPipeline()(mesh=[moved, sphere], face_count=500)
     assert isinstance(out, sc.MeshOutput) and len(out.meshes) == len(out.reports) == 2
     assert torch.allclose(out.meshes[0].bounds, moved.bounds, atol=0.1)  # scale and position are kept
     low = out.meshes[1]
