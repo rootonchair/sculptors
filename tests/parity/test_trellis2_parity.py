@@ -67,7 +67,7 @@ def pipe(meta):
     if meta.get("dtype") == "native":  # the released mix: bfloat16 flow blocks, float16 decoder blocks
         flow.cast(torch.bfloat16), decoder.cast(torch.float16)
     pipe = Trellis2Pipeline(Trellis2ImageProcessor(), encoder, flow.eval(), decoder.eval(),
-                            sc.FlowMatchEulerSampler(timestep_scale=1000.0))
+                            sc.FlowMatchEulerScheduler(timestep_scale=1000.0))
     return pipe.to(meta["device"])
 
 
@@ -114,13 +114,13 @@ def test_structure_flow_call(pipe, case, meta, tol):
 @torch.no_grad()
 def test_structure_decoder(pipe, case):
     _, ref = case
-    logits = pipe.structure_decoder(ref["latents"].to(pipe.device)).cpu()
+    logits = pipe.structure_decoder(ref["latents"].to(pipe.device)).sample.cpu()
     assert rel(logits, ref["occupancy_logits"]) < 1e-2
     assert ((logits > 0) == (ref["occupancy_logits"] > 0)).float().mean() > 0.9999
 
 
 def test_structure_from_image(pipe, case, meta, tol):
-    """Image and stored noise in, occupied voxels out: preprocessing, encoder, guidance, sampler and decoder together."""
+    """Image and stored noise in, occupied voxels out: preprocessing, encoder, guidance, scheduler and decoder together."""
     i, ref = case
     early = {}
 

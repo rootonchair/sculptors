@@ -21,7 +21,7 @@ An export step then turns the decoders' output into a finished mesh.
 | | |
 |---|---|
 | Task | `image-to-3d` |
-| Components | `processor` ([`Trellis2ImageProcessor`]), `image_encoder` (`transformers.DINOv3ViTModel`), `structure_flow`, `shape_flow_512`, `shape_flow_1024`, `texture_flow_512`, `texture_flow_1024` ([`Trellis2FlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `shape_decoder`, `texture_decoder` ([`Trellis2SparseDecoder`]), `sampler` ([`FlowMatchEulerSampler`]), `background_remover` (optional) |
+| Components | `processor` ([`Trellis2ImageProcessor`]), `image_encoder` (`transformers.DINOv3ViTModel`), `structure_flow`, `shape_flow_512`, `shape_flow_1024`, `texture_flow_512`, `texture_flow_1024` ([`Trellis2FlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `shape_decoder`, `texture_decoder` ([`Trellis2SparseDecoder`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
 | Download | 15 GB, plus the DINOv3 encoder, converted on first load |

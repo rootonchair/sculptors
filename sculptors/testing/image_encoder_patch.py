@@ -8,6 +8,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
+from ..configuration_utils import register_to_config
 from ..models.modeling_utils import ModelMixin
 
 
@@ -25,6 +26,7 @@ class _Block(nn.Module):
 
 
 class PatchImageEncoder(ModelMixin):
+    @register_to_config
     def __init__(self, image_size: int = 224, patch_size: int = 16, in_channels: int = 3, dim: int = 384,
                  depth: int = 6, num_heads: int = 6):
         super().__init__()

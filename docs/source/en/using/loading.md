@@ -77,7 +77,7 @@ TRELLIS.2-4B/
 ├── texture_flow_512/
 ├── texture_flow_1024/
 ├── texture_decoder/
-└── sampler/sampler_config.json
+└── scheduler/scheduler_config.json
 ```
 
 `sculptors_index.json` plays the role of `model_index.json` in 🤗 Diffusers. It names the pipeline class and, for each component, the library and class that load it:
@@ -90,7 +90,7 @@ TRELLIS.2-4B/
     "processor": ["sculptors", "Trellis2ImageProcessor"],
     "image_encoder": ["transformers", "DINOv3ViTModel"],
     "structure_flow": ["sculptors", "Trellis2FlowTransformer"],
-    "sampler": ["sculptors", "FlowMatchEulerSampler"],
+    "scheduler": ["sculptors", "FlowMatchEulerScheduler"],
     "background_remover": null
   }
 }
@@ -115,7 +115,7 @@ A component can also be set on a loaded pipeline, since components are plain att
 
 ```py
 pipe.background_remover = remover
-pipe.sampler = sc.FlowMatchHeunSampler.from_config(pipe.sampler.config)
+pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
 ```
 
 [`Pipeline.components`] gives all of them as a dict, to build another pipeline from the same objects.

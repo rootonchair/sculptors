@@ -76,8 +76,8 @@
       title: BiRefNet
     title: Models
   - sections:
-    - local: api/samplers
-      title: Samplers
+    - local: api/schedulers
+      title: Schedulers
     - local: api/processors
       title: Processors
     - local: api/mesh

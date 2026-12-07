@@ -1,10 +1,13 @@
 # Outputs
 
-Every pipeline returns an output object: a dataclass with one field per kind of result. Outputs inherit from [`PipelineOutput`].
+Pipelines, models and schedulers all return output objects: dataclasses with one field per kind of result, which inherit from [`BaseOutput`]. Every call that returns one also takes `return_dict=False`, to return a plain tuple instead.
+
+This page covers the outputs of the pipelines. The outputs of the models are listed in the [models overview](models/overview#outputs), and [`SchedulerOutput`] with the [schedulers](schedulers).
 
 ```py
 out = pipe(image=image)
 out.meshes[0]                                        # by attribute
+out["meshes"][0]                                     # by name
 meshes, *rest = pipe(image=image, return_dict=False) # or as a tuple, meshes first
 ```
 
@@ -26,9 +29,9 @@ A model with an intermediate result of its own subclasses the task's output and 
 
 See [Outputs and export](../using/outputs_and_export) for how to use each.
 
-## PipelineOutput
+## BaseOutput
 
-[[autodoc]] PipelineOutput
+[[autodoc]] BaseOutput
     - to_tuple
 
 ## ImageTo3DOutput

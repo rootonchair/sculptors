@@ -1,7 +1,7 @@
 """Pixal3D: image -> mesh with PBR attributes, with image features aligned to the voxels.
 
 Port of ``Pixal3DImageTo3DPipeline`` and ``inference.py`` from https://github.com/TencentARC/Pixal3D (MIT).
-It is TRELLIS.2 (same decoders, same samplers, same three stages) with one change to the conditioning: every
+It is TRELLIS.2 (same decoders, same schedulers, same three stages) with one change to the conditioning: every
 voxel token also receives the image features found where that voxel lands in the picture, for a pinhole
 camera in front of the object. From the second stage on these are DINOv3 patch features concatenated with
 the same features upsampled by NAF. The generated shape therefore lines up with the input image.
@@ -100,14 +100,14 @@ class Pixal3DPipeline(Trellis2Pipeline):
 
     component_names = Trellis2Pipeline.component_names + ("feature_upsampler",)
 
-    def __init__(self, processor, image_encoder, structure_flow, structure_decoder, sampler, feature_upsampler, shape_flow_512=None,
+    def __init__(self, processor, image_encoder, structure_flow, structure_decoder, scheduler, feature_upsampler, shape_flow_512=None,
                  shape_flow_1024=None, shape_decoder=None, texture_flow_512=None, texture_flow_1024=None, texture_decoder=None,
                  background_remover=None):
         self.register_components(
             processor=processor, image_encoder=image_encoder, structure_flow=structure_flow, structure_decoder=structure_decoder,
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
-            sampler=sampler, background_remover=background_remover, feature_upsampler=feature_upsampler)
+            scheduler=scheduler, background_remover=background_remover, feature_upsampler=feature_upsampler)
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None, upsample: Optional[int] = None) -> dict:

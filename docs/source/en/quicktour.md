@@ -6,7 +6,7 @@ Before you start, [install](installation) the library with the `transformers` ex
 
 ## Generate a mesh
 
-A [`Pipeline`] bundles everything a task needs: the models, the sampler and the image processor. [`~Pipeline.from_pretrained`] reads which pipeline class a repository holds and loads its components.
+A [`Pipeline`] bundles everything a task needs: the models, the scheduler and the image processor. [`~Pipeline.from_pretrained`] reads which pipeline class a repository holds and loads its components.
 
 ```py
 import PIL.Image

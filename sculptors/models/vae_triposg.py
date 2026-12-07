@@ -6,11 +6,13 @@ Parameter names match the original checkpoint.
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 
+from ..configuration_utils import register_to_config
+from .modeling_outputs import DecoderOutput, EncoderOutput
 from .modeling_utils import ModelMixin
 from .transformer_triposg import DiTBlock
 
@@ -97,6 +99,7 @@ class TripoSGVAE(ModelMixin):
             Whether the frequencies of the positional embedding are multiplied by pi.
     """
 
+    @register_to_config
     def __init__(self, in_channels: int = 3, latent_channels: int = 64, num_attention_heads: int = 8,
                  width_encoder: int = 512, width_decoder: int = 1024, num_layers_encoder: int = 8,
                  num_layers_decoder: int = 16, embed_frequency: int = 8, embed_include_pi: bool = False):
@@ -110,7 +113,7 @@ class TripoSGVAE(ModelMixin):
 
     # -- encode ---------------------------------------------------------------
     def encode(self, surface: torch.Tensor, num_tokens: int = 2048, generator: Optional[torch.Generator] = None,
-               sample_posterior: bool = True) -> torch.Tensor:
+               sample_posterior: bool = True, return_dict: bool = True) -> Union[EncoderOutput, Tuple[torch.Tensor]]:
         """
         Encode points sampled on a surface into latent tokens.
 
@@ -127,9 +130,12 @@ class TripoSGVAE(ModelMixin):
                 The source of randomness for the subset and for sampling the posterior.
             sample_posterior (`bool`, *optional*, defaults to `True`):
                 Whether to sample from the posterior. `False` returns its mean.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`EncoderOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, num_tokens, latent_channels)`: The latent tokens.
+            [`EncoderOutput`] or `tuple`: The latent tokens, of shape `(batch_size, num_tokens, latent_channels)`:
+            as `latents`, or as the only element of a tuple.
         """
         b, n, _ = surface.shape
         c = self.in_channels
@@ -142,10 +148,11 @@ class TripoSGVAE(ModelMixin):
             return torch.cat([self.embedder(x[..., :c]), x[..., c:]], -1)
 
         mean, logvar = self.quant(self.encoder(embed(queries), embed(surface))).chunk(2, -1)
-        if not sample_posterior:
-            return mean
-        noise = torch.randn(mean.shape, generator=generator, dtype=torch.float32).to(mean)
-        return mean + torch.exp(0.5 * logvar.clamp(-30.0, 20.0)) * noise
+        latents = mean
+        if sample_posterior:
+            noise = torch.randn(mean.shape, generator=generator, dtype=torch.float32).to(mean)
+            latents = mean + torch.exp(0.5 * logvar.clamp(-30.0, 20.0)) * noise
+        return EncoderOutput(latents) if return_dict else (latents,)
 
     # -- decode ---------------------------------------------------------------
     def decode_latents(self, latents: torch.Tensor) -> torch.Tensor:
@@ -196,7 +203,8 @@ class TripoSGVAE(ModelMixin):
             out.append(-dec.proj_out(dec.norm_out(x))[..., 0].float().to(points.device))
         return torch.cat(out, 1)
 
-    def decode(self, latents: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384) -> torch.Tensor:
+    def decode(self, latents: torch.Tensor, points: torch.Tensor, chunk_size: int = 16_384, return_dict: bool = True
+               ) -> Union[DecoderOutput, Tuple[torch.Tensor]]:
         """
         Evaluate the signed field of latent tokens at points: [`~TripoSGVAE.decode_latents`] followed by
         [`~TripoSGVAE.query`].
@@ -208,8 +216,12 @@ class TripoSGVAE(ModelMixin):
                 The query points, in `[-1, 1]`.
             chunk_size (`int`, *optional*, defaults to 16384):
                 The number of points evaluated at once.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`DecoderOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, num_queries)`: The field values, negative inside.
+            [`DecoderOutput`] or `tuple`: The field values, negative inside, of shape `(batch_size, num_queries)`:
+            as `sample`, or as the only element of a tuple.
         """
-        return self.query(self.decode_latents(latents), points, chunk_size)
+        sample = self.query(self.decode_latents(latents), points, chunk_size)
+        return DecoderOutput(sample) if return_dict else (sample,)

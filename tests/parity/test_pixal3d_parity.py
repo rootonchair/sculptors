@@ -97,7 +97,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     ref = (fx["global_512"].to(device), fx["proj_ss"].to(device).transpose(1, 2).contiguous().transpose(1, 2))
     noise = fx["noise_ss"].flatten(2).transpose(1, 2).to(device)
     with pipe.on_device(flow) as m:
-        out = m(noise, t700, ref[0], grid, ref[1])
+        out = m(noise, t700, ref[0], grid, ref[1]).sample
     r["flow_ss_call_rel"] = rel(out.transpose(1, 2).reshape(fx["flow_out_ss"].shape), fx["flow_out_ss"])
     coords, latents = pipe.sample_structure(ref, 32, latents=fx["noise_ss"], callback_on_step_end=grab, **sampling("structure_sampler"))
     r["latents_ss_early_rel"] = rel(early["x"].transpose(1, 2).reshape(fx["latents_ss"].shape), fx["latents_ss_early"])
@@ -118,7 +118,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     r["proj_512_upsampled_half_rel"] = rel(ours[1][0][:, 1024:], fx["proj_512"][:, 1024:])
     ref = (fx["global_512"].to(device), fx["proj_512"][None].to(device))
     with pipe.on_device(pipe.shape_flow_512) as m:
-        out = m(fx["noise_lr"][None].to(device), t700, ref[0], coords32.to(device), ref[1])[0]
+        out = m(fx["noise_lr"][None].to(device), t700, ref[0], coords32.to(device), ref[1]).sample[0]
     r["flow_512_call_rel"] = rel(out, fx["flow_out_lr"])
     shape_sampling = sampling("shape_sampler")
     slat, _ = pipe.sample_shape(ref, coords32, latents=fx["noise_lr"], callback_on_step_end=grab, **shape_sampling)
@@ -133,7 +133,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     r["global_1024_rel"], r["proj_1024_rel"] = rel(ours[0], fx["global_1024"]), rel(ours[1][0], fx["proj_1024"])
     ref = (fx["global_1024"].to(device), fx["proj_1024"][None].to(device))
     with pipe.on_device(pipe.shape_flow_1024) as m:
-        out = m(fx["noise_hr"][None].to(device), t700, ref[0], coords_hr.to(device), ref[1])[0]
+        out = m(fx["noise_hr"][None].to(device), t700, ref[0], coords_hr.to(device), ref[1]).sample[0]
     r["flow_1024_call_rel"] = rel(out, fx["flow_out_hr"])
     high = pipe._sample_latent(pipe.shape_flow_1024, coords_hr, ref, 32, None, None, fx["noise_hr"], grab, **shape_sampling)
     r["slat_hr_early_rel"] = rel(early["x"][0], fx["slat_hr_early"])
@@ -149,7 +149,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     shape_slat = SparseTensor(torch.cat([batch, coords_hr.int()], 1).to(device), fx["slat_hr"].to(device), resolution // 16)
     shape_cond = pipe.shape_decoder.normalize(shape_slat.feats)
     with pipe.on_device(pipe.texture_flow_1024) as m:
-        out = m(torch.cat([fx["noise_tex"].to(device), shape_cond], -1)[None], t700, ref[0], coords_hr.to(device), ref[1])[0]
+        out = m(torch.cat([fx["noise_tex"].to(device), shape_cond], -1)[None], t700, ref[0], coords_hr.to(device), ref[1]).sample[0]
     r["flow_tex_call_rel"] = rel(out, fx["flow_out_tex"])
     tex = pipe.sample_texture(ref, shape_slat, latents=fx["noise_tex"], callback_on_step_end=grab, **sampling("texture_sampler"))
     r["slat_tex_early_rel"], r["slat_tex_rel"] = rel(early["x"][0], fx["slat_tex_early"]), rel(tex.feats, fx["slat_tex"])

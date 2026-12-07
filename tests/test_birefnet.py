@@ -19,8 +19,8 @@ def tiny_birefnet():
 def test_forward_and_predict_masks():
     model = tiny_birefnet()
     with torch.no_grad():
-        assert model(torch.randn(2, 3, 64, 64)).shape == (2, 1, 64, 64)
-        assert model(torch.randn(1, 3, 96, 64)).shape == (1, 1, 96, 64)  # any multiple of 32, and windows that need padding
+        assert model(torch.randn(2, 3, 64, 64)).logits.shape == (2, 1, 64, 64)
+        assert model(torch.randn(1, 3, 96, 64)).logits.shape == (1, 1, 96, 64)  # any multiple of 32, and windows that need padding
     with pytest.raises(ValueError):
         model(torch.randn(1, 3, 70, 64))
     masks = model.predict_masks([torch.rand(3, 50, 80), torch.rand(3, 200, 120)])
@@ -34,7 +34,7 @@ def test_save_and_load(tmp_path):
     loaded = sc.BiRefNet.from_pretrained(str(tmp_path))
     x = torch.randn(1, 3, 64, 64)
     with torch.no_grad():
-        assert torch.equal(model(x), loaded(x))
+        assert torch.equal(model(x).logits, loaded(x).logits)
     assert loaded.input_size == 64
 
 

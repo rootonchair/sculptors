@@ -7,7 +7,7 @@ The image-to-3D models are large: TRELLIS.2 has several flow transformers of 30 
 | TripoSG | float16, resolution 256 | 5.4 GB |
 | TripoSG | float16, resolution 512 | 6.0 GB |
 | TripoSG | float16, resolution 1024 | 12.4 GB |
-| TripoSG | float32, resolution 512 | 8.4 GB, measured before the sampler fix of 2026-12-04 |
+| TripoSG | float32, resolution 512 | 8.4 GB, measured before the surface sampling fix of 2026-12-04 |
 | TRELLIS.2 | `dtype="auto"`, offloading, `"1024_cascade"` | 3–9 GB, depending on the shape |
 | TRELLIS.2 | float32, offloading, `"1024_cascade"` | 6–12 GB |
 | TRELLIS.2 | offloading, `"1024"` | 15 GB on the one shape measured |

@@ -7,7 +7,7 @@ A pipeline repo is a folder per component plus ``sculptors_index.json``::
       "_sculptors_version": "0.1.0",
       "components": {
         "image_encoder": ["transformers", "Dinov2Model"],      # [library, class], as in diffusers' model_index.json
-        "sampler": ["sculptors", "FlowMatchEulerSampler"],
+        "scheduler": ["sculptors", "FlowMatchEulerScheduler"],
         "background_remover": null                              # optional component that is not shipped
       }
     }
@@ -27,40 +27,12 @@ import contextlib
 import importlib
 import json
 import os
-from dataclasses import dataclass, fields
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 
+from ..utils.outputs import BaseOutput  # noqa: F401
 from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_repo
-
-
-@dataclass
-class PipelineOutput:
-    """
-    Base class of every pipeline output.
-
-    An output is a dataclass with one field per kind of result. A field that the call was not asked for is
-    `None`; the name of a field never depends on `output_type`.
-
-    Examples:
-
-    ```py
-    >>> out = pipe(image=image)
-    >>> mesh = out.meshes[0]  # by attribute
-    >>> meshes, *rest = pipe(image=image, return_dict=False)  # or as a tuple, `meshes` first
-    ```
-    """
-
-    def to_tuple(self) -> Tuple:
-        """
-        Convert the output to a tuple holding every field, in the order the fields are declared.
-
-        Returns:
-            `tuple`: The values of all fields, `None` ones included. This is what a pipeline returns with
-            `return_dict=False`.
-        """
-        return tuple(getattr(self, f.name) for f in fields(self))
 
 
 def _read_index(root: str) -> Dict[str, Any]:
@@ -97,7 +69,7 @@ class Pipeline:
     """
     Base class of every pipeline.
 
-    A pipeline bundles the components one task needs (models, a sampler, a processor) and runs them in one call.
+    A pipeline bundles the components one task needs (models, a scheduler, a processor) and runs them in one call.
     [`Pipeline`] holds what all pipelines share:
 
     - loading the components from a folder or a Hub repository, and saving them ([`~Pipeline.from_pretrained`],
@@ -152,7 +124,7 @@ class Pipeline:
 
     # -- loading and saving ---------------------------------------------------
     @classmethod
-    def from_pretrained(cls, repo: str, *, dtype: Optional[torch.dtype] = None, variant: Optional[str] = None, **kwargs):
+    def from_pretrained(cls, pretrained_model_name_or_path: str, *, dtype: Optional[torch.dtype] = None, variant: Optional[str] = None, **kwargs):
         """
         Load a pipeline from a local folder or a Hub repository.
 
@@ -160,13 +132,13 @@ class Pipeline:
         specific class it loads only the components that class declares, so a repository holding several stages can
         be loaded partly.
 
-        When `repo` is the id of an original repository for which sculptors has a converter (for example
+        When `pretrained_model_name_or_path` is the id of an original repository for which sculptors has a converter (for example
         `"microsoft/TRELLIS.2-4B"`), the original weights are downloaded and converted on the first load, into
         `~/.cache/sculptors` or the folder named by the `SCULPTORS_CACHE` environment variable. Later loads read the
         converted folder.
 
         Args:
-            repo (`str` or `os.PathLike`):
+            pretrained_model_name_or_path (`str` or `os.PathLike`):
                 A local pipeline folder, the id of a Hub repository in the sculptors layout, or the id of an
                 original repository that has a converter.
             dtype (`torch.dtype` or `str`, *optional*):
@@ -192,7 +164,7 @@ class Pipeline:
             [`Pipeline`]: The pipeline, with every model in evaluation mode on the CPU.
 
         Raises:
-            `FileNotFoundError`: If `repo` has no `sculptors_index.json`.
+            `FileNotFoundError`: If the folder or repository has no `sculptors_index.json`.
             `ValueError`: If the repository lacks a component the class requires and it was not passed in.
             `TypeError`: If a keyword argument is not a component of the class.
 
@@ -212,6 +184,7 @@ class Pipeline:
         ```
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
+        repo = pretrained_model_name_or_path
         if not os.path.isdir(os.fspath(repo)):
             from ..convert import find_converter
 
@@ -299,7 +272,7 @@ class Pipeline:
     @property
     def components(self) -> Dict[str, Any]:
         """
-        `Dict[str, Any]`: The components of the pipeline by name: models, the sampler, the processor. Use it to build
+        `Dict[str, Any]`: The components of the pipeline by name: models, the scheduler, the processor. Use it to build
         another pipeline from the same components without loading them again.
 
         Examples:

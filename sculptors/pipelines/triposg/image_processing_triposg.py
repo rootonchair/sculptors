@@ -74,7 +74,7 @@ class TripoSGImageProcessor(ImageProcessor):
         top, left = (new_h - cfg["size"]) // 2, (new_w - cfg["size"]) // 2
         return out[top:top + cfg["size"], left:left + cfg["size"]]
 
-    def preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+    def _preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         cfg = self.config
         rgb, alpha = self.to_tensor(image)
         height, width = rgb.shape[1:]

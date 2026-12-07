@@ -1,4 +1,4 @@
-"""Flow-matching samplers with the diffusers scheduler contract: ``set_timesteps`` then ``step``.
+"""Flow-matching schedulers with the diffusers scheduler contract: ``set_timesteps`` then ``step``.
 
 Convention: ``x_t = (1 - t) * x_0 + t * noise`` with t going from 1 (noise) to 0
 (data), and the model predicts the velocity ``v = noise - x_0``.
@@ -10,30 +10,17 @@ Two config switches cover models trained with another convention:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Optional, Tuple, Union
 
 import torch
 
-from ..configuration_utils import ConfigMixin
+from ..configuration_utils import ConfigMixin, register_to_config
+from .scheduling_utils import SchedulerMixin, SchedulerOutput
 
 
-@dataclass
-class SamplerOutput:
+class FlowMatchEulerScheduler(SchedulerMixin, ConfigMixin):
     """
-    Output of a sampler's `step`.
-
-    Args:
-        prev_sample (`torch.Tensor`):
-            The sample at the next, less noisy timestep. Pass it to the model as the next input.
-    """
-
-    prev_sample: torch.Tensor
-
-
-class FlowMatchEulerSampler(ConfigMixin):
-    """
-    Euler sampler for flow-matching models. It has the scheduler interface of 🤗 Diffusers: `set_timesteps`,
+    Euler scheduler for flow-matching models. It has the scheduler interface of 🤗 Diffusers: `set_timesteps`,
     then one `step` per timestep.
 
     The convention is `x_t = (1 - t) * x_0 + t * noise`, with `t` going from 1 (noise) to 0 (data), and a model
@@ -51,20 +38,19 @@ class FlowMatchEulerSampler(ConfigMixin):
     Examples:
 
     ```py
-    >>> sampler = sc.FlowMatchEulerSampler(shift=3.0, timestep_scale=1000.0)
-    >>> sampler.set_timesteps(12, device="cuda")
-    >>> for t in sampler.timesteps:
-    ...     latents = sampler.step(model(latents, t, cond), t, latents).prev_sample
+    >>> scheduler = sc.FlowMatchEulerScheduler(shift=3.0, timestep_scale=1000.0)
+    >>> scheduler.set_timesteps(12, device="cuda")
+    >>> for t in scheduler.timesteps:
+    ...     latents = scheduler.step(model(latents, t, cond), t, latents).prev_sample
     ```
     """
 
-    config_name = "sampler_config.json"
     order = 1
 
+    @register_to_config
     def __init__(self, shift: float = 1.0, timestep_scale: float = 1.0, prediction: str = "velocity"):
         if prediction not in ("velocity", "data_minus_noise"):
             raise ValueError(f"unknown prediction {prediction!r}")
-        self.register_to_config(shift=shift, timestep_scale=timestep_scale, prediction=prediction)
         self.timesteps: Optional[torch.Tensor] = None
         self.sigmas: Optional[torch.Tensor] = None
         self._step_index = 0
@@ -125,7 +111,7 @@ class FlowMatchEulerSampler(ConfigMixin):
         return (1 - t) * sample + t * noise
 
     def step(self, model_output: torch.Tensor, timestep, sample: torch.Tensor, return_dict: bool = True
-             ) -> Union[SamplerOutput, Tuple[torch.Tensor]]:
+             ) -> Union[SchedulerOutput, Tuple[torch.Tensor]]:
         """
         Take one denoising step, from the current timestep of the schedule to the next.
 
@@ -136,26 +122,26 @@ class FlowMatchEulerSampler(ConfigMixin):
             model_output (`torch.Tensor`):
                 The prediction of the model at `timestep`.
             timestep (`float` or `torch.Tensor`):
-                The current timestep. It is not used: the sampler keeps its own position in the schedule.
+                The current timestep. It is not used: the scheduler keeps its own position in the schedule.
             sample (`torch.Tensor`):
                 The current sample.
             return_dict (`bool`, *optional*, defaults to `True`):
-                Whether to return a [`~samplers.flow_match.SamplerOutput`] or a tuple.
+                Whether to return a [`SchedulerOutput`] or a tuple.
 
         Returns:
-            [`~samplers.flow_match.SamplerOutput`] or `tuple`: The sample at the next timestep, as `prev_sample` or
+            [`SchedulerOutput`] or `tuple`: The sample at the next timestep, as `prev_sample` or
             as the only element of a tuple.
         """
         if self.sigmas is None:
             raise RuntimeError("call set_timesteps before step")
         prev = self._advance(sample, self._dt(self._step_index), model_output)
         self._step_index += 1
-        return SamplerOutput(prev) if return_dict else (prev,)
+        return SchedulerOutput(prev) if return_dict else (prev,)
 
 
-class FlowMatchHeunSampler(FlowMatchEulerSampler):
+class FlowMatchHeunScheduler(FlowMatchEulerScheduler):
     """
-    Heun sampler for flow-matching models: second order, with two model calls per step.
+    Heun scheduler for flow-matching models: second order, with two model calls per step.
 
     It keeps the one-`step`-per-timestep interface the way the Heun scheduler of 🤗 Diffusers does: `timesteps`
     repeats every interior time, and `step` alternates between the Euler predictor and the trapezoidal
@@ -201,14 +187,14 @@ class FlowMatchHeunSampler(FlowMatchEulerSampler):
             model_output (`torch.Tensor`):
                 The prediction of the model at `timestep`.
             timestep (`float` or `torch.Tensor`):
-                The current timestep. It is not used: the sampler keeps its own position in the schedule.
+                The current timestep. It is not used: the scheduler keeps its own position in the schedule.
             sample (`torch.Tensor`):
                 The current sample.
             return_dict (`bool`, *optional*, defaults to `True`):
-                Whether to return a [`~samplers.flow_match.SamplerOutput`] or a tuple.
+                Whether to return a [`SchedulerOutput`] or a tuple.
 
         Returns:
-            [`~samplers.flow_match.SamplerOutput`] or `tuple`: The sample to call the model with next.
+            [`SchedulerOutput`] or `tuple`: The sample to call the model with next.
         """
 
         if self.sigmas is None:
@@ -226,4 +212,4 @@ class FlowMatchHeunSampler(FlowMatchEulerSampler):
             prev = self._advance(x0, dt, 0.5 * (v0.float() + model_output.float()))
             self._first = None
             self._step_index += 1
-        return SamplerOutput(prev) if return_dict else (prev,)
+        return SchedulerOutput(prev) if return_dict else (prev,)

@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from ..utils.mesh import Mesh
-from .pipeline_utils import PipelineOutput
+from ..utils.outputs import BaseOutput
 
 
 @dataclass
-class MeshOutput(PipelineOutput):
+class MeshOutput(BaseOutput):
     """
     Output of mesh-to-mesh and mesh-texturing pipelines.
 
@@ -27,7 +27,7 @@ class MeshOutput(PipelineOutput):
 
 
 @dataclass
-class ImageTo3DOutput(PipelineOutput):
+class ImageTo3DOutput(BaseOutput):
     """
     Output of image-to-3D pipelines. A model with an intermediate result of its own subclasses this and adds a
     field for it.
@@ -46,7 +46,7 @@ class ImageTo3DOutput(PipelineOutput):
 
 
 @dataclass
-class TextTo3DOutput(PipelineOutput):
+class TextTo3DOutput(BaseOutput):
     """
     Output of text-to-3D pipelines. A model with an intermediate result of its own subclasses this and adds a
     field for it.

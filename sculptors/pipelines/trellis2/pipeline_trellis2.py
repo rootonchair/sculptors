@@ -28,7 +28,7 @@ from ...geom.uv import uv_unwrap
 from ...raster.bake import bake_voxels
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
-from ...samplers import FlowMatchEulerSampler
+from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
@@ -217,8 +217,8 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             The flow transformer of the structure stage, on a dense 16^3 grid.
         structure_decoder ([`Trellis2StructureDecoder`]):
             Decodes the structure latent to occupancy on a 64^3 grid.
-        sampler ([`FlowMatchEulerSampler`]):
-            The sampler used with every flow transformer.
+        scheduler ([`FlowMatchEulerScheduler`]):
+            The scheduler used with every flow transformer.
         shape_flow_512 ([`Trellis2FlowTransformer`], *optional*):
             The flow transformer of the shape stage at 512.
         shape_flow_1024 ([`Trellis2FlowTransformer`], *optional*):
@@ -239,20 +239,20 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     """
 
     component_names = ("processor", "image_encoder", "structure_flow", "structure_decoder", "shape_flow_512", "shape_flow_1024",
-                       "shape_decoder", "texture_flow_512", "texture_flow_1024", "texture_decoder", "sampler", "background_remover")
+                       "shape_decoder", "texture_flow_512", "texture_flow_1024", "texture_decoder", "scheduler", "background_remover")
     optional_components = ("shape_flow_512", "shape_flow_1024", "shape_decoder", "texture_flow_512", "texture_flow_1024",
                            "texture_decoder", "background_remover")
     output_types = ("mesh", "raw", "latent")
     stages = ("structure", "shape", "shape_hr", "texture")  # shape_hr: the second sampling of the cascade types
 
-    def __init__(self, processor, image_encoder, structure_flow, structure_decoder, sampler, shape_flow_512=None,
+    def __init__(self, processor, image_encoder, structure_flow, structure_decoder, scheduler, shape_flow_512=None,
                  shape_flow_1024=None, shape_decoder=None, texture_flow_512=None, texture_flow_1024=None, texture_decoder=None,
                  background_remover=None):
         self.register_components(
             processor=processor, image_encoder=image_encoder, structure_flow=structure_flow, structure_decoder=structure_decoder,
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
-            sampler=sampler, background_remover=background_remover)
+            scheduler=scheduler, background_remover=background_remover)
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None) -> torch.Tensor:
@@ -283,28 +283,29 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     def _sample(self, model, latents: torch.Tensor, cond, coords: torch.Tensor, num_inference_steps: int,
                 guidance_scale: float, guidance_rescale: float, guidance_interval: Sequence[float], shift: float,
                 callback: Optional[Callable] = None, sparse: bool = False, stage: str = "") -> torch.Tensor:
-        self.sampler.set_timesteps(num_inference_steps, device=latents.device, shift=shift)
+        self.scheduler.set_timesteps(num_inference_steps, device=latents.device, shift=shift)
         cond = cond.to(latents.device) if torch.is_tensor(cond) else tuple(c.to(latents.device) for c in cond)
 
         def run(c):  # a tuple is (image tokens, features projected onto the voxels)
-            return (model(latents, t, c, coords) if torch.is_tensor(c) else model(latents, t, c[0], coords, c[1])).to(latents.dtype)
+            out = model(latents, t, c, coords, return_dict=False) if torch.is_tensor(c) else model(latents, t, c[0], coords, c[1], return_dict=False)
+            return out[0].to(latents.dtype)
 
         # The same schedule in float64, as the original computes it. One of its values lands exactly on the edge
         # of the guidance interval (0.6 with shift 3), so float32 rounding would decide whether that step is guided.
-        # With the Euler sampler the timestep and the step size are also taken from it, which makes every step
-        # equal to the original's to the last bit; any other sampler steps on its own float32 schedule.
+        # With the Euler scheduler the timestep and the step size are also taken from it, which makes every step
+        # equal to the original's to the last bit; any other scheduler steps on its own float32 schedule.
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
-        exact = type(self.sampler) is FlowMatchEulerSampler and len(self.sampler.timesteps) == num_inference_steps
-        for i, t in enumerate(self.sampler.timesteps):
+        exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
+        for i, t in enumerate(self.scheduler.timesteps):
             sigma = sigmas[i]
             if exact:
-                t = torch.tensor([self.sampler.config["timestep_scale"] * sigma], device=latents.device, dtype=torch.float32)[0]
+                t = torch.tensor([self.scheduler.config["timestep_scale"] * sigma], device=latents.device, dtype=torch.float32)[0]
             pred = guided_velocity(run, latents, sigma, cond, guidance_scale, guidance_rescale, guidance_interval, sparse)
             if exact:
                 latents = latents - (sigma - sigmas[i + 1]) * pred
             else:
-                latents = self.sampler.step(pred, t, latents).prev_sample
+                latents = self.scheduler.step(pred, t, latents).prev_sample
             if callback is not None:
                 latents = (callback(self, stage, i, t, {"latents": latents}) or {}).get("latents", latents)
         return latents
@@ -358,7 +359,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
                                   guidance_interval, shift, callback_on_step_end, stage="structure")
         latents = tokens.transpose(1, 2).reshape(1, flow.in_channels, r, r, r)
         with self.on_device(self.structure_decoder) as decoder:
-            occupied = decoder(latents) > 0
+            occupied = decoder(latents, return_dict=False)[0] > 0
         ratio = occupied.shape[-1] // resolution
         if ratio > 1:  # a coarse voxel is occupied when any of its fine voxels is
             occupied = F.max_pool3d(occupied.float(), ratio, ratio) > 0.5
@@ -373,8 +374,8 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
         tokens = latents.to(self.device, torch.float32)[None]
         coords = coords.to(self.device)
         with self.on_device(flow) as model:
-            def call(x, t, c, xyz, *projected):
-                return model(x if concat is None else torch.cat([x, concat[None].to(x)], -1), t, c, xyz, *projected)
+            def call(x, t, c, xyz, *projected, return_dict=True):
+                return model(x if concat is None else torch.cat([x, concat[None].to(x)], -1), t, c, xyz, *projected, return_dict=return_dict)
 
             tokens = self._sample(call, tokens, cond, coords, callback=callback, sparse=True, stage=stage, **sampling)
         return tokens[0]
@@ -492,7 +493,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             decoder follows; and the decoder's raw output as a [`SparseTensor`].
         """
         with self.on_device(self.shape_decoder) as dec:
-            raw, subs = dec(slat.replace(slat.feats.to(dec.dtype)))
+            raw, subs = dec(slat.replace(slat.feats.to(dec.dtype)), return_dict=False)
         h = raw.feats.float()
         vertices, faces = flexible_dual_grid_to_mesh(
             raw.coords[:, 1:], (1 + 2 * VOXEL_MARGIN) * torch.sigmoid(h[:, 0:3]) - VOXEL_MARGIN, h[:, 3:6] > 0,
@@ -560,7 +561,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             roughness and alpha.
         """
         with self.on_device(self.texture_decoder) as dec:
-            out, _ = dec(tex_slat.replace(tex_slat.feats.to(dec.dtype)), guide_subs=subs)
+            out, _ = dec(tex_slat.replace(tex_slat.feats.to(dec.dtype)), guide_subs=subs, return_dict=False)
         return out.coords[:, 1:].cpu(), (out.feats.float() * 0.5 + 0.5).cpu()
 
     def _stage_arguments(self, pipeline_type: str, output_type: str, num_inference_steps, guidance_scale, latents,

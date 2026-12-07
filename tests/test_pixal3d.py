@@ -61,7 +61,7 @@ def test_naf_is_neighbourhood_attention_over_the_nearest_patches():
     naf = NAFUpsampler(dim=32, heads_attn=4, heads_rope=4, kernel_size=3, img_layers=1).eval()
     image, feats, size = torch.rand(1, 3, 16, 20), torch.randn(1, 8, 4, 5), (8, 10)
     with torch.no_grad():
-        out = naf(image, feats, size)
+        out = naf(image, feats, size).sample
         assert out.shape == (1, 8, 8, 10)
         # the original's formulation: keys and values copied to the output size, attention over dilated neighbours
         q, keys = naf.queries_and_keys(image, (4, 5), size)
@@ -79,7 +79,7 @@ def test_naf_is_neighbourhood_attention_over_the_nearest_patches():
         assert torch.allclose(out[0].permute(1, 2, 0), ref, atol=1e-5)
         pixels = torch.tensor([[0, 0], [7, 9], [3, 4]])
         assert torch.allclose(naf.upsample_at(image, feats, size, pixels), out[0][:, pixels[:, 0], pixels[:, 1]].T, atol=1e-6)
-        assert torch.allclose(naf(image, torch.ones(1, 8, 4, 5), size), torch.ones(1, 8, 8, 10), atol=1e-5)
+        assert torch.allclose(naf(image, torch.ones(1, 8, 4, 5), size).sample, torch.ones(1, 8, 8, 10), atol=1e-5)
     with pytest.raises(ValueError, match="multiple"):
         naf(image, feats, (9, 10))
 
@@ -93,10 +93,10 @@ def test_projected_attention_adds_per_token_features():
     coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
     x, cond, proj = torch.randn(1, 64, 8), torch.randn(1, 5, 24), torch.randn(1, 64, 16)
     with torch.no_grad():
-        out = model(x, torch.tensor(300.0), cond, coords, proj)
+        out = model(x, torch.tensor(300.0), cond, coords, proj).sample
         perm = torch.randperm(64)
-        assert torch.allclose(model(x[:, perm], torch.tensor(300.0), cond, coords[perm], proj[:, perm]), out[:, perm], atol=1e-5)
-        assert not torch.allclose(model(x, torch.tensor(300.0), cond, coords, proj.flip(1)), out, atol=1e-3)
+        assert torch.allclose(model(x[:, perm], torch.tensor(300.0), cond, coords[perm], proj[:, perm]).sample, out[:, perm], atol=1e-5)
+        assert not torch.allclose(model(x, torch.tensor(300.0), cond, coords, proj.flip(1)).sample, out, atol=1e-3)
     with pytest.raises(ValueError, match="projected_states"):
         model(x, torch.tensor(300.0), cond, coords)
     with pytest.raises(ValueError, match="projected_states"):
@@ -115,7 +115,7 @@ def test_stages_run_with_tiny_models():
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4, 32, 48), shape_flow_1024=flow(4, 4, 64, 48), shape_decoder=tiny_decoder(out_channels=7),
         texture_flow_1024=flow(8, 4, 64, 48), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
-        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0),
         feature_upsampler=NAFUpsampler(dim=32, kernel_size=3, img_layers=1).eval(),
     )
     # The tiny encoder is not a transformers model: build what ``encode_image`` returns by hand.
@@ -131,7 +131,7 @@ def test_stages_run_with_tiny_models():
     cond = pipe.project_features(fine, coords, 8, **camera)
     assert cond[1].shape == (1, coords.shape[0], 48)
     # the second half is the upsampled map read at the same points
-    dense = pipe.feature_upsampler(image, patches, (16, 16))
+    dense = pipe.feature_upsampler(image, patches, (16, 16)).sample
     points = project_voxels(coords, 8, 0.7, camera_distance(0.7), image_resolution=64)
     ref = F.grid_sample(dense, points[None, :, None], mode="bilinear", align_corners=False, padding_mode="border")[0, :, :, 0].T
     assert torch.allclose(cond[1][0, :, 24:], ref, atol=1e-5)
@@ -163,12 +163,12 @@ def test_stored_rotary_phases_survive_casts_and_are_used():
     coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
     x, cond, t = torch.randn(1, 64, 8), torch.randn(1, 5, 24), torch.tensor(300.0)
     with torch.no_grad():
-        assert torch.equal(model(x, t, cond, coords), plain(x, t, cond, coords))  # freshly made, they are the computed ones
+        assert torch.equal(model(x, t, cond, coords).sample, plain(x, t, cond, coords).sample)  # freshly made, they are the computed ones
         model.cast(torch.bfloat16).to(torch.float32)  # a dtype cast must not turn the complex table into real numbers
         plain.cast(torch.bfloat16).to(torch.float32)  # the weights are rounded by it: do the same to both
         assert model.rope_phases.dtype == torch.complex64
-        assert torch.equal(model(x, t, cond, coords), plain(x, t, cond, coords))
+        assert torch.equal(model(x, t, cond, coords).sample, plain(x, t, cond, coords).sample)
         model.rope_phases[::2].mul_(1j)  # every other token: a rotation common to all would cancel in the attention
-        assert not torch.allclose(model(x, t, cond, coords), plain(x, t, cond, coords), atol=1e-3)
+        assert not torch.allclose(model(x, t, cond, coords).sample, plain(x, t, cond, coords).sample, atol=1e-3)
         # any other set of voxels gets computed phases
-        assert torch.equal(model(x[:, :10], t, cond, coords[:10]), plain(x[:, :10], t, cond, coords[:10]))
+        assert torch.equal(model(x[:, :10], t, cond, coords[:10]).sample, plain(x[:, :10], t, cond, coords[:10]).sample)

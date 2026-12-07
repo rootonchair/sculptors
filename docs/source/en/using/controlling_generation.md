@@ -125,13 +125,13 @@ Three arguments control the result after sampling, and do not change what is gen
 
 To try several of these on one generation without sampling again, ask for the raw output and export it yourself; see [Outputs and export](outputs_and_export#export-one-generation-several-times).
 
-## The sampler
+## The scheduler
 
-The sampler is a component and can be replaced. [`FlowMatchHeunSampler`] is a second-order sampler with the same interface; it calls the model twice per step.
+The scheduler is a component and can be replaced. [`FlowMatchHeunScheduler`] is a second-order scheduler with the same interface; it calls the model twice per step.
 
 ```py
-pipe.sampler = sc.FlowMatchHeunSampler.from_config(pipe.sampler.config)
+pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
 ```
 
 > [!WARNING]
-> The pipelines are compared with their originals using the Euler sampler they were released with. TRELLIS.2 and Pixal3D reproduce the original bit for bit only with [`FlowMatchEulerSampler`].
+> The pipelines are compared with their originals using the Euler scheduler they were released with. TRELLIS.2 and Pixal3D reproduce the original bit for bit only with [`FlowMatchEulerScheduler`].

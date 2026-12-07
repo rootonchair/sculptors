@@ -13,7 +13,7 @@ From https://github.com/microsoft/TRELLIS.2 (MIT). Parameter names and layouts m
 
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -21,6 +21,8 @@ import torch.nn.functional as F
 
 from ..sparse import ops as sparse_ops
 from ..sparse.tensor import SparseTensor
+from ..configuration_utils import register_to_config
+from .modeling_outputs import DecoderOutput, SparseDecoderOutput
 from .modeling_utils import ModelMixin
 
 
@@ -84,6 +86,7 @@ class Trellis2StructureDecoder(ModelMixin):
 
     _torso = ("middle_block", "blocks")
 
+    @register_to_config
     def __init__(self, out_channels: int = 1, latent_channels: int = 8, num_res_blocks: int = 2,
                  channels: Sequence[int] = (512, 128, 32), num_res_blocks_middle: int = 2, torso_dtype: Optional[str] = None):
         super().__init__()
@@ -98,21 +101,24 @@ class Trellis2StructureDecoder(ModelMixin):
         self.blocks = nn.ModuleList(blocks)
         self.out_layer = nn.Sequential(_ChannelLayerNorm(channels[-1]), nn.SiLU(), nn.Conv3d(channels[-1], out_channels, 3, padding=1))
 
-    def forward(self, latents: torch.Tensor) -> torch.Tensor:
+    def forward(self, latents: torch.Tensor, return_dict: bool = True) -> Union[DecoderOutput, Tuple[torch.Tensor]]:
         """
         Args:
             latents (`torch.Tensor` of shape `(batch_size, latent_channels, R, R, R)`):
                 The structure latent.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`DecoderOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, 1, 4R, 4R, 4R)`: The occupancy logits in float32. A positive value
-            means the voxel is occupied.
+            [`DecoderOutput`] or `tuple`: The occupancy logits in float32, of shape `(batch_size, 1, 4R, 4R, 4R)`:
+            as `sample`, or as the only element of a tuple. A positive value means the voxel is occupied.
         """
         dtype = self.input_layer.weight.dtype
         h = self.middle_block(self.input_layer(latents.to(dtype)).to(self.torso_dtype))
         for block in self.blocks:
             h = block(h)
-        return self.out_layer(h.to(dtype))
+        sample = self.out_layer(h.to(dtype))
+        return DecoderOutput(sample) if return_dict else (sample,)
 
 
 # -- sparse decoder -------------------------------------------------------------
@@ -230,6 +236,7 @@ class Trellis2SparseDecoder(ModelMixin):
     _torso = ("blocks",)
     _torso_layers = (nn.Linear, _SubmConv3d)
 
+    @register_to_config
     def __init__(self, out_channels: int = 7, model_channels: Sequence[int] = (1024, 512, 256, 128, 64), latent_channels: int = 32,
                  num_blocks: Sequence[int] = (4, 16, 8, 4, 0), pred_subdiv: bool = True,
                  latent_mean: Optional[Sequence[float]] = None, latent_std: Optional[Sequence[float]] = None,
@@ -287,7 +294,8 @@ class Trellis2SparseDecoder(ModelMixin):
                     h = block(h)
         return h, subs
 
-    def forward(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]] = None) -> Tuple[SparseTensor, List[torch.Tensor]]:
+    def forward(self, x: SparseTensor, guide_subs: Optional[List[torch.Tensor]] = None, return_dict: bool = True
+                ) -> Union[SparseDecoderOutput, Tuple[SparseTensor, List[torch.Tensor]]]:
         """
         Args:
             x ([`SparseTensor`]):
@@ -295,13 +303,17 @@ class Trellis2SparseDecoder(ModelMixin):
             guide_subs (`List[torch.Tensor]`, *optional*):
                 The child logits of another decoder's upsampling steps, to follow in place of predicting them.
                 Required when `pred_subdiv` is `False`.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`SparseDecoderOutput`] instead of a plain tuple.
 
         Returns:
-            `tuple`: The decoded [`SparseTensor`] with `out_channels` features on the fine voxels, and the child
-            logits of every upsampling step, coarse to fine.
+            [`SparseDecoderOutput`] or `tuple`: The decoded [`SparseTensor`] with `out_channels` features on the
+            fine voxels as `sample`, and the child logits of every upsampling step, coarse to fine, as
+            `subdivisions`; or the two as a tuple.
         """
         h, subs = self._run(x, guide_subs, len(self.blocks))
-        return h.replace(self.output_layer(F.layer_norm(h.feats.float(), h.feats.shape[-1:]).to(self.output_layer.weight.dtype))), subs
+        sample = h.replace(self.output_layer(F.layer_norm(h.feats.float(), h.feats.shape[-1:]).to(self.output_layer.weight.dtype)))
+        return SparseDecoderOutput(sample, subs) if return_dict else (sample, subs)
 
     def upsample(self, x: SparseTensor, times: int) -> torch.Tensor:
         """

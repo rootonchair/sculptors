@@ -26,7 +26,7 @@ def tiny_triposg():
         transformer=sc.TripoSGTransformer(num_attention_heads=4, width=32, in_channels=8, num_layers=5, cross_attention_dim=24),
         vae=sc.TripoSGVAE(latent_channels=8, num_attention_heads=4, width_encoder=32, width_decoder=32,
                           num_layers_encoder=1, num_layers_decoder=1),
-        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0, prediction="data_minus_noise"),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0, prediction="data_minus_noise"),
     )
     for m in pipe._modules():
         m.eval()
@@ -48,10 +48,10 @@ def cutout():
     return PIL.Image.fromarray(arr, "RGBA")
 
 
-def test_sampler_data_minus_noise_reaches_data():
-    """With the exact direction x0 - noise the sampler lands on x0, and the model sees t * 1000."""
+def test_scheduler_data_minus_noise_reaches_data():
+    """With the exact direction x0 - noise the scheduler lands on x0, and the model sees t * 1000."""
     x0, noise = torch.randn(4, 3), torch.randn(4, 3)
-    s = sc.FlowMatchEulerSampler(timestep_scale=1000.0, prediction="data_minus_noise")
+    s = sc.FlowMatchEulerScheduler(timestep_scale=1000.0, prediction="data_minus_noise")
     s.set_timesteps(5)
     assert torch.allclose(s.timesteps, torch.tensor([1000.0, 800.0, 600.0, 400.0, 200.0]))
     x = noise.clone()
@@ -170,18 +170,18 @@ def test_pipeline_is_reproducible_and_roundtrips(pipe, cutout, tmp_path):
     assert index["_class_name"] == "TripoSGPipeline" and index["components"]["background_remover"] is None
     loaded = sc.Pipeline.from_pretrained(str(tmp_path))
     assert isinstance(loaded, sc.TripoSGPipeline) and isinstance(loaded.processor, sc.TripoSGImageProcessor)
-    assert loaded.sampler.config["prediction"] == "data_minus_noise"
+    assert loaded.scheduler.config["prediction"] == "data_minus_noise"
     b = loaded(generator=torch.Generator("cpu").manual_seed(3), **kwargs).latents
     assert torch.allclose(a, b, atol=1e-6)
 
 
 def test_vae_encode_decode_shapes(pipe):
     surface = torch.nn.functional.normalize(torch.randn(1, 400, 3), dim=-1)
-    latents = pipe.vae.encode(torch.cat([surface * 0.5, surface], -1), num_tokens=16, generator=torch.Generator().manual_seed(0))
+    latents = pipe.vae.encode(torch.cat([surface * 0.5, surface], -1), num_tokens=16, generator=torch.Generator().manual_seed(0)).latents
     assert latents.shape == (1, 16, 8)
     points = torch.rand(1, 70, 3) * 2 - 1
-    logits = pipe.vae.decode(latents, points, chunk_size=32)
-    assert logits.shape == (1, 70) and torch.allclose(logits, pipe.vae.decode(latents, points), atol=1e-5)
+    logits = pipe.vae.decode(latents, points, chunk_size=32).sample
+    assert logits.shape == (1, 70) and torch.allclose(logits, pipe.vae.decode(latents, points).sample, atol=1e-5)
 
 
 def test_converter_is_registered():

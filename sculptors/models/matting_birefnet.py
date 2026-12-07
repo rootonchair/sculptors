@@ -14,13 +14,15 @@ on every device.
 
 from __future__ import annotations
 
-from typing import List, Sequence, Tuple
+from typing import List, Sequence, Tuple, Union
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 from .matting_utils import BackgroundRemoverMixin
+from ..configuration_utils import register_to_config
+from .modeling_outputs import SegmentationOutput
 from .modeling_utils import ModelMixin
 
 
@@ -345,6 +347,7 @@ class BiRefNet(BackgroundRemoverMixin, ModelMixin):
             The standard deviation [`~BackgroundRemoverMixin.predict_masks`] normalises images with.
     """
 
+    @register_to_config
     def __init__(self, input_size: int = 1024, embed_dim: int = 192, depths: Sequence[int] = (2, 2, 18, 2),
                  num_heads: Sequence[int] = (6, 12, 24, 48), window_size: int = 12,
                  image_mean: Sequence[float] = (0.485, 0.456, 0.406), image_std: Sequence[float] = (0.229, 0.224, 0.225)):
@@ -358,14 +361,17 @@ class BiRefNet(BackgroundRemoverMixin, ModelMixin):
         self.squeeze_module = nn.Sequential(_DecoderBlock(sum(channels), channels[0]))
         self.decoder = _Decoder(channels)
 
-    def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:
+    def forward(self, pixel_values: torch.Tensor, return_dict: bool = True) -> Union[SegmentationOutput, Tuple[torch.Tensor]]:
         """
         Args:
             pixel_values (`torch.Tensor` of shape `(batch_size, 3, H, W)`):
                 The normalised images. `H` and `W` must be multiples of 32.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`SegmentationOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, 1, H, W)`: The foreground logits. Apply a sigmoid for a mask.
+            [`SegmentationOutput`] or `tuple`: The foreground logits, of shape `(batch_size, 1, H, W)`: as `logits`,
+            or as the only element of a tuple. Apply a sigmoid for a mask.
         """
         x = pixel_values.to(self.bb.patch_embed.proj.weight.dtype)
         if x.shape[-2] % 32 or x.shape[-1] % 32:
@@ -375,4 +381,5 @@ class BiRefNet(BackgroundRemoverMixin, ModelMixin):
         x1, x2, x3, x4 = (torch.cat([f, _resize(h, f.shape[2:])], 1) for f, h in zip(full, half))
         # The deepest map also sees the three shallower ones.
         x4 = self.squeeze_module(torch.cat([_resize(x1, x4.shape[2:]), _resize(x2, x4.shape[2:]), _resize(x3, x4.shape[2:]), x4], 1))
-        return self.decoder(x, x1, x2, x3, x4)
+        logits = self.decoder(x, x1, x2, x3, x4)
+        return SegmentationOutput(logits) if return_dict else (logits,)

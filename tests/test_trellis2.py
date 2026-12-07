@@ -32,12 +32,12 @@ def test_flow_transformer_shapes_and_position_dependence():
     coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
     x, cond = torch.randn(2, 64, 8), torch.randn(2, 5, 24)
     with torch.no_grad():
-        out = model(x, torch.tensor(300.0), cond, coords)
+        out = model(x, torch.tensor(300.0), cond, coords).sample
         assert out.shape == (2, 64, 8)
         perm = torch.randperm(64)  # tokens are a set: moving a token with its coordinate moves its output
-        assert torch.allclose(model(x[:, perm], torch.tensor(300.0), cond, coords[perm]), out[:, perm], atol=1e-5)
-        assert not torch.allclose(model(x, torch.tensor(300.0), cond, coords.flip(0)), out, atol=1e-3)
-        assert not torch.allclose(model(x, torch.tensor(900.0), cond, coords), out, atol=1e-3)
+        assert torch.allclose(model(x[:, perm], torch.tensor(300.0), cond, coords[perm]).sample, out[:, perm], atol=1e-5)
+        assert not torch.allclose(model(x, torch.tensor(300.0), cond, coords.flip(0)).sample, out, atol=1e-3)
+        assert not torch.allclose(model(x, torch.tensor(900.0), cond, coords).sample, out, atol=1e-3)
 
 
 def test_rope_depends_on_relative_position_only():
@@ -57,7 +57,7 @@ def test_structure_decoder_upsamples_four_times():
     torch.manual_seed(0)
     decoder = Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval()
     with torch.no_grad():
-        assert decoder(torch.randn(1, 8, 4, 4, 4)).shape == (1, 1, 16, 16, 16)
+        assert decoder(torch.randn(1, 8, 4, 4, 4)).sample.shape == (1, 1, 16, 16, 16)
 
 
 def test_processor_crops_to_the_object_on_black():
@@ -92,12 +92,12 @@ def test_guidance_interval_and_rescale():
     assert torch.allclose(clean(rescaled).std(), clean(model(cond)).std(), rtol=1e-4)  # full rescale restores the spread
 
 
-def test_sampler_shift_override():
-    sampler = sc.FlowMatchEulerSampler(shift=1.0, timestep_scale=1000.0)
-    sampler.set_timesteps(12, shift=3.0)
-    assert abs(float(sampler.sigmas[8]) - 0.6) < 1e-6 and float(sampler.timesteps[0]) == 1000.0
-    sampler.set_timesteps(12)
-    assert abs(float(sampler.sigmas[8]) - 1 / 3) < 1e-6
+def test_scheduler_shift_override():
+    scheduler = sc.FlowMatchEulerScheduler(shift=1.0, timestep_scale=1000.0)
+    scheduler.set_timesteps(12, shift=3.0)
+    assert abs(float(scheduler.sigmas[8]) - 0.6) < 1e-6 and float(scheduler.timesteps[0]) == 1000.0
+    scheduler.set_timesteps(12)
+    assert abs(float(scheduler.sigmas[8]) - 1 / 3) < 1e-6
 
 
 def test_structure_stage_runs_and_is_reproducible():
@@ -107,7 +107,7 @@ def test_structure_stage_runs_and_is_reproducible():
         image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=tiny_flow(),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
-        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0),
     )
     cond = torch.randn(1, 6, 24)
     steps = []
@@ -192,7 +192,7 @@ def test_full_pipeline_runs_with_tiny_models():
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4), shape_flow_1024=flow(4, 4, 64), shape_decoder=tiny_decoder(out_channels=7),
         texture_flow_512=flow(8, 4), texture_flow_1024=flow(8, 4, 64), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
-        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0),
     )
     # The tiny encoder is not a transformers model: give the stages their tokens directly.
     cond = torch.randn(1, 6, 24)
@@ -226,7 +226,7 @@ def test_call_follows_the_image_to_3d_contract(monkeypatch):
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
         shape_flow_512=flow(4, 4), shape_decoder=tiny_decoder(out_channels=7),
         texture_flow_512=flow(8, 4), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
-        sampler=sc.FlowMatchEulerSampler(timestep_scale=1000.0),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0),
     )
     cond = torch.randn(1, 6, 24)
     pipe.encode_image = lambda image, size=512, masks=None: cond  # the tiny encoder is not a transformers model
@@ -289,10 +289,10 @@ def test_half_precision_stays_inside_the_torso(tmp_path):
     coords = torch.stack(torch.meshgrid(*[torch.arange(4)] * 3, indexing="ij"), -1).reshape(-1, 3)
     x, cond = torch.randn(1, 64, 8), torch.randn(1, 5, 24)
     with torch.no_grad():
-        ref = flow(x, torch.tensor(300.0), cond, coords)
+        ref = flow(x, torch.tensor(300.0), cond, coords).sample
         flow.save_pretrained(tmp_path)
         half = Trellis2FlowTransformer.from_pretrained(str(tmp_path), dtype="auto")
-        out = half(x, torch.tensor(300.0), cond, coords)
+        out = half(x, torch.tensor(300.0), cond, coords).sample
     assert half.torso_dtype == torch.bfloat16 and half.dtype == torch.float32
     assert half.blocks[0].modulation.dtype == half.out_layer.weight.dtype == torch.float32
     assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
@@ -303,8 +303,8 @@ def test_half_precision_stays_inside_the_torso(tmp_path):
     dec = Trellis2StructureDecoder(channels=(16, 8, 4)).eval()
     latents = torch.randn(1, 8, 4, 4, 4)
     with torch.no_grad():
-        ref = dec(latents)
-        out = dec.cast(torch.float16)(latents)
+        ref = dec(latents).sample
+        out = dec.cast(torch.float16)(latents).sample
     assert dec.torso_dtype == torch.float16 and dec.input_layer.weight.dtype == dec.out_layer[2].weight.dtype == torch.float32
     assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
 

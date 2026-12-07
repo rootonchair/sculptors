@@ -6,7 +6,7 @@ The library is built on three kinds of objects:
 
 - **Pipelines** run a whole task in one call. Each belongs to a task, such as `image-to-3d`, and a task fixes the inputs, the result and the names of the arguments. Start with the [Quickstart](quicktour), then see [Image-to-3D](using/image_to_3d).
 - **Models** are the networks inside the pipelines. They are ports of the original implementations with the original parameter names, so the authors' weights load unchanged. See the [models overview](api/models/overview).
-- **Samplers and processors** are the components without weights: the [samplers](api/samplers) drive the denoising loop, and the [processors](api/processors) turn an image or a mesh into model inputs.
+- **Schedulers and processors** are the components without weights: the [schedulers](api/schedulers) drive the denoising loop, and the [processors](api/processors) turn an image or a mesh into model inputs.
 
 Results are plain [`Mesh`] objects that every pipeline accepts and returns, so the output of one task is the input of the next.
 

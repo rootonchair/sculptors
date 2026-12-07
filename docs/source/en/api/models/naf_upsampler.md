@@ -18,7 +18,7 @@ Each output pixel attends to the 9×9 patches centred on the one it falls in. Th
 import sculptors as sc
 
 naf = sc.NAFUpsampler.from_pretrained(folder, subfolder="feature_upsampler")
-fine = naf(image, features, size=(512, 512))   # image (1, 3, H, W) in [0, 1]; features (1, C, h, w)
+fine = naf(image, features, size=(512, 512)).sample   # image (1, 3, H, W) in [0, 1]; features (1, C, h, w)
 ```
 
 ## Differences from the original

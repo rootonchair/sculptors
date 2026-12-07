@@ -21,7 +21,23 @@ A port has six pieces. Each has a place in the repository.
 
 ## 1. Port the models
 
-Write each network as a subclass of [`ModelMixin`] whose `__init__` arguments are its config.
+Write each network as a subclass of [`ModelMixin`] whose `__init__` arguments are its config, and decorate `__init__` with [`register_to_config`]. A model without the decorator is refused when its class is defined.
+
+```py
+from sculptors import ModelMixin, TransformerOutput, register_to_config
+
+class MyTransformer(ModelMixin):
+    @register_to_config
+    def __init__(self, in_channels: int = 64, num_layers: int = 12):
+        super().__init__()
+        ...
+
+    def forward(self, hidden_states, timestep, encoder_hidden_states, return_dict: bool = True):
+        sample = ...
+        return TransformerOutput(sample) if return_dict else (sample,)
+```
+
+- **Return an output object** from `forward`, and from `encode` and `decode` if the model has them, with `return_dict=False` giving a plain tuple. Use the classes listed in the [models overview](../api/models/overview#outputs), or add one that inherits from [`BaseOutput`].
 
 - **Keep the original's parameter names and layouts**, so that the released weights load with `strict=True` and no key mapping. This is the single most useful rule: a strict load is the first test of a port.
 - **One file per architecture family**, with its building blocks in the file.
@@ -33,22 +49,27 @@ Write each network as a subclass of [`ModelMixin`] whose `__init__` arguments ar
 A converter turns the original repository into a pipeline folder. Register it for the original's id, and [`Pipeline.from_pretrained`] will run it on the first load.
 
 ```py
-from sculptors.convert import converted_cache_dir, register_converter
+from sculptors.convert import (converted_cache_dir, is_converted, register_converter, start_conversion,
+                               write_index, write_model_config)
 
 @register_converter("org/original-model")
 def convert(repo_id, **hub_kwargs):
     output_dir = converted_cache_dir(repo_id)
-    ...  # write a config per model, link the weight files, write sculptors_index.json last
+    if is_converted(output_dir):  # finished, and in the current layout
+        return output_dir
+    start_conversion(output_dir)
+    ...  # write_model_config per model, link the weight files
+    write_index(output_dir, "MyPipeline", repo_id, components)  # last
     return output_dir
 ```
 
 - It must be deterministic and must not change a tensor.
-- Write the index last: its presence marks a finished conversion.
+- Write the index last: its presence marks a finished conversion. It records the layout version, and a folder converted with another layout is converted again on the next load.
 - Accept a local path as the source, for machines without access to the Hub.
 
 ## 3. Write the processor
 
-The processor reproduces the original's preprocessing exactly: how the object is cropped, what background it is put on, which resampling filter is used, how it is normalised. Small differences here change the result more than anything else. Compare its output with the original's pixel for pixel before going further.
+Subclass [`ProcessorMixin`], or [`ImageProcessor`] for an image model, and implement `preprocess`: one input or a list in, a [`BatchFeature`] out. The processor reproduces the original's preprocessing exactly: how the object is cropped, what background it is put on, which resampling filter is used, how it is normalised. Small differences here change the result more than anything else. Compare its output with the original's pixel for pixel before going further.
 
 ## 4. Write the pipeline
 

@@ -87,7 +87,7 @@ class Trellis2ImageProcessor(ImageProcessor):
         arr = np.asarray(pil.crop((cx - half, cy - half, cx + half, cy + half))).astype(np.float32) / 255
         return PIL.Image.fromarray((arr[..., :3] * arr[..., 3:4] * 255).astype(np.uint8))
 
-    def preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None, size: Optional[int] = None
+    def _preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None, size: Optional[int] = None
                    ) -> Tuple[torch.Tensor, torch.Tensor]:
         cfg = self.config
         size = size or cfg["size"]
@@ -96,7 +96,7 @@ class Trellis2ImageProcessor(ImageProcessor):
         mean, std = torch.tensor(cfg["image_mean"]).view(3, 1, 1), torch.tensor(cfg["image_std"]).view(3, 1, 1)
         return (pixels - mean) / std, (pixels.amax(0) > 0).float()
 
-    def __call__(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt",
+    def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt",
                  size: Optional[int] = None) -> BatchFeature:
         """
         Process one image or a batch.
@@ -124,5 +124,5 @@ class Trellis2ImageProcessor(ImageProcessor):
             masks = [masks]
         if len(masks) != len(images):
             raise ValueError(f"got {len(images)} image(s) and {len(masks)} mask(s)")
-        pixels, alphas = zip(*(self.preprocess(im, m, size) for im, m in zip(images, masks)))
+        pixels, alphas = zip(*(self._preprocess(im, m, size) for im, m in zip(images, masks)))
         return BatchFeature(pixel_values=torch.stack(pixels), masks=torch.stack(alphas))

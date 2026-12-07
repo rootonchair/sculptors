@@ -13,6 +13,8 @@ import torch
 import torch.nn as nn
 
 from ..sparse import SparseCrossAttention, SparseSelfAttention, SparseTensor, coord_embedding, sinusoidal_embedding
+from ..configuration_utils import register_to_config
+from ..models.modeling_outputs import TransformerOutput
 from ..models.modeling_utils import ModelMixin
 
 
@@ -45,6 +47,7 @@ class _DenseBlock(nn.Module):
 class StructureFlowTransformer(ModelMixin):
     """Velocity model over a dense (B, C, R, R, R) grid; R is small (8-16)."""
 
+    @register_to_config
     def __init__(self, resolution: int = 16, in_channels: int = 1, dim: int = 384, context_dim: int = 384,
                  depth: int = 6, num_heads: int = 6):
         super().__init__()
@@ -55,14 +58,15 @@ class StructureFlowTransformer(ModelMixin):
         self.norm_out = nn.LayerNorm(dim)
         self.proj_out = nn.Linear(dim, in_channels)
 
-    def forward(self, sample: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor) -> torch.Tensor:
+    def forward(self, sample: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor, return_dict: bool = True):
         b, c, r = sample.shape[0], sample.shape[1], sample.shape[-1]
         grid = torch.stack(torch.meshgrid(*[torch.arange(r, device=sample.device)] * 3, indexing="ij"), -1).reshape(-1, 3)
         x = self.proj_in(sample.flatten(2).transpose(1, 2))
         x = x + coord_embedding(grid, self.dim).to(x.dtype)[None] + self.time_embed(timestep.expand(b))[:, None]
         for block in self.blocks:
             x = block(x, encoder_hidden_states)
-        return self.proj_out(self.norm_out(x)).transpose(1, 2).reshape(b, c, r, r, r)
+        out = self.proj_out(self.norm_out(x)).transpose(1, 2).reshape(b, c, r, r, r)
+        return TransformerOutput(out) if return_dict else (out,)
 
 
 class _SparseBlock(nn.Module):
@@ -86,6 +90,7 @@ class SparseFlowTransformer(ModelMixin):
     other block (Swin style) for larger voxel counts.
     """
 
+    @register_to_config
     def __init__(self, in_channels: int = 8, dim: int = 384, context_dim: int = 384, depth: int = 6,
                  num_heads: int = 6, attn_mode: str = "full", window_size: int = 8):
         super().__init__()
@@ -99,10 +104,11 @@ class SparseFlowTransformer(ModelMixin):
         self.norm_out = nn.LayerNorm(dim)
         self.proj_out = nn.Linear(dim, in_channels)
 
-    def forward(self, sample: SparseTensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor) -> SparseTensor:
+    def forward(self, sample: SparseTensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor, return_dict: bool = True):
         t = self.time_embed(timestep.expand(sample.batch_size))[sample.coords[:, 0].long()]
         pos = coord_embedding(sample.coords[:, 1:], self.dim).to(sample.dtype)
         x = sample.replace(self.proj_in(sample.feats) + pos + t)
         for block in self.blocks:
             x = block(x, encoder_hidden_states)
-        return x.replace(self.proj_out(self.norm_out(x.feats)))
+        out = x.replace(self.proj_out(self.norm_out(x.feats)))
+        return TransformerOutput(out) if return_dict else (out,)

@@ -27,7 +27,7 @@ For TripoSG, which has no recorded release precision, pass `torch.float16`:
 | | float16 | float32 |
 |---|---|---|
 | Time per sampling step | 0.16 s | 1.4 s |
-| Surface extraction at 512 | 1.1 s | 18–33 s, measured before the sampler fix of 2026-12-04 |
+| Surface extraction at 512 | 1.1 s | 18–33 s, measured before the surface sampling fix of 2026-12-04 |
 
 ## What a call costs
 

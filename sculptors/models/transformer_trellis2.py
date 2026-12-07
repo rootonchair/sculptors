@@ -11,12 +11,14 @@ the parameter names match both original checkpoints.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..configuration_utils import register_to_config
+from .modeling_outputs import TransformerOutput
 from .modeling_utils import ModelMixin
 
 
@@ -195,6 +197,7 @@ class Trellis2FlowTransformer(ModelMixin):
 
     _torso = ("blocks",)
 
+    @register_to_config
     def __init__(self, resolution: int = 16, in_channels: int = 8, out_channels: int = 8, model_channels: int = 1536,
                  cond_channels: int = 1024, num_blocks: int = 30, num_heads: int = 12, mlp_ratio: float = 5.3334,
                  torso_dtype: Optional[str] = None, proj_channels: Optional[int] = None, stored_phases: bool = False):
@@ -222,7 +225,8 @@ class Trellis2FlowTransformer(ModelMixin):
         return self
 
     def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
-                coords: torch.Tensor, projected_states: Optional[torch.Tensor] = None) -> torch.Tensor:
+                coords: torch.Tensor, projected_states: Optional[torch.Tensor] = None, return_dict: bool = True
+                ) -> Union[TransformerOutput, Tuple[torch.Tensor]]:
         """
         Args:
             hidden_states (`torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`):
@@ -236,9 +240,12 @@ class Trellis2FlowTransformer(ModelMixin):
             projected_states (`torch.Tensor` of shape `(batch_size, num_tokens, proj_channels)`, *optional*):
                 The image features at each token's projection into the image. Required by, and only by, a model
                 built with `proj_channels`.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`TransformerOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, num_tokens, out_channels)`: The predicted velocity.
+            [`TransformerOutput`] or `tuple`: The predicted velocity, of shape `(batch_size, num_tokens,
+            out_channels)`: as `sample`, or as the only element of a tuple.
         """
         if (projected_states is None) != (self.proj_channels is None):
             raise ValueError("projected_states is required by, and only by, a model with proj_channels")
@@ -252,4 +259,5 @@ class Trellis2FlowTransformer(ModelMixin):
         projected = None if projected_states is None else projected_states.to(torso)
         for block in self.blocks:
             x = block(x, mod, context, phases, projected)
-        return self.out_layer(F.layer_norm(x.float(), x.shape[-1:]).to(dtype))
+        sample = self.out_layer(F.layer_norm(x.float(), x.shape[-1:]).to(dtype))
+        return TransformerOutput(sample) if return_dict else (sample,)

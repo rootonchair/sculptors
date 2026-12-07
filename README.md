@@ -17,15 +17,15 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Sparse backend | Reference backend: submanifold and strided conv, down/up-sampling, reference-guided subdivide, full / windowed / serialized self-attention, cross-attention; backend registry and `set_backend` | Accelerated backends (spconv, FlexGEMM, fVDB, flash-attention) |
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
-| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
+| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
 | Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `ClassicalRetopologyPipeline` (no weights), the composite `ImageToCleanAssetPipeline`, `sculptors.pipeline(task)`; one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun samplers, `sculptors.eval` metrics, `sculptors serve`, 119 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 141 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
 | Model | Task | Licence (code and weights) | Weights | Checked against the original |
 | --- | --- | --- | --- | --- |
-| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, sampler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
+| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, scheduler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
 | TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
 | Pixal3D | image → mesh + PBR attributes on voxels, aligned with the image | MIT; DINOv3 as above; the NAF upsampler is Apache-2.0 | `TencentARC/Pixal3D` (single-view files), converted on first load | Conditioning, the four flow models and their samplings on 5 inputs, on CUDA in float32 and in the released half-precision mix. Decoders are TRELLIS.2's files |
@@ -96,7 +96,7 @@ Speed, 2048 tokens, guidance on:
 | | Per sampling step | Extraction at 512 | Peak memory |
 | --- | --- | --- | --- |
 | RTX PRO 6000, float16 | 0.16 s | 0.5 s at 256, 1.1 s at 512, 4.3 s at 1024 | 5.4 GB at 256, 6.0 GB at 512, 12.4 GB at 1024 |
-| RTX PRO 6000, float32 | 1.4 s | 18–33 s at 512, measured before the sampler fix of 2026-12-04 | 8.4 GB, likewise |
+| RTX PRO 6000, float32 | 1.4 s | 18–33 s at 512, measured before the surface sampling fix of 2026-12-04 | 8.4 GB, likewise |
 | Apple M-series laptop (24 GB), float32 | 7 s | 180 s (100 s at 256) | |
 
 On CUDA the lattice is built and queried on the GPU; it gives the same mesh as the CPU path (vertices within 1e-6). Elsewhere it is built on the CPU.
@@ -305,7 +305,7 @@ Sparse conv and attention are tested against dense `Conv3d` and SDPA to 1e-5. `e
 
 ## Adding a model
 
-TripoSG is the worked example. Model classes with a config (`ModelMixin`), a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
+TripoSG is the worked example. Model classes with a config (`ModelMixin`, `@register_to_config`) that return output objects, a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
 
 ## Tests
 

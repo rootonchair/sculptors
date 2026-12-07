@@ -4,7 +4,7 @@ Port of https://github.com/VAST-AI-Research/TripoSG (MIT). A rectified-flow
 transformer denoises a set of 2048 latent tokens conditioned on DINOv2 image
 tokens; the VAE decodes the tokens to an SDF that is queried on a lattice.
 
-The network, sampler and preprocessing follow the original. Surface extraction
+The network, scheduler and preprocessing follow the original. Surface extraction
 is the library's own (``sample_field`` + surface nets): the original uses a
 compiled dual marching cubes, so meshes agree in shape, not vertex for vertex.
 """
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from ...geom.extract import extract_surface
 from ...geom.field import sample_field
 from ...geom.simplify import decimate
-from ...samplers.guidance import classifier_free_guidance
+from ...schedulers.guidance import classifier_free_guidance
 from ...utils.sdf import SDFGrid
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
@@ -68,21 +68,21 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
             The flow transformer that denoises the latent tokens.
         vae ([`TripoSGVAE`]):
             Decodes latent tokens to a signed distance field that can be queried at any point.
-        sampler ([`FlowMatchEulerSampler`]):
-            The sampler used with `transformer`.
+        scheduler ([`FlowMatchEulerScheduler`]):
+            The scheduler used with `transformer`.
         background_remover ([`BackgroundRemoverMixin`], *optional*):
             Gives images without an alpha channel their object mask, for example [`BiRefNet`]. Without it, pass
             RGBA cut-outs.
     """
 
-    component_names = ("processor", "image_encoder", "transformer", "vae", "sampler", "background_remover")
+    component_names = ("processor", "image_encoder", "transformer", "vae", "scheduler", "background_remover")
     optional_components = ("background_remover",)
     output_types = ("mesh", "sdf", "latent")
     stages = ("shape",)
 
-    def __init__(self, processor, image_encoder, transformer, vae, sampler, background_remover=None):
+    def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
-                                 sampler=sampler, background_remover=background_remover)
+                                 scheduler=scheduler, background_remover=background_remover)
 
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,
@@ -212,14 +212,14 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
         if latents is None:
             latents = randn_tensor((batch, num_tokens, self.transformer.in_channels), generator, device, cond.dtype)
         latents = latents.to(device, cond.dtype)
-        self.sampler.set_timesteps(num_inference_steps, device=device)
+        self.scheduler.set_timesteps(num_inference_steps, device=device)
         with self.on_device(self.transformer) as model:
-            for i, t in enumerate(self.sampler.timesteps):
-                pred = model(torch.cat([latents] * 2) if guided else latents, t, cond)
+            for i, t in enumerate(self.scheduler.timesteps):
+                pred = model(torch.cat([latents] * 2) if guided else latents, t, cond, return_dict=False)[0]
                 if guided:
                     uncond, pred = pred.chunk(2)
                     pred = classifier_free_guidance(pred, uncond, guidance_scale)
-                latents = self.sampler.step(pred, t, latents).prev_sample
+                latents = self.scheduler.step(pred, t, latents).prev_sample
                 if callback_on_step_end is not None:
                     out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)

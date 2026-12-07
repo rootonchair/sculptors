@@ -8,12 +8,14 @@ The blocks in this file are also the building blocks of the TripoSG VAE.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..configuration_utils import register_to_config
+from .modeling_outputs import TransformerOutput
 from .modeling_utils import ModelMixin
 
 
@@ -174,6 +176,7 @@ class TripoSGTransformer(ModelMixin):
             The number of channels of the image tokens.
     """
 
+    @register_to_config
     def __init__(self, num_attention_heads: int = 16, width: int = 2048, in_channels: int = 64, num_layers: int = 21,
                  cross_attention_dim: int = 1024):
         super().__init__()
@@ -187,19 +190,22 @@ class TripoSGTransformer(ModelMixin):
         self.norm_out = nn.LayerNorm(width)
         self.proj_out = nn.Linear(width, in_channels)
 
-    def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor) -> torch.Tensor:
+    def forward(self, hidden_states: torch.Tensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
+                return_dict: bool = True) -> Union[TransformerOutput, Tuple[torch.Tensor]]:
         """
         Args:
             hidden_states (`torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`):
                 The noisy latent tokens.
             timestep (`torch.Tensor`):
-                The timestep on the sampler's 0 to 1000 scale: a scalar, or one value per sample.
+                The timestep on the scheduler's 0 to 1000 scale: a scalar, or one value per sample.
             encoder_hidden_states (`torch.Tensor` of shape `(batch_size, sequence_length, cross_attention_dim)`):
                 The image tokens.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`TransformerOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`: The predicted flow direction, which
-            for this model is data minus noise.
+            [`TransformerOutput`] or `tuple`: The predicted flow direction, which for this model is data minus
+            noise, of shape `(batch_size, num_tokens, in_channels)`: as `sample`, or as the only element of a tuple.
         """
         n = hidden_states.shape[1]
         timestep = torch.as_tensor(timestep, device=hidden_states.device).reshape(-1).expand(hidden_states.shape[0])
@@ -210,4 +216,5 @@ class TripoSGTransformer(ModelMixin):
             x = block(x, encoder_hidden_states, skip=skips.pop() if layer > half else None)
             if layer < half:
                 skips.append(x)
-        return self.proj_out(self.norm_out(x)[:, -n:])
+        sample = self.proj_out(self.norm_out(x)[:, -n:])
+        return TransformerOutput(sample) if return_dict else (sample,)

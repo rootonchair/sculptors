@@ -39,7 +39,7 @@ def test_network(model, i):
     """Same preprocessed pixels in, same logits out."""
     ref = load_file(os.path.join(FIXTURES, f"case_{i}.safetensors"))
     with torch.no_grad():
-        logits = model(ref["pixel_values"].to(model.device)).float().cpu()
+        logits = model(ref["pixel_values"].to(model.device)).logits.float().cpu()
     assert float((logits - ref["logits"]).norm() / ref["logits"].norm()) < 1e-3
     assert ((logits > 0) == (ref["logits"] > 0)).float().mean() > 0.9999
 

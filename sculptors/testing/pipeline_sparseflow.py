@@ -1,7 +1,7 @@
 """SparseFlow: dummy pipelines for the test suite. Not a model, and no trained weights exist for it.
 
 A small two-stage sparse flow architecture built from the library's own blocks. It gives the loader, the
-samplers, the server and the contract test (``tests/test_pipeline_contract.py``) pipelines of each task to
+schedulers, the server and the contract test (``tests/test_pipeline_contract.py``) pipelines of each task to
 run without downloading anything, and is the reference implementation of each task's call contract:
 
 - ``SparseFlowShapePipeline``: image-to-3D with a denoising loop.
@@ -25,7 +25,7 @@ from ..pipelines.image_conditioning import ImageConditionMixin
 from ..pipelines.outputs import ImageTo3DOutput, MeshOutput
 from ..pipelines.pipeline_utils import ImageTo3DPipeline, MeshTexturingPipeline, Pipeline, per_stage
 from ..raster.bake import bake_texture
-from ..samplers.guidance import classifier_free_guidance
+from ..schedulers.guidance import classifier_free_guidance
 from ..sparse import SparseTensor, sample_sparse_field
 from ..utils.mesh import Material, Mesh
 from ..utils.sdf import SDFGrid
@@ -51,21 +51,21 @@ class _SparseFlowBase(ImageConditionMixin, Pipeline):
                 callback_on_step_end: Optional[Callback], stage: str):
         """The sampling loop, shared by dense and sparse stages. ``latents`` is a Tensor or a SparseTensor."""
         sparse = isinstance(latents, SparseTensor)
-        self.sampler.set_timesteps(num_inference_steps, device=self.device)
+        self.scheduler.set_timesteps(num_inference_steps, device=self.device)
         uncond = torch.zeros_like(cond)
         with self.on_device(model):
-            for i, t in enumerate(self.sampler.timesteps):
-                v = model(latents, t, cond)
+            for i, t in enumerate(self.scheduler.timesteps):
+                v = model(latents, t, cond, return_dict=False)[0]
                 if guidance_scale != 1.0:
-                    v_uncond = model(latents, t, uncond)
+                    v_uncond = model(latents, t, uncond, return_dict=False)[0]
                     if sparse:
                         v = v.replace(classifier_free_guidance(v.feats, v_uncond.feats, guidance_scale))
                     else:
                         v = classifier_free_guidance(v, v_uncond, guidance_scale)
                 if sparse:
-                    latents = latents.replace(self.sampler.step(v.feats, t, latents.feats).prev_sample)
+                    latents = latents.replace(self.scheduler.step(v.feats, t, latents.feats).prev_sample)
                 else:
-                    latents = self.sampler.step(v, t, latents).prev_sample
+                    latents = self.scheduler.step(v, t, latents).prev_sample
                 if callback_on_step_end is not None:
                     out = callback_on_step_end(self, stage, i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
@@ -75,14 +75,14 @@ class _SparseFlowBase(ImageConditionMixin, Pipeline):
 class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
     """Image -> mesh."""
 
-    component_names = ("processor", "image_encoder", "structure_flow", "latent_flow", "shape_vae", "sampler",
+    component_names = ("processor", "image_encoder", "structure_flow", "latent_flow", "shape_vae", "scheduler",
                        "background_remover")
     output_types = ("mesh", "sdf", "latent")
     stages = ("structure", "shape")
 
-    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, sampler, background_remover=None):
+    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, scheduler, background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
-                                 latent_flow=latent_flow, shape_vae=shape_vae, sampler=sampler,
+                                 latent_flow=latent_flow, shape_vae=shape_vae, scheduler=scheduler,
                                  background_remover=background_remover)
 
     @torch.no_grad()
@@ -143,7 +143,7 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
 
         # Decode to a sparse SDF and extract the surface.
         with self.on_device(self.shape_vae) as vae:
-            sdf = vae.decode(slat)
+            sdf = vae.decode(slat, return_dict=False)[0]
         bounds = torch.tensor([[-1.0] * 3, [1.0] * 3])  # the common frame of finished meshes
         grids = []
         for b in range(batch):
@@ -162,13 +162,13 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
 class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
     """Mesh + reference image -> the same mesh with a material (new UVs when it has none, baked PBR maps)."""
 
-    component_names = ("processor", "image_encoder", "texture_flow", "texture_decoder", "sampler", "background_remover")
+    component_names = ("processor", "image_encoder", "texture_flow", "texture_decoder", "scheduler", "background_remover")
     output_types = ("mesh", "latent")
     stages = ("texture",)
 
-    def __init__(self, processor, image_encoder, texture_flow, texture_decoder, sampler, background_remover=None):
+    def __init__(self, processor, image_encoder, texture_flow, texture_decoder, scheduler, background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, texture_flow=texture_flow,
-                                 texture_decoder=texture_decoder, sampler=sampler, background_remover=background_remover)
+                                 texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     @staticmethod
     def voxelize_surface(mesh: Mesh, resolution: int) -> torch.Tensor:
@@ -231,7 +231,7 @@ class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
             return SparseFlowTextureOutput(latents=slat) if return_dict else (None, None, slat)
 
         with self.on_device(self.texture_decoder) as dec:
-            pbr = dec(slat)
+            pbr = dec(slat, return_dict=False)[0]
         pbr = pbr.replace(pbr.feats.float()).to("cpu")
         results = []
         for b, m in enumerate(meshes):
@@ -254,15 +254,15 @@ class SparseFlowPipeline(_SparseFlowBase, ImageTo3DPipeline):
     """Image -> textured mesh in one call: the shape pipeline followed by the texture pipeline."""
 
     component_names = ("processor", "image_encoder", "structure_flow", "latent_flow", "shape_vae",
-                       "texture_flow", "texture_decoder", "sampler", "background_remover")
+                       "texture_flow", "texture_decoder", "scheduler", "background_remover")
     output_types = ("mesh", "latent")
     stages = ("structure", "shape", "texture")
 
-    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, texture_flow, texture_decoder, sampler,
+    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, texture_flow, texture_decoder, scheduler,
                  background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
                                  latent_flow=latent_flow, shape_vae=shape_vae, texture_flow=texture_flow,
-                                 texture_decoder=texture_decoder, sampler=sampler, background_remover=background_remover)
+                                 texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     # The two stages as stand-alone pipelines sharing this pipeline's components.
     @property

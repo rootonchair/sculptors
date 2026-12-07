@@ -17,7 +17,7 @@ A rectified-flow transformer denoises a set of 2048 latent tokens conditioned on
 | | |
 |---|---|
 | Task | `image-to-3d` |
-| Components | `processor` ([`TripoSGImageProcessor`]), `image_encoder` (`transformers.Dinov2Model`), `transformer` ([`TripoSGTransformer`]), `vae` ([`TripoSGVAE`]), `sampler` ([`FlowMatchEulerSampler`]), `background_remover` (optional) |
+| Components | `processor` ([`TripoSGImageProcessor`]), `image_encoder` (`transformers.Dinov2Model`), `transformer` ([`TripoSGTransformer`]), `vae` ([`TripoSGVAE`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
 | Stages | `shape`: 50 steps, guidance scale 7.0 |
 | `output_type` | `"mesh"`, `"sdf"`, `"latent"` |
 | Download | 8 GB, converted on first load |
@@ -100,7 +100,7 @@ With 2048 tokens and guidance on:
 | Device and precision | Per sampling step | Extraction at 512 | Peak memory |
 |---|---|---|---|
 | RTX PRO 6000, float16 | 0.16 s | 0.5 s at 256, 1.1 s at 512, 4.3 s at 1024 | 5.4 GB at 256, 6.0 GB at 512, 12.4 GB at 1024 |
-| RTX PRO 6000, float32 | 1.4 s | 18–33 s at 512, measured before the sampler fix of 2026-12-04 | 8.4 GB, likewise |
+| RTX PRO 6000, float32 | 1.4 s | 18–33 s at 512, measured before the surface sampling fix of 2026-12-04 | 8.4 GB, likewise |
 | Apple M-series laptop with 24 GB, float32 | 7 s | 180 s at 512, 100 s at 256, measured before the same fix | not measured |
 
 The float16 figures are for one image, measured alone in a fresh process; sampling by itself peaks at 4.0 GB and the rest is the extraction lattice. A whole default call took 5.0 s at resolution 512 and 4.1 s at 256.

@@ -74,9 +74,9 @@ def main() -> None:
             tokens = pipe.image_encoder(ref["pixel_values"].to(device, dtype)).last_hidden_state
             r["image_tokens_rel"] = rel(tokens, ref["image_embeds"])
             out = pipe.transformer(ref["noise"].to(device, dtype), torch.tensor(meta["dit_timestep"], device=device, dtype=dtype),
-                                   ref["image_embeds"].to(device, dtype))
+                                   ref["image_embeds"].to(device, dtype)).sample
             r["transformer_call_rel"] = rel(out, ref["dit_out"])
-            field = pipe.vae.decode(ref["latents"].to(device, dtype), ref["points"])
+            field = pipe.vae.decode(ref["latents"].to(device, dtype), ref["points"]).sample
             r["vae_field_rel"] = rel(field, ref["logits"])
             r["vae_field_sign_agreement"] = float(((field.cpu() > 0) == (ref["logits"] > 0)).float().mean())
 
@@ -98,7 +98,7 @@ def main() -> None:
         r["latents_early_rel"] = rel(early["latents"], ref["latents_early"])
         r["latents_final_rel"] = rel(latents, ref["latents"])
         with torch.no_grad():
-            field = pipe.vae.decode(latents, ref["points"]).cpu()
+            field = pipe.vae.decode(latents, ref["points"]).sample.cpu()
         r["final_shape_sign_agreement"] = float(((field > 0) == (ref["logits"] > 0)).float().mean())
 
         mesh_path = os.path.join(args.fixtures, f"mesh_{i}.npz")

@@ -25,7 +25,7 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
     the optional matting component (also random).
     """
     from ..processors import ImageProcessor
-    from ..samplers import FlowMatchEulerSampler
+    from ..schedulers import FlowMatchEulerScheduler
 
     torch.manual_seed(seed)
     dim = 48
@@ -38,7 +38,7 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
         texture_flow=SparseFlowTransformer(in_channels=4, dim=dim, context_dim=dim, depth=1, num_heads=4,
                                            attn_mode="windowed", window_size=4),
         texture_decoder=SparsePBRDecoder(latent_channels=4, channels=16, num_blocks=1),
-        sampler=FlowMatchEulerSampler(),
+        scheduler=FlowMatchEulerScheduler(),
         background_remover=PatchMattingModel(input_size=32, channels=8, depth=2) if background_remover else None,
     )
     for m in pipe._modules():

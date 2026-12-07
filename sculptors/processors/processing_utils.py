@@ -45,7 +45,58 @@ class BatchFeature(dict):
 
 
 class ProcessorMixin(ConfigMixin):
+    """
+    Base class of every processor, as `BaseImageProcessor` is in 🤗 Transformers.
+
+    A processor turns raw inputs into the tensors a model was trained on. It holds a config and no weights, saved
+    as `preprocessor_config.json`. A subclass implements [`~ProcessorMixin.preprocess`], which takes one input or
+    a list and returns a [`BatchFeature`]; calling the processor calls it.
+
+    Class attributes:
+
+    - **config_name** (`str`) -- The file the config is saved to, `preprocessor_config.json`.
+
+    Examples:
+
+    ```py
+    >>> import sculptors as sc
+
+    >>> processor = sc.AutoProcessor.from_pretrained(folder)
+    >>> inputs = processor(images=image)  # the same as processor.preprocess(images=image)
+    >>> inputs.pixel_values.shape
+    ```
+    """
+
     config_name = "preprocessor_config.json"
+
+    def __call__(self, *args, **kwargs) -> BatchFeature:
+        """
+        Process one input or a batch: [`~ProcessorMixin.preprocess`].
+
+        Args:
+            args, kwargs:
+                The arguments of the processor's `preprocess`: `images` for an image processor, `meshes` for a
+                mesh processor, and its own settings.
+
+        Returns:
+            [`BatchFeature`]: The model inputs.
+        """
+        return self.preprocess(*args, **kwargs)
+
+    def preprocess(self, *args, **kwargs) -> BatchFeature:
+        """
+        Process one input or a batch. Implemented by every processor.
+
+        Args:
+            args, kwargs:
+                The inputs, named `images` by an image processor and `meshes` by a mesh processor, followed by the
+                processor's own arguments. Every processor takes `return_tensors`, of which only `"pt"` is
+                supported.
+
+        Returns:
+            [`BatchFeature`]: The model inputs, batched.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement preprocess")
 
     @staticmethod
     def _check_return_tensors(return_tensors: Optional[str]) -> None:
@@ -65,13 +116,13 @@ class AutoProcessor:
     """
 
     @staticmethod
-    def from_pretrained(repo: str, subfolder: Optional[str] = None, **kwargs):
+    def from_pretrained(pretrained_model_name_or_path: str, subfolder: Optional[str] = None, **kwargs):
         """
         Load a processor from a local folder or a Hub repository. The class is read from the `_class_name` entry of
         its `preprocessor_config.json`.
 
         Args:
-            repo (`str`):
+            pretrained_model_name_or_path (`str` or `os.PathLike`):
                 A local folder or the id of a Hub repository.
             subfolder (`str`, *optional*):
                 The folder holding the config. By default the root of the repository is tried, then `processor`.
@@ -91,7 +142,7 @@ class AutoProcessor:
 
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         name = ProcessorMixin.config_name
-        root = resolve_repo(repo, allow_patterns=[name, f"*/{name}"], **hub_kwargs)
+        root = resolve_repo(pretrained_model_name_or_path, allow_patterns=[name, f"*/{name}"], **hub_kwargs)
         candidates = [subfolder] if subfolder is not None else ["", "processor"]
         for sub in candidates:
             path = os.path.join(root, sub, name)
@@ -102,4 +153,4 @@ class AutoProcessor:
                 if cls is None:
                     raise ValueError(f"unknown processor class {config['_class_name']!r}")
                 return cls.from_config(config, **kwargs)
-        raise FileNotFoundError(f"no {name} found in {repo!r}")
+        raise FileNotFoundError(f"no {name} found in {str(pretrained_model_name_or_path)!r}")

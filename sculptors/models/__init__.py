@@ -2,6 +2,7 @@
 
 from .matting_birefnet import BiRefNet
 from .matting_utils import BackgroundRemoverMixin
+from .modeling_outputs import DecoderOutput, EncoderOutput, SegmentationOutput, SparseDecoderOutput, TransformerOutput, UpsamplerOutput
 from .modeling_utils import ModelMixin
 from .transformer_trellis2 import Trellis2FlowTransformer
 from .transformer_triposg import TripoSGTransformer

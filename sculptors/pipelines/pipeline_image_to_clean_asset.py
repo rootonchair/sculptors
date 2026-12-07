@@ -41,12 +41,12 @@ class ImageToCleanAssetPipeline(ImageTo3DPipeline):
         self.register_components(base=base, retopology=retopology or ClassicalRetopologyPipeline(), texture=texture)
 
     @classmethod
-    def from_pretrained(cls, repo: str, *, retopology: Optional[Pipeline] = None, texture: Optional[Pipeline] = None, **kwargs):
+    def from_pretrained(cls, pretrained_model_name_or_path: str, *, retopology: Optional[Pipeline] = None, texture: Optional[Pipeline] = None, **kwargs):
         """
         Load the base pipeline from a repository and wrap it.
 
         Args:
-            repo (`str`):
+            pretrained_model_name_or_path (`str` or `os.PathLike`):
                 The repository or folder of the image-to-3D pipeline.
             retopology ([`MeshToMeshPipeline`], *optional*):
                 The retopology pipeline. Defaults to [`ClassicalRetopologyPipeline`].
@@ -58,7 +58,7 @@ class ImageToCleanAssetPipeline(ImageTo3DPipeline):
         Returns:
             [`ImageToCleanAssetPipeline`]
         """
-        return cls(Pipeline.from_pretrained(repo, **kwargs), retopology, texture)
+        return cls(Pipeline.from_pretrained(pretrained_model_name_or_path, **kwargs), retopology, texture)
 
     def save_pretrained(self, save_directory: str, **kwargs) -> None:
         """Saves the base pipeline; the other components are passed again at load time."""

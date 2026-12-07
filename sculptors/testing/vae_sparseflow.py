@@ -14,6 +14,8 @@ import torch
 import torch.nn as nn
 
 from ..sparse import SparseConv3d, SparseGroupNorm, SparseSubdivide, SparseTensor
+from ..configuration_utils import register_to_config
+from ..models.modeling_outputs import DecoderOutput
 from ..models.modeling_utils import ModelMixin
 
 
@@ -32,6 +34,7 @@ class _ResBlock(nn.Module):
 
 
 class SparseSDFVAE(ModelMixin):
+    @register_to_config
     def __init__(self, latent_channels: int = 8, channels: int = 64, num_levels: int = 2, sdf_scale: float = 1.0):
         super().__init__()
         self.latent_channels, self.num_levels, self.sdf_scale = latent_channels, num_levels, sdf_scale
@@ -63,7 +66,7 @@ class SparseSDFVAE(ModelMixin):
             mean = mean + torch.exp(0.5 * logvar.clamp(-30, 20)) * noise
         return x.replace(mean), x.replace(logvar)
 
-    def decode(self, latent: SparseTensor, reference: Optional[SparseTensor] = None) -> SparseTensor:
+    def decode(self, latent: SparseTensor, reference: Optional[SparseTensor] = None, return_dict: bool = True):
         """Latents -> (N, 1) SDF values at ``resolution * downsample_factor``.
 
         Every voxel is split in eight per level. ``reference`` (the fine-level
@@ -80,24 +83,27 @@ class SparseSDFVAE(ModelMixin):
                 ref = torch.unique(ref, dim=0)
             x = self.dec_blocks[i + 1](conv(up(x, ref)))
         out = self.dec_out(x)
-        return out.replace(out.feats * self.sdf_scale)
+        out = out.replace(out.feats * self.sdf_scale)
+        return DecoderOutput(out) if return_dict else (out,)
 
-    def forward(self, sdf: SparseTensor) -> SparseTensor:
-        return self.decode(self.encode(sdf)[0], reference=sdf)
+    def forward(self, sdf: SparseTensor, return_dict: bool = True):
+        return self.decode(self.encode(sdf)[0], reference=sdf, return_dict=return_dict)
 
 
 class SparsePBRDecoder(ModelMixin):
     """Texture latents -> per-voxel PBR attributes in [0, 1]: RGB, metallic, roughness."""
 
+    @register_to_config
     def __init__(self, latent_channels: int = 8, channels: int = 64, num_blocks: int = 2):
         super().__init__()
         self.conv_in = SparseConv3d(latent_channels, channels)
         self.blocks = nn.ModuleList(_ResBlock(channels) for _ in range(num_blocks))
         self.conv_out = SparseConv3d(channels, 5)
 
-    def forward(self, latent: SparseTensor) -> SparseTensor:
+    def forward(self, latent: SparseTensor, return_dict: bool = True):
         x = self.conv_in(latent)
         for block in self.blocks:
             x = block(x)
         out = self.conv_out(x)
-        return out.replace(torch.sigmoid(out.feats.float()))
+        out = out.replace(torch.sigmoid(out.feats.float()))
+        return DecoderOutput(out) if return_dict else (out,)

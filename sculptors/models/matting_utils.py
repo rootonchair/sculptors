@@ -51,9 +51,9 @@ class BackgroundRemoverMixin:
         # Antialiased like the PIL resize these models are trained and used with; it only matters when shrinking.
         batch = torch.cat([F.interpolate(im[None, :3].float().to(param.device), size=size, mode="bilinear", align_corners=False,
                                          antialias=True) for im in images])
-        logits = self((batch - mean) / std).float()
+        logits = self((batch - mean) / std, return_dict=False)[0].float()
         return [torch.sigmoid(F.interpolate(logits[i : i + 1], size=im.shape[1:], mode="bilinear", align_corners=False))[0, 0].cpu()
                 for i, im in enumerate(images)]
 
-    def forward(self, pixel_values: torch.Tensor) -> torch.Tensor:  # pragma: no cover - set by the model
+    def forward(self, pixel_values: torch.Tensor, return_dict: bool = True):  # pragma: no cover - set by the model
         raise NotImplementedError

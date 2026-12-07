@@ -45,22 +45,22 @@ class ClassicalRetopologyPipeline(MeshToMeshPipeline):
         self.register_components(processor=processor or MeshProcessor(resolution=256))
 
     @classmethod
-    def from_pretrained(cls, repo=None, **kwargs):
+    def from_pretrained(cls, pretrained_model_name_or_path=None, **kwargs):
         """
-        Build the pipeline. It has no weights, so `repo` is optional.
+        Build the pipeline. It has no weights, so `pretrained_model_name_or_path` is optional.
 
         Args:
-            repo (`str`, *optional*):
+            pretrained_model_name_or_path (`str` or `os.PathLike`, *optional*):
                 A folder or repository holding a saved processor config. Without it a default pipeline is returned.
             kwargs (keyword arguments, *optional*):
-                A `processor` to use, or arguments of [`Pipeline.from_pretrained`] when `repo` is given.
+                A `processor` to use, or arguments of [`Pipeline.from_pretrained`] when `pretrained_model_name_or_path` is given.
 
         Returns:
             [`ClassicalRetopologyPipeline`]
         """
-        if repo is None:
+        if pretrained_model_name_or_path is None:
             return cls(**{k: v for k, v in kwargs.items() if k in cls.component_names})
-        return super().from_pretrained(repo, **kwargs)
+        return super().from_pretrained(pretrained_model_name_or_path, **kwargs)
 
     @torch.no_grad()
     def __call__(

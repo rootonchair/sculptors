@@ -12,8 +12,8 @@ import os
 import urllib.request
 from typing import Optional
 
-from ..utils.hub_utils import INDEX_NAME, library_version, resolve_repo
-from . import converted_cache_dir, register_converter
+from ..utils.hub_utils import resolve_repo
+from . import converted_cache_dir, is_converted, register_converter, start_conversion, write_index
 from .trellis2 import _MODELS, _convert_components
 
 REPO_ID = "TencentARC/Pixal3D"
@@ -47,10 +47,9 @@ def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf
     from ..pipelines.trellis2 import Trellis2ImageProcessor
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
-        with open(os.path.join(output_dir, "structure_flow", "config.json")) as f:
-            if "stored_phases" in json.load(f):  # folders converted before the key existed are written again
-                return output_dir
+    if is_converted(output_dir):
+        return output_dir
+    start_conversion(output_dir)
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
@@ -58,15 +57,9 @@ def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf
     components = _convert_components(args, src, output_dir, models, link_encoder, **hub_kwargs)
     convert_naf(os.path.join(output_dir, "feature_upsampler"), naf_checkpoint)
     Trellis2ImageProcessor(crop_scale=1.1).save_pretrained(os.path.join(output_dir, "processor"))
-    index = {
-        "_class_name": "Pixal3DPipeline",
-        "_sculptors_version": library_version(),
-        "_converted_from": REPO_ID,
-        "components": {"processor": ["sculptors", "Trellis2ImageProcessor"], **components,
-                       "feature_upsampler": ["sculptors", "NAFUpsampler"], "background_remover": None},
-    }
-    with open(os.path.join(output_dir, INDEX_NAME), "w") as f:  # written last: its presence marks a finished conversion
-        json.dump(index, f, indent=2)
+    write_index(output_dir, "Pixal3DPipeline", REPO_ID,
+                {"processor": ["sculptors", "Trellis2ImageProcessor"], **components,
+                 "feature_upsampler": ["sculptors", "NAFUpsampler"], "background_remover": None})
     return output_dir
 
 

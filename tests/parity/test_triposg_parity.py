@@ -79,20 +79,20 @@ def test_image_tokens(pipe, case):
 def test_transformer_call(pipe, case, meta, tol):
     _, ref = case
     out = pipe.transformer(ref["noise"].to(pipe.device), torch.tensor(meta["dit_timestep"], device=pipe.device),
-                           ref["image_embeds"].to(pipe.device))
+                           ref["image_embeds"].to(pipe.device)).sample
     assert rel(out, ref["dit_out"]) < tol[0]
 
 
 @torch.no_grad()
 def test_vae_field(pipe, case, tol):
     _, ref = case
-    field = pipe.vae.decode(ref["latents"].to(pipe.device), ref["points"])
+    field = pipe.vae.decode(ref["latents"].to(pipe.device), ref["points"]).sample
     assert rel(field, ref["logits"]) < tol[1]
     assert ((field.cpu() > 0) == (ref["logits"] > 0)).float().mean() > tol[2]
 
 
 def test_sampling_from_image(pipe, case, meta, tol):
-    """Image and stored noise in, latents out: preprocessing, encoder, guidance and sampler together.
+    """Image and stored noise in, latents out: preprocessing, encoder, guidance and scheduler together.
 
     Compared tightly after the first steps. Sampling amplifies rounding differences (a 1e-6 change of
     the noise grows to a few percent over 10 steps), so the end of the loop is compared by the shape
@@ -110,5 +110,5 @@ def test_sampling_from_image(pipe, case, meta, tol):
                    callback_on_step_end=grab).latents
     assert rel(early["latents"], ref["latents_early"]) < tol[3]
     with torch.no_grad():
-        field = pipe.vae.decode(latents, ref["points"]).cpu()
+        field = pipe.vae.decode(latents, ref["points"]).sample.cpu()
     assert ((field > 0) == (ref["logits"] > 0)).float().mean() > tol[4]

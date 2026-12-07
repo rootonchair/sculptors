@@ -1,0 +1,122 @@
+"""The base classes every component is built on, as in diffusers and transformers: one for models, one for
+schedulers, one for processors, one for outputs, and one config mechanism under all of them."""
+
+import copy
+import inspect
+import json
+import os
+
+import pytest
+import torch
+
+import sculptors as sc
+import sculptors.testing as st
+from sculptors.convert import LAYOUT_VERSION, is_converted, write_index
+from sculptors.testing.transformer_sparseflow import StructureFlowTransformer
+
+
+def exported(base):
+    return sorted({cls for module in (sc, st) for cls in vars(module).values()
+                   if isinstance(cls, type) and issubclass(cls, base) and cls is not base}, key=lambda cls: cls.__name__)
+
+
+def test_config_is_frozen_and_read_by_attribute():
+    scheduler = sc.FlowMatchEulerScheduler(shift=3.0)
+    assert isinstance(scheduler.config, sc.FrozenDict)
+    assert scheduler.config.shift == scheduler.config["shift"] == 3.0 and scheduler.config.timestep_scale == 1.0  # defaults too
+    with pytest.raises(TypeError):
+        scheduler.config["shift"] = 1.0
+    with pytest.raises(TypeError):
+        scheduler.config.shift = 1.0
+    assert copy.deepcopy(scheduler).config == scheduler.config
+
+
+@pytest.mark.parametrize("cls", exported(sc.ModelMixin), ids=lambda cls: cls.__name__)
+def test_every_model_is_a_config_object(cls):
+    assert issubclass(cls, sc.ConfigMixin) and cls.config_name == "config.json"
+    assert getattr(cls.__init__, "_registers_config", False)
+    for name in ("forward", "encode", "decode"):  # a call that returns an output can return a tuple instead
+        if name in vars(cls):
+            assert "return_dict" in inspect.signature(getattr(cls, name)).parameters or cls.__name__ in ("PatchImageEncoder", "SparseSDFVAE"), name
+
+
+def test_model_config_round_trip(tmp_path):
+    model = StructureFlowTransformer(resolution=4, dim=32, context_dim=32, depth=1, num_heads=2)
+    assert model.config.dim == 32 and model.config.in_channels == 1  # arguments and defaults
+    model.save_pretrained(tmp_path)
+    with open(tmp_path / "config.json") as f:
+        saved = json.load(f)
+    assert saved["_class_name"] == "StructureFlowTransformer" and saved["dim"] == 32 and "_sculptors_version" in saved
+    loaded = StructureFlowTransformer.from_pretrained(tmp_path)
+    assert loaded.config == model.config
+    x, t, cond = torch.randn(1, 1, 4, 4, 4), torch.tensor([0.5]), torch.randn(1, 3, 32)
+    with torch.no_grad():
+        out = loaded(x, t, cond)
+        assert isinstance(out, sc.TransformerOutput) and isinstance(out, sc.BaseOutput)
+        as_tuple = loaded(x, t, cond, return_dict=False)
+    assert isinstance(as_tuple, tuple) and torch.equal(as_tuple[0], out.sample)
+    assert torch.equal(out[0], out.sample) and torch.equal(out["sample"], out.sample)  # by position and by name
+    with torch.no_grad():
+        assert torch.allclose(out.sample, model.eval()(x, t, cond).sample, atol=1e-6)  # the weights came back
+
+    model.save_pretrained(tmp_path, variant="fp16")
+    assert os.path.isfile(tmp_path / "model.fp16.safetensors")
+
+
+def test_a_model_must_register_its_config():
+    with pytest.raises(TypeError, match="register_to_config"):
+        class Undecorated(sc.ModelMixin):
+            def __init__(self, dim: int = 4):
+                super().__init__()
+
+
+def test_schedulers_share_a_base_class(tmp_path):
+    schedulers = exported(sc.SchedulerMixin)
+    assert {sc.FlowMatchEulerScheduler, sc.FlowMatchHeunScheduler} <= set(schedulers)
+    for cls in schedulers:
+        assert issubclass(cls, sc.ConfigMixin) and cls.config_name == "scheduler_config.json"
+    base = sc.SchedulerMixin()
+    for call in (lambda: base.set_timesteps(2), lambda: base.step(None, 0, None), lambda: base.scale_noise(None, 0, None)):
+        with pytest.raises(NotImplementedError):
+            call()
+
+    euler = sc.FlowMatchEulerScheduler(shift=3.0, timestep_scale=1000.0)
+    euler.save_pretrained(tmp_path)
+    assert os.path.isfile(tmp_path / "scheduler_config.json")
+    heun = sc.FlowMatchHeunScheduler.from_config(sc.FlowMatchEulerScheduler.from_pretrained(tmp_path).config)
+    assert heun.config == euler.config and heun.order == 2
+    euler.set_timesteps(2)
+    sample = torch.randn(1, 4)
+    out = euler.step(torch.ones(1, 4), euler.timesteps[0], sample)
+    assert isinstance(out, sc.SchedulerOutput) and isinstance(out, sc.BaseOutput)
+    euler.set_timesteps(2)
+    assert torch.equal(euler.step(torch.ones(1, 4), euler.timesteps[0], sample, return_dict=False)[0], out.prev_sample)
+
+
+def test_processors_share_a_base_class(sphere):
+    processors = exported(sc.ProcessorMixin)
+    assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor} <= set(processors)
+    for cls in processors:
+        assert cls.config_name == "preprocessor_config.json"
+        assert cls.__call__ is sc.ProcessorMixin.__call__, "a processor implements preprocess; the call is the base's"
+        assert "preprocess" in {name for klass in cls.__mro__[:-3] for name in vars(klass)}
+    with pytest.raises(NotImplementedError):
+        sc.ProcessorMixin()()
+    proc = sc.MeshProcessor(resolution=16)
+    called, direct = proc(meshes=sphere), proc.preprocess(meshes=sphere)
+    assert isinstance(called, sc.BatchFeature) and torch.equal(called.sdf.feats, direct.sdf.feats)
+
+
+def test_from_pretrained_takes_the_same_first_argument_everywhere():
+    for fn in (sc.Pipeline.from_pretrained, sc.ModelMixin.from_pretrained, sc.ConfigMixin.from_pretrained, sc.ConfigMixin.load_config,
+               sc.AutoProcessor.from_pretrained, sc.ImageToCleanAssetPipeline.from_pretrained, sc.ClassicalRetopologyPipeline.from_pretrained):
+        assert list(inspect.signature(fn).parameters)[0] == "pretrained_model_name_or_path", fn.__qualname__
+
+
+def test_a_folder_converted_with_another_layout_is_converted_again(tmp_path):
+    assert not is_converted(str(tmp_path))
+    with open(tmp_path / "sculptors_index.json", "w") as f:  # as written before the layout had a version
+        json.dump({"_class_name": "TripoSGPipeline", "components": {"sampler": ["sculptors", "FlowMatchEulerSampler"]}}, f)
+    assert not is_converted(str(tmp_path))
+    write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {})
+    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 2

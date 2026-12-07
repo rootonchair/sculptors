@@ -1,6 +1,6 @@
 # Pipelines
 
-Pipelines run a whole task in one call. A pipeline bundles the components the task needs, which may be several independently trained models, a sampler and a processor, and loads them from one folder.
+Pipelines run a whole task in one call. A pipeline bundles the components the task needs, which may be several independently trained models, a scheduler and a processor, and loads them from one folder.
 
 All pipelines are built from the base [`Pipeline`] class, which provides loading, saving and device handling. A pipeline loaded with [`~Pipeline.from_pretrained`] is detected from the repository's index, and its components are passed to the `__init__` of the pipeline class.
 

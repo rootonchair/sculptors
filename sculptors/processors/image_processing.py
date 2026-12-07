@@ -85,7 +85,7 @@ class ImageProcessor(ProcessorMixin):
             raise TypeError(f"unsupported image type {type(image).__name__}")
         return arr[:3], (arr[3] if arr.shape[0] == 4 else None)
 
-    def preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+    def _preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Process one image.
 
@@ -128,7 +128,7 @@ class ImageProcessor(ProcessorMixin):
         mean, std = torch.tensor(cfg["image_mean"]).view(3, 1, 1), torch.tensor(cfg["image_std"]).view(3, 1, 1)
         return (rgb - mean) / std, alpha
 
-    def __call__(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt") -> BatchFeature:
+    def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt") -> BatchFeature:
         """
         Process one image or a batch.
 
@@ -153,5 +153,5 @@ class ImageProcessor(ProcessorMixin):
             masks = [masks]
         if len(masks) != len(images):
             raise ValueError(f"got {len(images)} image(s) and {len(masks)} mask(s)")
-        pixels, alphas = zip(*(self.preprocess(im, m) for im, m in zip(images, masks)))
+        pixels, alphas = zip(*(self._preprocess(im, m) for im, m in zip(images, masks)))
         return BatchFeature(pixel_values=torch.stack(pixels), masks=torch.stack(alphas))

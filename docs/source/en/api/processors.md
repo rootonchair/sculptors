@@ -34,7 +34,7 @@ inputs.pixel_values.shape   # (1, 3, size, size), normalised
 inputs.masks.shape          # (1, size, size)
 ```
 
-Every processor returns a [`BatchFeature`], a dict whose entries are also attributes.
+All processors inherit from [`ProcessorMixin`], as image processors in 🤗 Transformers inherit from `BaseImageProcessor`. A processor implements `preprocess`, which takes one input or a list and returns a [`BatchFeature`], a dict whose entries are also attributes. Calling the processor calls `preprocess`.
 
 [`Trellis2ImageProcessor`] takes `size` in the call, because TRELLIS.2 is conditioned on the image at two sizes. Its [`~Trellis2ImageProcessor.prepare`] returns the cropped image before the resize, to see what the encoder is given.
 
@@ -47,10 +47,15 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
 [[autodoc]] AutoProcessor
     - from_pretrained
 
+## ProcessorMixin
+
+[[autodoc]] ProcessorMixin
+    - __call__
+    - preprocess
+
 ## ImageProcessor
 
 [[autodoc]] ImageProcessor
-    - __call__
     - preprocess
     - to_tensor
     - as_list
@@ -58,18 +63,17 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
 ## TripoSGImageProcessor
 
 [[autodoc]] TripoSGImageProcessor
-    - __call__
+    - preprocess
 
 ## Trellis2ImageProcessor
 
 [[autodoc]] Trellis2ImageProcessor
-    - __call__
+    - preprocess
     - prepare
 
 ## MeshProcessor
 
 [[autodoc]] MeshProcessor
-    - __call__
     - preprocess
 
 ## BatchFeature

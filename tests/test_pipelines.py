@@ -15,32 +15,32 @@ import torch
 import sculptors as sc
 import sculptors.testing as st
 from sculptors import Mesh
-from sculptors.samplers import FlowMatchEulerSampler, FlowMatchHeunSampler
+from sculptors.schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler
 from sculptors.serve import make_server
 
 STEPS = dict(num_inference_steps=3)
 
 
-# -- samplers ----------------------------------------------------------------
-@pytest.mark.parametrize("cls,steps,tol", [(FlowMatchEulerSampler, 200, 2e-2), (FlowMatchHeunSampler, 20, 2e-3)])
-def test_samplers_integrate_known_ode(cls, steps, tol):
+# -- schedulers ----------------------------------------------------------------
+@pytest.mark.parametrize("cls,steps,tol", [(FlowMatchEulerScheduler, 200, 2e-2), (FlowMatchHeunScheduler, 20, 2e-3)])
+def test_schedulers_integrate_known_ode(cls, steps, tol):
     """dx/dt = x has the solution x(0) = x(1) / e; Heun must be far more accurate per model call."""
-    sampler = cls()
-    sampler.set_timesteps(steps)
+    scheduler = cls()
+    scheduler.set_timesteps(steps)
     x = torch.ones(3)
-    for t in sampler.timesteps:
-        x = sampler.step(x.clone(), t, x).prev_sample
+    for t in scheduler.timesteps:
+        x = scheduler.step(x.clone(), t, x).prev_sample
     assert torch.allclose(x, torch.full((3,), float(np.exp(-1))), atol=tol)
 
 
-def test_sampler_schedule_and_config(tmp_path):
-    s = FlowMatchEulerSampler(shift=3.0)
+def test_scheduler_schedule_and_config(tmp_path):
+    s = FlowMatchEulerScheduler(shift=3.0)
     s.set_timesteps(10)
     assert s.sigmas[0] == 1 and s.sigmas[-1] == 0 and len(s.timesteps) == 10
     assert (s.sigmas[:-1] > s.sigmas[1:]).all()
     s.save_pretrained(str(tmp_path))
-    assert FlowMatchEulerSampler.from_pretrained(str(tmp_path)).config == {"shift": 3.0, "timestep_scale": 1.0, "prediction": "velocity"}
-    h = FlowMatchHeunSampler()
+    assert FlowMatchEulerScheduler.from_pretrained(str(tmp_path)).config == {"shift": 3.0, "timestep_scale": 1.0, "prediction": "velocity"}
+    h = FlowMatchHeunScheduler()
     h.set_timesteps(10)
     assert len(h.timesteps) == 19  # two model calls per step except the last
     noise, data = torch.randn(4), torch.randn(4)
@@ -110,10 +110,10 @@ def test_sdf_vae_roundtrip_shapes(sphere):
     vae = st.SparseSDFVAE(latent_channels=4, channels=16, num_levels=2).eval()
     latent, logvar = vae.encode(inputs.sdf)
     assert latent.resolution == 8 and latent.feats.shape[1] == 4 and logvar.feats.shape == latent.feats.shape
-    recon = vae.decode(latent, reference=inputs.sdf)
+    recon = vae.decode(latent, reference=inputs.sdf).sample
     assert recon.resolution == 32
     assert torch.equal(torch.unique(recon.coords, dim=0), torch.unique(inputs.sdf.coords, dim=0))  # same band
-    assert vae.decode(latent).feats.shape[0] == len(latent) * 64
+    assert vae.decode(latent).sample.feats.shape[0] == len(latent) * 64
 
 
 # -- pipelines ------------------------------------------------------------------
@@ -160,7 +160,7 @@ def test_batch_of_images(tiny_pipe, image, gen):
 
 def test_from_pretrained_roundtrip(tiny_pipe, tiny_repo, image):
     index = json.load(open(f"{tiny_repo}/sculptors_index.json"))
-    assert index["_class_name"] == "SparseFlowPipeline" and index["components"]["sampler"] == ["sculptors", "FlowMatchEulerSampler"]
+    assert index["_class_name"] == "SparseFlowPipeline" and index["components"]["scheduler"] == ["sculptors", "FlowMatchEulerScheduler"]
     assert index["components"]["background_remover"] is None and pipe_has_no_remover(tiny_repo)
     pipe = sc.Pipeline.from_pretrained(tiny_repo)
     assert isinstance(pipe, st.SparseFlowPipeline)
@@ -332,7 +332,7 @@ def test_component_from_another_repo(tiny_pipe, image, tmp_path):
     loaded = st.SparseFlowShapePipeline.from_pretrained(str(repo))
     assert isinstance(loaded.image_encoder, transformers.Dinov2Model) and not loaded.image_encoder.training
     assert torch.equal(run(loaded).vertices, run(shape).vertices)
-    index["components"]["sampler"] = ["sculptors", "FlowMatchEulerSampler", str(encoder)]
+    index["components"]["scheduler"] = ["sculptors", "FlowMatchEulerScheduler", str(encoder)]
     path.write_text(json.dumps(index))
     with pytest.raises(ValueError, match="only models"):
         st.SparseFlowShapePipeline.from_pretrained(str(repo))
@@ -344,7 +344,7 @@ def test_index_rejects_unknown_library(tiny_repo, tmp_path):
     shutil.copytree(tiny_repo, tmp_path / "repo")
     path = tmp_path / "repo" / "sculptors_index.json"
     index = json.load(open(path))
-    index["components"]["sampler"] = ["os", "system"]
+    index["components"]["scheduler"] = ["os", "system"]
     path.write_text(json.dumps(index))
     with pytest.raises(ValueError, match="can only come from"):
         sc.Pipeline.from_pretrained(str(tmp_path / "repo"))

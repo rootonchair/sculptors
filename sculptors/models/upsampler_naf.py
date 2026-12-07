@@ -10,12 +10,14 @@ evaluated at chosen pixels only, which is all Pixal3D needs.
 from __future__ import annotations
 
 import math
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..configuration_utils import register_to_config
+from .modeling_outputs import UpsamplerOutput
 from .modeling_utils import ModelMixin
 
 
@@ -99,6 +101,7 @@ class NAFUpsampler(ModelMixin):
             The number of blocks of each of the two image encoders.
     """
 
+    @register_to_config
     def __init__(self, dim: int = 256, heads_attn: int = 4, heads_rope: int = 4, kernel_size: int = 9, rope_base: float = 100.0,
                  img_layers: int = 2):
         super().__init__()
@@ -198,7 +201,8 @@ class NAFUpsampler(ModelMixin):
         queries, keys = self.queries_and_keys(image, features.shape[-2:], size)
         return self.attend(queries, keys, features, pixels, size, chunk)
 
-    def forward(self, image: torch.Tensor, features: torch.Tensor, size: Tuple[int, int], chunk: Optional[int] = 4096) -> torch.Tensor:
+    def forward(self, image: torch.Tensor, features: torch.Tensor, size: Tuple[int, int], chunk: Optional[int] = 4096,
+                return_dict: bool = True) -> Union[UpsamplerOutput, Tuple[torch.Tensor]]:
         """
         Upsample a whole feature map.
 
@@ -211,12 +215,16 @@ class NAFUpsampler(ModelMixin):
                 The height and width of the result. Each must be a multiple of the feature map's.
             chunk (`int`, *optional*, defaults to 4096):
                 The number of pixels evaluated at once.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`UpsamplerOutput`] instead of a plain tuple.
 
         Returns:
-            `torch.Tensor` of shape `(1, C, size[0], size[1])`: The upsampled feature map.
+            [`UpsamplerOutput`] or `tuple`: The upsampled feature map, of shape `(1, C, size[0], size[1])`: as
+            `sample`, or as the only element of a tuple.
         """
 
         ys, xs = torch.arange(size[0], device=features.device), torch.arange(size[1], device=features.device)
         pixels = torch.stack(torch.meshgrid(ys, xs, indexing="ij"), -1).reshape(-1, 2)
         out = self.upsample_at(image, features, size, pixels, chunk)
-        return out.reshape(1, size[0], size[1], -1).permute(0, 3, 1, 2)
+        sample = out.reshape(1, size[0], size[1], -1).permute(0, 3, 1, 2)
+        return UpsamplerOutput(sample) if return_dict else (sample,)

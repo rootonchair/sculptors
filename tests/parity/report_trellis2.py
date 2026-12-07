@@ -78,18 +78,18 @@ def main() -> None:
         cond, cond_hr = st["cond_512"].to(device), sh["cond_1024"].to(device)
         with torch.no_grad():
             with pipe.on_device(pipe.shape_flow_512) as m:
-                out = m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device))[0]
+                out = m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device)).sample[0]
                 r["flow_512_call_rel"] = rel(out, sh["flow_out_lr"])
                 # the same call again: how much this device's float32 differs from itself
-                r["flow_512_repeat_rel"] = rel(m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device))[0], out)
+                r["flow_512_repeat_rel"] = rel(m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device)).sample[0], out)
                 if i == 0 and not native:
                     m.double()
-                    out64 = m(sh["noise_lr"][None].to(device).double(), t700, cond.double(), coords32.to(device))[0]
+                    out64 = m(sh["noise_lr"][None].to(device).double(), t700, cond.double(), coords32.to(device)).sample[0]
                     m.float()
                     r["flow_512_float32_vs_float64_rel"] = rel(out, out64)
                     r["flow_512_reference_vs_our_float64_rel"] = rel(sh["flow_out_lr"], out64)
             with pipe.on_device(pipe.shape_flow_1024) as m:
-                r["flow_1024_call_rel"] = rel(m(sh["noise_hr"][None].to(device), t700, cond_hr, coords_hr.to(device))[0], sh["flow_out_hr"])
+                r["flow_1024_call_rel"] = rel(m(sh["noise_hr"][None].to(device), t700, cond_hr, coords_hr.to(device)).sample[0], sh["flow_out_hr"])
 
             # the two samplings, from stored noise
             early = {}
@@ -158,7 +158,7 @@ def main() -> None:
                 tx = load_file(path)
                 shape_cond = pipe.shape_decoder.normalize(sh["slat_hr"].to(device))
                 with pipe.on_device(pipe.texture_flow_1024) as m:
-                    out = m(torch.cat([tx["noise"].to(device), shape_cond], -1)[None], t700, cond_hr, coords_hr.to(device))[0]
+                    out = m(torch.cat([tx["noise"].to(device), shape_cond], -1)[None], t700, cond_hr, coords_hr.to(device)).sample[0]
                 r["texture_flow_call_rel"] = rel(out, tx["flow_out"])
                 tex = pipe.sample_texture(cond_hr, ref_slat, latents=tx["noise"], callback_on_step_end=grab)
                 r["texture_slat_early_rel"] = rel(early["x"], tx["slat_early"])

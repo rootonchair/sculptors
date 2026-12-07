@@ -24,7 +24,7 @@ flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_
 coords = torch.randint(0, 32, (5000, 3), device="cuda")     # the voxels the tokens sit on
 tokens = torch.randn(1, 5000, 32, device="cuda")
 image_tokens = torch.randn(1, 1029, 1024, device="cuda")
-velocity = flow(tokens, torch.tensor(500.0, device="cuda"), image_tokens, coords)
+velocity = flow(tokens, torch.tensor(500.0, device="cuda"), image_tokens, coords).sample
 velocity.shape
 # torch.Size([1, 5000, 32])
 ```

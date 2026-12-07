@@ -3,13 +3,21 @@
 __version__ = "0.1.0.dev0"
 
 from . import eval, geom, raster, sparse, stages  # noqa: A004
-from .pipelines.pipeline_utils import Pipeline, PipelineOutput
+from .pipelines.pipeline_utils import Pipeline
+from .utils.outputs import BaseOutput
 from .sparse import SparseTensor
 from .utils.mesh import Material, Mesh
 from .utils.sdf import SDFGrid
+from .configuration_utils import ConfigMixin, FrozenDict, register_to_config
 from .models import (
     BackgroundRemoverMixin,
+    DecoderOutput,
+    EncoderOutput,
     ModelMixin,
+    SegmentationOutput,
+    SparseDecoderOutput,
+    TransformerOutput,
+    UpsamplerOutput,
     NAFUpsampler,
     BiRefNet,
     Trellis2FlowTransformer,
@@ -35,7 +43,7 @@ from .pipelines import (
     TripoSGPipeline,
     pipeline,
 )
-from .processors import AutoProcessor, BatchFeature, ImageProcessor, MeshProcessor
-from .samplers import FlowMatchEulerSampler, FlowMatchHeunSampler, classifier_free_guidance
+from .processors import AutoProcessor, BatchFeature, ImageProcessor, MeshProcessor, ProcessorMixin
+from .schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend
 from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, randn_tensor

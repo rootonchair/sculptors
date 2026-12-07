@@ -23,8 +23,9 @@ The sparse decoder introduced in [Native and Compact Structured Latents for 3D G
 Each upsampling step splits a voxel into eight children and keeps the ones that exist. The shape decoder predicts which do. The texture decoder does not: it follows the shape decoder's predictions, passed as `guide_subs`, so that the texture lands on the voxels of the shape.
 
 ```py
-raw, subs = shape_decoder(shape_latent)                    # a SparseTensor with 7 features, and the splits
-pbr, _ = texture_decoder(texture_latent, guide_subs=subs)  # a SparseTensor with 6 features on the same voxels
+out = shape_decoder(shape_latent)
+raw, subs = out.sample, out.subdivisions                   # a SparseTensor with 7 features, and the splits
+pbr = texture_decoder(texture_latent, guide_subs=subs).sample  # a SparseTensor with 6 features on the same voxels
 ```
 
 [`~Trellis2SparseDecoder.upsample`] runs only the first upsampling steps, to find which finer voxels exist. The cascade uses it to choose the voxels of its second shape sampling.

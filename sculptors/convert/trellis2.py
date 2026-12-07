@@ -14,8 +14,8 @@ import json
 import os
 from typing import Optional
 
-from ..utils.hub_utils import INDEX_NAME, library_version, resolve_repo
-from . import converted_cache_dir, register_converter
+from ..utils.hub_utils import resolve_repo
+from . import converted_cache_dir, is_converted, register_converter, start_conversion, write_index, write_model_config
 from .triposg import _place
 
 REPO_ID = "microsoft/TRELLIS.2-4B"
@@ -43,13 +43,13 @@ def _locate(path: str, main: str, **hub_kwargs) -> str:
 
 
 def _convert_components(args: dict, src: str, output_dir: str, models_map: dict, link_encoder: bool = False, **hub_kwargs) -> dict:
-    """Write the models, the image encoder and the sampler of an original TRELLIS.2-style ``pipeline.json``
+    """Write the models, the image encoder and the scheduler of an original TRELLIS.2-style ``pipeline.json``
     into ``output_dir`` and return their index entries. Pixal3D's repo has the same layout.
 
     ``link_encoder``: leave the image encoder out and name its repo in the index instead. For a folder that
     will be published: DINOv3 is gated under its own licence and is not ours to redistribute."""
     from .. import models
-    from ..samplers import FlowMatchEulerSampler
+    from ..schedulers import FlowMatchEulerScheduler
 
     if args["image_cond_model"]["name"] != "DinoV3FeatureExtractor":
         raise ValueError(f"unsupported image encoder {args['image_cond_model']['name']}")
@@ -81,9 +81,7 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
             with safe_open(base + ".safetensors", "pt") as f:
                 if "rope_phases" in f.keys():
                     config["stored_phases"] = True
-        os.makedirs(os.path.join(output_dir, name), exist_ok=True)
-        with open(os.path.join(output_dir, name, "config.json"), "w") as f:
-            json.dump(config, f, indent=2)
+        write_model_config(os.path.join(output_dir, name), cls_name, config)
         _place(base + ".safetensors", os.path.join(output_dir, name, "model.safetensors"))
         components[name] = ["sculptors", cls_name]
 
@@ -102,8 +100,8 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
         if args[stage]["name"] != "FlowEulerGuidanceIntervalSampler":
             raise ValueError(f"unsupported sampler {args[stage]['name']}")
     # Shift, steps and guidance differ per stage; they are the defaults of the pipeline's stage methods.
-    FlowMatchEulerSampler(timestep_scale=1000.0).save_pretrained(os.path.join(output_dir, "sampler"))
-    return {"image_encoder": encoder_entry, **components, "sampler": ["sculptors", "FlowMatchEulerSampler"]}
+    FlowMatchEulerScheduler(timestep_scale=1000.0).save_pretrained(os.path.join(output_dir, "scheduler"))
+    return {"image_encoder": encoder_entry, **components, "scheduler": ["sculptors", "FlowMatchEulerScheduler"]}
 
 
 def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, link_encoder: bool = False, **hub_kwargs) -> str:
@@ -113,23 +111,16 @@ def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, li
     from ..pipelines.trellis2 import Trellis2ImageProcessor
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if os.path.isfile(os.path.join(output_dir, "structure_flow", "config.json")) and os.path.isfile(os.path.join(output_dir, INDEX_NAME)):
-        with open(os.path.join(output_dir, "structure_flow", "config.json")) as f:
-            if "torso_dtype" in json.load(f):  # folders converted before the key existed are written again
-                return output_dir
+    if is_converted(output_dir):
+        return output_dir
+    start_conversion(output_dir)
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
     components = _convert_components(args, src, output_dir, _MODELS, link_encoder, **hub_kwargs)
     Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
-    index = {
-        "_class_name": "Trellis2Pipeline",
-        "_sculptors_version": library_version(),
-        "_converted_from": REPO_ID,
-        "components": {"processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None},
-    }
-    with open(os.path.join(output_dir, INDEX_NAME), "w") as f:  # written last: its presence marks a finished conversion
-        json.dump(index, f, indent=2)
+    write_index(output_dir, "Trellis2Pipeline", REPO_ID,
+                {"processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None})
     return output_dir
 
 

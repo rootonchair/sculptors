@@ -41,7 +41,7 @@ class MeshProcessor(ProcessorMixin):
         self.register_to_config(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent,
                                 pad_voxels=pad_voxels, shell_voxels=shell_voxels)
 
-    def preprocess(self, mesh: Mesh, resolution: Optional[int] = None):
+    def _preprocess(self, mesh: Mesh, resolution: Optional[int] = None):
         """
         Process one mesh.
 
@@ -65,7 +65,7 @@ class MeshProcessor(ProcessorMixin):
         grid = mesh_to_sdf(normalized, r, bounds, cfg["band_voxels"], cfg["shell_voxels"])
         return grid, transform
 
-    def __call__(self, meshes: Union[Mesh, List[Mesh]], resolution: Optional[int] = None,
+    def preprocess(self, meshes: Union[Mesh, List[Mesh]], resolution: Optional[int] = None,
                  return_tensors: Optional[str] = "pt") -> BatchFeature:
         """
         Process one mesh or a batch.
@@ -90,7 +90,7 @@ class MeshProcessor(ProcessorMixin):
         grids: List[SDFGrid] = []
         transforms = []
         for m in meshes:
-            g, t = self.preprocess(m, resolution)
+            g, t = self._preprocess(m, resolution)
             grids.append(g)
             transforms.append(t)
         coords = torch.cat([torch.cat([torch.full_like(g.coords[:, :1], i), g.coords], 1) for i, g in enumerate(grids)])

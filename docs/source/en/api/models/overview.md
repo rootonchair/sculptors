@@ -2,7 +2,7 @@
 
 sculptors provides pretrained models as `torch.nn.Module` classes with a config. They are the networks inside the pipelines, and each can be loaded and called on its own.
 
-All models inherit from [`ModelMixin`], which loads and saves a folder holding `config.json` and `model.safetensors`. The models are ports: their parameter names and layouts match the original checkpoints, so the authors' weights load unchanged, and each is compared with its original in a parity test.
+All models inherit from [`ModelMixin`] and [`ConfigMixin`]. [`ModelMixin`] loads and saves a folder holding `config.json` and `model.safetensors`; the config is the arguments of the model's `__init__`, available as `model.config`. The models are ports: their parameter names and layouts match the original checkpoints, so the authors' weights load unchanged, and each is compared with its original in a parity test.
 
 | Model | Used by | Role |
 |---|---|---|
@@ -31,6 +31,26 @@ Here `folder` is a pipeline folder in the sculptors layout, such as the one a fi
 
 A model comes back in evaluation mode on the CPU. The weights are loaded strictly: a missing or an unexpected parameter is an error.
 
+## Outputs
+
+A model returns an output object from `forward`, and from `encode` and `decode` when it has them. Pass `return_dict=False` for a plain tuple, which is what the pipelines do.
+
+```py
+out = transformer(latents, timestep, image_tokens)                           # a TransformerOutput
+prediction = out.sample
+prediction = transformer(latents, timestep, image_tokens, return_dict=False)[0]
+```
+
+| Model | Call | Output |
+|---|---|---|
+| [`TripoSGTransformer`], [`Trellis2FlowTransformer`] | `forward` | [`TransformerOutput`]: `sample` |
+| [`TripoSGVAE`] | `encode` | [`EncoderOutput`]: `latents` |
+| [`TripoSGVAE`] | `decode` | [`DecoderOutput`]: `sample` |
+| [`Trellis2StructureDecoder`] | `forward` | [`DecoderOutput`]: `sample` |
+| [`Trellis2SparseDecoder`] | `forward` | [`SparseDecoderOutput`]: `sample`, `subdivisions` |
+| [`NAFUpsampler`] | `forward` | [`UpsamplerOutput`]: `sample` |
+| [`BiRefNet`] | `forward` | [`SegmentationOutput`]: `logits` |
+
 ## Precision
 
 Several original models run their blocks in half precision and keep the layers around them in float32: the input and output layers, the norms, the embeddings. [`ModelMixin.cast`] reproduces that, and `from_pretrained(..., dtype="auto")` applies the precision recorded in the model's config.
@@ -46,8 +66,33 @@ Several original models run their blocks in half precision and keep the layers a
 [[autodoc]] ModelMixin
     - all
     - from_pretrained
+    - save_pretrained
     - cast
     - torso_dtype
     - device
     - dtype
     - num_parameters
+
+## TransformerOutput
+
+[[autodoc]] TransformerOutput
+
+## EncoderOutput
+
+[[autodoc]] EncoderOutput
+
+## DecoderOutput
+
+[[autodoc]] DecoderOutput
+
+## SparseDecoderOutput
+
+[[autodoc]] SparseDecoderOutput
+
+## UpsamplerOutput
+
+[[autodoc]] UpsamplerOutput
+
+## SegmentationOutput
+
+[[autodoc]] SegmentationOutput
