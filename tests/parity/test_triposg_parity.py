@@ -44,7 +44,8 @@ def meta():
 @pytest.fixture(scope="module")
 def pipe(meta):
     try:
-        pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", local_files_only=True)
+        # the precision the fixtures were made in; without it the default would be the authors' float16
+        pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=getattr(torch, meta.get("dtype", "float32")), local_files_only=True)
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TripoSG weights not available locally: {e}")
     return pipe.to(meta["device"])

@@ -31,7 +31,7 @@ args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 # the released half-precision mix on CUDA; float32 elsewhere
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto" if device == "cuda" else None)
+pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto" if device == "cuda" else torch.float32)
 image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
 if image.mode != "RGBA":
     pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")

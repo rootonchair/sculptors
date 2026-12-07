@@ -25,7 +25,7 @@ parser.add_argument("--faces", type=int, default=0, help="retopologize to this m
 args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16 if device == "cuda" else None).to(device)
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype="auto" if device == "cuda" else torch.float32).to(device)
 
 image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
 if image.mode != "RGBA":
