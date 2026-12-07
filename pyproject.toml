@@ -31,7 +31,7 @@ dev = ["pytest", "xatlas", "trimesh"]
 sculptors = "sculptors.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["sculptors*"]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

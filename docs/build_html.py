@@ -39,6 +39,7 @@ def prepare_doc_builder(folder: Path) -> Path:
     kit, site = folder / "kit", DOCS / "site"
     shutil.copy(site / "+layout.svelte", kit / "src" / "routes" / "+layout.svelte")
     shutil.copy(site / "+layout.ts", kit / "src" / "routes" / "+layout.ts")
+    shutil.copy(site / "MermaidChart.svelte", kit / "src" / "lib" / "MermaidChart.svelte")
     with open(kit / "src" / "app.css", "a", encoding="utf-8") as f:
         f.write((site / "site.css").read_text(encoding="utf-8"))
     toc = yaml.safe_load((DOCS / "source" / "en" / "_toctree.yml").read_text(encoding="utf-8"))
@@ -61,7 +62,7 @@ def build(out: Path, doc_builder: Path, repo_owner: str) -> None:
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(doc_builder / "src"), env.get("PYTHONPATH")]))
     subprocess.run(
         [sys.executable, "-m", "doc_builder.commands.doc_builder_cli", "build", "sculptors", str(DOCS / "source" / "en"),
-         "--build_dir", str(out), "--clean", "--html", "--repo_owner", repo_owner, "--version_tag_suffix", ""],
+         "--build_dir", str(out), "--clean", "--html", "--repo_owner", repo_owner],
         check=True, cwd=REPO, env=env)
 
 

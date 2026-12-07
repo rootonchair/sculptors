@@ -305,7 +305,7 @@ Sparse conv and attention are tested against dense `Conv3d` and SDPA to 1e-5. `e
 
 ## Adding a model
 
-TripoSG is the worked example. Model classes with a config (`ModelMixin`, `@register_to_config`) that return output objects, a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
+TripoSG is the worked example. Model classes with a config (`ModelMixin`, `@register_to_config`) that return output objects, a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `src/sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
 
 ## Tests
 

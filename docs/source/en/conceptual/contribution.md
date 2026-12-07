@@ -6,10 +6,10 @@ A port has six pieces. Each has a place in the repository.
 
 | Piece | Where | Example |
 |---|---|---|
-| Models | `sculptors/models/<kinds>/<kind>_<model>.py`, grouped by kind as in 🤗 Diffusers | `transformers/transformer_triposg.py`, `autoencoders/autoencoder_triposg.py` |
-| Processor | `sculptors/pipelines/<model>/image_processing_<model>.py` | `image_processing_triposg.py` |
-| Pipeline | `sculptors/pipelines/<model>/pipeline_<model>.py` | `pipeline_triposg.py` |
-| Converter | `sculptors/convert/<model>.py` | `convert/triposg.py` |
+| Models | `src/sculptors/models/<kinds>/<kind>_<model>.py`, grouped by kind as in 🤗 Diffusers | `transformers/transformer_triposg.py`, `autoencoders/autoencoder_triposg.py` |
+| Processor | `src/sculptors/pipelines/<model>/image_processing_<model>.py` | `image_processing_triposg.py` |
+| Pipeline | `src/sculptors/pipelines/<model>/pipeline_<model>.py` | `pipeline_triposg.py` |
+| Converter | `src/sculptors/convert/<model>.py` | `convert/triposg.py` |
 | Tests | `tests/test_<model>.py` and `tests/parity/` | `test_triposg.py`, `test_triposg_parity.py` |
 | Documentation | `docs/source/en/api/` | `api/pipelines/triposg.md` |
 

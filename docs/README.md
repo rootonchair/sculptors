@@ -17,7 +17,7 @@ The pages under `source/en` are written for [hf-doc-builder](https://github.com/
 ```bash
 pip install hf-doc-builder
 doc-builder build sculptors docs/source/en --build_dir build_docs --clean \
-    --repo_owner <github owner> --version_tag_suffix ""
+    --repo_owner <github owner>
 ```
 
 The build does not stop on a name it cannot find: it leaves the reference in brackets. After a build, search the output for them; the command below should print nothing.
