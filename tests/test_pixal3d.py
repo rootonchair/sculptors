@@ -8,9 +8,9 @@ import torch.nn.functional as F
 
 import sculptors as sc
 import sculptors.testing
-from sculptors.models.transformer_trellis2 import Trellis2FlowTransformer
-from sculptors.models.upsampler_naf import NAFUpsampler
-from sculptors.models.vae_trellis2 import Trellis2StructureDecoder
+from sculptors.models.transformers.transformer_trellis2 import Trellis2FlowTransformer
+from sculptors.models.upsamplers.upsampler_naf import NAFUpsampler
+from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
 from sculptors.pipelines.pixal3d.pipeline_pixal3d import Pixal3DPipeline, _bilinear, camera_distance, project_voxels
 from sculptors.pipelines.trellis2 import Trellis2ImageProcessor
 

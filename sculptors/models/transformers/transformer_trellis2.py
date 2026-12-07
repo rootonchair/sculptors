@@ -17,9 +17,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..configuration_utils import register_to_config
-from .modeling_outputs import TransformerOutput
-from .modeling_utils import ModelMixin
+from ...configuration_utils import register_to_config
+from ..modeling_outputs import TransformerOutput
+from ..modeling_utils import ModelMixin
 
 
 def _layer_norm32(x: torch.Tensor, norm: Optional[nn.LayerNorm] = None, eps: float = 1e-6) -> torch.Tensor:

@@ -19,11 +19,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..sparse import ops as sparse_ops
-from ..sparse.tensor import SparseTensor
-from ..configuration_utils import register_to_config
-from .modeling_outputs import DecoderOutput, SparseDecoderOutput
-from .modeling_utils import ModelMixin
+from ...sparse import ops as sparse_ops
+from ...sparse.tensor import SparseTensor
+from ...configuration_utils import register_to_config
+from ..modeling_outputs import DecoderOutput, SparseDecoderOutput
+from ..modeling_utils import ModelMixin
 
 
 class _ChannelLayerNorm(nn.LayerNorm):

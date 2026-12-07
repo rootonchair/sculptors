@@ -6,7 +6,7 @@ import pytest
 import torch
 
 import sculptors as sc
-from sculptors.models.matting_birefnet import _DeformableConv2d
+from sculptors.models.matting.matting_birefnet import _DeformableConv2d
 
 from test_triposg import tiny_triposg
 

@@ -50,8 +50,8 @@ def meta():
 @pytest.fixture(scope="module")
 def pipe(meta):
     from huggingface_hub import hf_hub_download
-    from sculptors.models.transformer_trellis2 import Trellis2FlowTransformer
-    from sculptors.models.vae_trellis2 import Trellis2StructureDecoder
+    from sculptors.models.transformers.transformer_trellis2 import Trellis2FlowTransformer
+    from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
     from sculptors.pipelines.trellis2 import Trellis2ImageProcessor, Trellis2Pipeline
 
     try:  # the original files, until the converter for the whole pipeline exists

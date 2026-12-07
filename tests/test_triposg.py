@@ -13,8 +13,8 @@ import torch
 import sculptors as sc
 import sculptors.testing
 from sculptors.geom import extract_surface, sample_field
-from sculptors.models.transformer_triposg import Attention
-from sculptors.models.vae_triposg import farthest_point_sample
+from sculptors.models.transformers.transformer_triposg import Attention
+from sculptors.models.autoencoders.autoencoder_triposg import farthest_point_sample
 from sculptors.pipelines.triposg.pipeline_triposg import TripoSGOutput
 
 

@@ -14,9 +14,9 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..configuration_utils import register_to_config
-from .modeling_outputs import TransformerOutput
-from .modeling_utils import ModelMixin
+from ...configuration_utils import register_to_config
+from ..modeling_outputs import TransformerOutput
+from ..modeling_utils import ModelMixin
 
 
 class FP32LayerNorm(nn.LayerNorm):

@@ -37,6 +37,8 @@
 - sections:
   - local: conceptual/philosophy
     title: Philosophy
+  - local: conceptual/architecture
+    title: Class structure
   - local: conceptual/tasks
     title: Tasks and the call contract
   - local: conceptual/parity

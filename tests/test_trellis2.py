@@ -7,8 +7,8 @@ import torch
 
 import sculptors as sc
 import sculptors.testing
-from sculptors.models.transformer_trellis2 import Trellis2FlowTransformer, rope_phases
-from sculptors.models.vae_trellis2 import Trellis2StructureDecoder
+from sculptors.models.transformers.transformer_trellis2 import Trellis2FlowTransformer, rope_phases
+from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
 from sculptors.pipelines.trellis2 import Trellis2ImageProcessor, Trellis2Pipeline
 from sculptors.pipelines.trellis2.pipeline_trellis2 import guided_velocity
 
@@ -122,7 +122,7 @@ def test_structure_stage_runs_and_is_reproducible():
 
 # -- stages 2 and 3 -------------------------------------------------------------
 from sculptors.geom.dual_grid import flexible_dual_grid_to_mesh  # noqa: E402
-from sculptors.models.vae_trellis2 import Trellis2SparseDecoder, channel_to_space  # noqa: E402
+from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2SparseDecoder, channel_to_space  # noqa: E402
 from sculptors.sparse.tensor import SparseTensor  # noqa: E402
 
 

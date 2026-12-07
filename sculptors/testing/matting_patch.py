@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..models.matting_utils import BackgroundRemoverMixin
+from ..models.matting.matting_utils import BackgroundRemoverMixin
 from ..configuration_utils import register_to_config
 from ..models.modeling_outputs import SegmentationOutput
 from ..models.modeling_utils import ModelMixin

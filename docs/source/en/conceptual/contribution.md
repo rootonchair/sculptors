@@ -6,7 +6,7 @@ A port has six pieces. Each has a place in the repository.
 
 | Piece | Where | Example |
 |---|---|---|
-| Models | `sculptors/models/<kind>_<model>.py` | `transformer_triposg.py`, `vae_triposg.py` |
+| Models | `sculptors/models/<kinds>/<kind>_<model>.py`, grouped by kind as in 🤗 Diffusers | `transformers/transformer_triposg.py`, `autoencoders/autoencoder_triposg.py` |
 | Processor | `sculptors/pipelines/<model>/image_processing_<model>.py` | `image_processing_triposg.py` |
 | Pipeline | `sculptors/pipelines/<model>/pipeline_<model>.py` | `pipeline_triposg.py` |
 | Converter | `sculptors/convert/<model>.py` | `convert/triposg.py` |

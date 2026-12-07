@@ -11,10 +11,10 @@ from typing import Optional, Tuple, Union
 import torch
 import torch.nn as nn
 
-from ..configuration_utils import register_to_config
-from .modeling_outputs import DecoderOutput, EncoderOutput
-from .modeling_utils import ModelMixin
-from .transformer_triposg import DiTBlock
+from ...configuration_utils import register_to_config
+from ..modeling_outputs import DecoderOutput, EncoderOutput
+from ..modeling_utils import ModelMixin
+from ..transformers.transformer_triposg import DiTBlock
 
 
 class FrequencyEmbedding(nn.Module):

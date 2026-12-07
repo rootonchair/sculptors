@@ -1,11 +1,8 @@
-"""Model definitions: one self-contained file per architecture family."""
+"""Model definitions, grouped by kind as in diffusers: one folder per kind, one self-contained file per architecture family."""
 
-from .matting_birefnet import BiRefNet
-from .matting_utils import BackgroundRemoverMixin
+from .autoencoders import Trellis2SparseDecoder, Trellis2StructureDecoder, TripoSGVAE
+from .matting import BackgroundRemoverMixin, BiRefNet
 from .modeling_outputs import DecoderOutput, EncoderOutput, SegmentationOutput, SparseDecoderOutput, TransformerOutput, UpsamplerOutput
 from .modeling_utils import ModelMixin
-from .transformer_trellis2 import Trellis2FlowTransformer
-from .transformer_triposg import TripoSGTransformer
-from .upsampler_naf import NAFUpsampler
-from .vae_trellis2 import Trellis2SparseDecoder, Trellis2StructureDecoder
-from .vae_triposg import TripoSGVAE
+from .transformers import Trellis2FlowTransformer, TripoSGTransformer
+from .upsamplers import NAFUpsampler
