@@ -93,3 +93,35 @@ html {
 .dark article.prose :is(thead, tbody tr, hr) {
 	border-color: #374151;
 }
+
+/* Tokens added by the layout, and the frame of a code block. */
+.tok-call {
+	color: #6d28d9;
+}
+.tok-attr {
+	color: #0f766e;
+}
+.tok-param {
+	color: #b45309;
+}
+.dark .tok-call {
+	color: #c4b5fd;
+}
+.dark .tok-attr {
+	color: #5eead4;
+}
+.dark .tok-param {
+	color: #fcd34d;
+}
+article.prose pre {
+	color: #1f2937;
+	background-color: #f8fafc;
+	border: 1px solid #e5e7eb;
+	border-radius: 0.5rem;
+	font-size: 0.875rem;
+	line-height: 1.6;
+	overflow-x: auto;
+}
+.dark article.prose pre {
+	border-color: #1f2937;
+}

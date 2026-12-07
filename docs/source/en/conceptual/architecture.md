@@ -57,45 +57,35 @@ There is one class per task, and its `__call__` defines the call of the task. A 
 
 ```mermaid
 classDiagram
-    direction LR
+    direction TB
     class Pipeline {
         task
         output_types
     }
     class ImageTo3DPipeline {
-        task = "image-to-3d"
-        \_\_call\_\_(image, output_type, face_count, return_dict)
+        \_\_call\_\_(image, ...)
     }
     class TextTo3DPipeline {
-        task = "text-to-3d"
-        \_\_call\_\_(prompt, output_type, face_count, return_dict)
+        \_\_call\_\_(prompt, ...)
     }
     class MeshToMeshPipeline {
-        task = "mesh-to-mesh"
-        \_\_call\_\_(mesh, face_count, return_dict)
+        \_\_call\_\_(mesh, ...)
     }
     class MeshTexturingPipeline {
-        task = "mesh-texturing"
-        \_\_call\_\_(mesh, image, output_type, texture_size, return_dict)
+        \_\_call\_\_(mesh, image, ...)
     }
     Pipeline <|-- ImageTo3DPipeline
     Pipeline <|-- TextTo3DPipeline
     Pipeline <|-- MeshToMeshPipeline
     Pipeline <|-- MeshTexturingPipeline
-    class ImageConditionMixin {
-        remove_background()
-        encode_image()
-    }
     ImageTo3DPipeline <|-- TripoSGPipeline
     ImageTo3DPipeline <|-- Trellis2Pipeline
-    ImageConditionMixin <|-- TripoSGPipeline
-    ImageConditionMixin <|-- Trellis2Pipeline
     Trellis2Pipeline <|-- Pixal3DPipeline
     ImageTo3DPipeline <|-- ImageToCleanAssetPipeline
     MeshToMeshPipeline <|-- ClassicalRetopologyPipeline
 ```
 
-`ImageConditionMixin` holds the two helpers the image-conditioned pipelines share, background removal and image encoding; it has no part in the call. No pipeline implements `text-to-3d` or, among the supported models, `mesh-texturing` yet.
+`TripoSGPipeline` and `Trellis2Pipeline` also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No pipeline implements `text-to-3d` or, among the supported models, `mesh-texturing` yet.
 
 ## Models, schedulers and processors
 
@@ -135,7 +125,7 @@ Every call that returns something structured returns a [`BaseOutput`], and takes
 
 ```mermaid
 classDiagram
-    direction LR
+    direction TB
     class BaseOutput {
         to_tuple()
     }

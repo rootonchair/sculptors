@@ -53,9 +53,39 @@
 		return () => window.removeEventListener("scroll", onScroll);
 	});
 
+	// highlight.js marks keywords, strings, numbers and comments in Python and leaves the rest plain. This adds the
+	// calls, the attributes and the keyword arguments, in the text that lies outside its own spans.
+	const CODE_TOKENS = /([A-Za-z_]\w*)(?=\()|(?<=\.)([A-Za-z_]\w*)|([A-Za-z_]\w*)(?==[^=])/g;
+
+	function enrichCode() {
+		for (const pre of document.querySelectorAll("article pre:not([data-enriched])")) {
+			pre.setAttribute("data-enriched", "");
+			const first = (pre.textContent ?? "").trimStart();
+			if (/^(\$|pip |python |doc-builder |sculptors |git |hf |├|[\w.-]+\/$)/m.test(first.split("\n")[0])) continue; // a shell or a tree
+			for (const node of Array.from(pre.childNodes)) {
+				if (node.nodeType !== Node.TEXT_NODE || !node.textContent) continue;
+				const text = node.textContent;
+				const parts = document.createDocumentFragment();
+				let last = 0;
+				for (const match of text.matchAll(CODE_TOKENS)) {
+					const span = document.createElement("span");
+					span.className = match[1] ? "tok-call" : match[2] ? "tok-attr" : "tok-param";
+					span.textContent = match[0];
+					parts.append(text.slice(last, match.index), span);
+					last = match.index! + match[0].length;
+				}
+				if (last) {
+					parts.append(text.slice(last));
+					node.replaceWith(parts);
+				}
+			}
+		}
+	}
+
 	afterNavigate(async () => {
 		menuOpen = false;
 		await tick();
+		enrichCode();
 		headings = Array.from(document.querySelectorAll("article h2, article h3"))
 			.map((el) => ({
 				id: el.querySelector("a.header-link")?.id ?? "",
@@ -123,7 +153,7 @@
 		</nav>
 
 		<main class="min-w-0 grow px-5 pt-8 pb-24 md:px-10">
-			<article class="prose prose-doc dark:prose-light relative mx-auto max-w-3xl break-words">
+			<article class="prose prose-doc dark:prose-light relative mx-auto max-w-4xl break-words">
 				{@render children?.()}
 			</article>
 		</main>
