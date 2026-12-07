@@ -75,7 +75,7 @@ class TaskPipeline:
 
 
 def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device: Optional[str] = None,
-             dtype: Optional[torch.dtype] = None, **kwargs) -> TaskPipeline:
+             dtype="auto", **kwargs) -> TaskPipeline:
     """
     Build a ready-to-call pipeline for a task, as `transformers.pipeline` does.
 
@@ -87,7 +87,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
             A repository id, a local folder, or a loaded pipeline. It is required: no task has a default yet.
         device (`str`, *optional*):
             The device to move the pipeline to.
-        dtype (`torch.dtype` or `str`, *optional*):
+        dtype (`torch.dtype` or `str`, *optional*, defaults to `"auto"`):
             Passed to [`Pipeline.from_pretrained`].
         kwargs (keyword arguments, *optional*):
             Passed to [`Pipeline.from_pretrained`].

@@ -97,12 +97,16 @@ class TripoSGVAE(ModelMixin):
             The number of frequencies of the positional embedding of a point.
         embed_include_pi (`bool`, defaults to `False`):
             Whether the frequencies of the positional embedding are multiplied by pi.
+        torso_dtype (`str`, *optional*):
+            The precision the authors run the model in, `"float16"` for the released checkpoint.
+            `from_pretrained(dtype="auto")` casts the whole model to it.
     """
 
     @register_to_config
     def __init__(self, in_channels: int = 3, latent_channels: int = 64, num_attention_heads: int = 8,
                  width_encoder: int = 512, width_decoder: int = 1024, num_layers_encoder: int = 8,
-                 num_layers_decoder: int = 16, embed_frequency: int = 8, embed_include_pi: bool = False):
+                 num_layers_decoder: int = 16, embed_frequency: int = 8, embed_include_pi: bool = False,
+                 torso_dtype: Optional[str] = None):
         super().__init__()
         self.in_channels, self.latent_channels = in_channels, latent_channels
         self.embedder = FrequencyEmbedding(embed_frequency, in_channels, embed_include_pi)

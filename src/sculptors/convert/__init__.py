@@ -45,7 +45,8 @@ def converted_cache_dir(repo_id: str) -> str:
 # The layout the converters write. A folder converted with another one is written again on the next load.
 # 2: the scheduler lives in ``scheduler/scheduler_config.json``, and model configs name their class.
 # 3: Pixal3D has an image processor class of its own.
-LAYOUT_VERSION = 3
+# 4: TripoSG records the precision its authors run it in, for ``dtype="auto"``.
+LAYOUT_VERSION = 4
 
 
 def is_converted(output_dir: str) -> bool:
@@ -71,10 +72,13 @@ def write_model_config(folder: str, class_name: str, config: dict) -> None:
         json.dump({"_class_name": class_name, "_sculptors_version": library_version(), **config}, f, indent=2)
 
 
-def write_index(output_dir: str, class_name: str, repo_id: str, components: dict) -> None:
-    """Write the pipeline index. Written last: its presence marks a finished conversion."""
+def write_index(output_dir: str, class_name: str, repo_id: str, components: dict, dtype: Optional[str] = None) -> None:
+    """Write the pipeline index. Written last: its presence marks a finished conversion.
+
+    ``dtype``: the precision the authors run the whole pipeline in, when it is not float32. ``dtype="auto"`` casts
+    the components that have no config of ours, such as a transformers image encoder, to it."""
     index = {"_class_name": class_name, "_sculptors_version": library_version(), "_converted_from": repo_id,
-             "_layout_version": LAYOUT_VERSION, "components": components}
+             "_layout_version": LAYOUT_VERSION, **({"_dtype": dtype} if dtype else {}), "components": components}
     with open(os.path.join(output_dir, INDEX_NAME), "w") as f:
         json.dump(index, f, indent=2)
 

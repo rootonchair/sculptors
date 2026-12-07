@@ -36,7 +36,8 @@ def main(argv=None) -> None:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     s.add_argument("--device", default=None)
-    s.add_argument("--dtype", default=None, choices=["float32", "float16", "bfloat16"])
+    s.add_argument("--dtype", default="auto", choices=["auto", "float32", "float16", "bfloat16"],
+                   help="auto: the precision the authors run the model in")
     s.add_argument("--offload", action="store_true", help="enable_model_cpu_offload")
     args = parser.parse_args(argv)
 
@@ -47,7 +48,7 @@ def main(argv=None) -> None:
     import sculptors
     from sculptors.serve import serve
 
-    pipe = sculptors.Pipeline.from_pretrained(args.repo, dtype=getattr(torch, args.dtype) if args.dtype else None)
+    pipe = sculptors.Pipeline.from_pretrained(args.repo, dtype=args.dtype if args.dtype == "auto" else getattr(torch, args.dtype))
     if args.offload:
         pipe.enable_model_cpu_offload(args.device)
     elif args.device:

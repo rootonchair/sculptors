@@ -8,7 +8,7 @@ out of a pipeline repo.
 from __future__ import annotations
 
 import os
-from typing import Optional
+from typing import Optional, Union
 
 import torch
 import torch.nn as nn
@@ -73,7 +73,7 @@ class ModelMixin(nn.Module, ConfigMixin):
         pretrained_model_name_or_path: str,
         *,
         subfolder: Optional[str] = None,
-        dtype: Optional[torch.dtype] = None,
+        dtype: Union[torch.dtype, str, None] = "auto",
         variant: Optional[str] = None,
         **kwargs,
     ):
@@ -88,9 +88,10 @@ class ModelMixin(nn.Module, ConfigMixin):
                 A local folder or the id of a Hub repository.
             subfolder (`str`, *optional*):
                 The folder of the model inside a pipeline repository, for example `"transformer"`.
-            dtype (`torch.dtype` or `str`, *optional*):
+            dtype (`torch.dtype` or `str`, *optional*, defaults to `"auto"`):
                 The precision to cast the weights to, with [`~ModelMixin.cast`]. `"auto"` uses the precision the
-                weights were released for when the config records one (`torso_dtype`), and float32 otherwise.
+                authors run the model in when the config records one (`torso_dtype`), and float32 otherwise.
+                `None` or `torch.float32` loads float32.
             variant (`str`, *optional*):
                 Load `model.<variant>.safetensors`, for example `"fp16"`.
             revision (`str`, *optional*):

@@ -297,12 +297,13 @@ def test_half_precision_stays_inside_the_torso(tmp_path):
     with torch.no_grad():
         ref = flow(x, torch.tensor(300.0), cond, coords).sample
         flow.save_pretrained(tmp_path)
-        half = Trellis2FlowTransformer.from_pretrained(str(tmp_path), dtype="auto")
+        half = Trellis2FlowTransformer.from_pretrained(str(tmp_path))  # "auto" is the default: the recorded precision
         out = half(x, torch.tensor(300.0), cond, coords).sample
     assert half.torso_dtype == torch.bfloat16 and half.dtype == torch.float32
     assert half.blocks[0].modulation.dtype == half.out_layer.weight.dtype == torch.float32
     assert out.dtype == torch.float32 and (out - ref).norm() / ref.norm() < 0.05
-    assert Trellis2FlowTransformer.from_pretrained(str(tmp_path)).torso_dtype == torch.float32
+    assert Trellis2FlowTransformer.from_pretrained(str(tmp_path), dtype=None).torso_dtype == torch.float32
+    assert Trellis2FlowTransformer.from_pretrained(str(tmp_path), dtype=torch.float32).torso_dtype == torch.float32
     assert half.cast(torch.float32).torso_dtype == torch.float32
 
     torch.manual_seed(0)

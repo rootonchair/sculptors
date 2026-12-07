@@ -19,7 +19,7 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
 | Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 145 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 146 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -104,7 +104,7 @@ On CUDA the lattice is built and queried on the GPU; it gives the same mesh as t
 ## TRELLIS.2: image to mesh with PBR voxels
 
 ```python
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")   # 15 GB plus DINOv3, converted on first load
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")   # 15 GB plus DINOv3, converted on first load
 pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–9 GB
 mesh = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "object.glb")                     # 200k faces, 2048 PBR textures, y up, inside [-1, 1]^3
@@ -143,7 +143,7 @@ The original's sparse convolution kernels (FlexGEMM, Triton) did not compile on 
 
 The one-call pipeline was run on two of the inputs on CUDA: 100–170 s each in float32, 6–12 GB peak with offloading, 3.4 and 9.9 million faces. The mesh is the decoder's raw dual grid: on the smaller one 8% of its edges are open and 3% non-manifold, in 1,451 components. The original repairs that at export (hole filling, then remeshing); here `postprocess` does, see below.
 
-`dtype="auto"` is the precision the weights were released for: the blocks of the flow models in bfloat16 and of the decoders in float16, with the layers around them in float32, as in the original. `dtype=torch.float32` (or no `dtype`) runs everything in float32. On the test GPU the released mix is deterministic and 2–3 times faster end to end (37–60 s per shape against 100–170 s, peak 3–9 GB), and it is checked against the original run the same way, on the same 5 inputs:
+`dtype="auto"` is the precision the weights were released for: the blocks of the flow models in bfloat16 and of the decoders in float16, with the layers around them in float32, as in the original. It is the default. `dtype=torch.float32` runs everything in float32, which is what a CPU needs. On the test GPU the released mix is deterministic and 2–3 times faster end to end (37–60 s per shape against 100–170 s, peak 3–9 GB), and it is checked against the original run the same way, on the same 5 inputs:
 
 | Stage, released precision (CUDA) | Result |
 | --- | --- |
@@ -192,7 +192,7 @@ The box unwrap cuts intricate shapes into many charts (about 30,000 on both test
 ```python
 import math
 
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto")   # 24 GB plus DINOv3 and NAF, converted on first load
+pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D")   # 24 GB plus DINOv3 and NAF, converted on first load
 pipe.enable_model_cpu_offload("cuda")
 mesh = pipe(image=PIL.Image.open("cutout.png"), fov=math.radians(40), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "out.glb")
@@ -242,7 +242,7 @@ Every pipeline belongs to a task, and a task fixes the inputs, the result and th
 ```python
 import torch, sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")   # class read from sculptors_index.json
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")   # class read from sculptors_index.json
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "chair.glb")                      # the same two lines for every image-to-3d pipeline
 

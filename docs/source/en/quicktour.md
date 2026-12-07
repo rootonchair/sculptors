@@ -13,7 +13,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
 ```
 
 The first load downloads the original weights (8 GB for TripoSG) and converts them, which takes a few minutes. Later loads read the converted folder.
@@ -52,7 +52,7 @@ Without an alpha channel and without a background remover, the whole image is tr
 TripoSG generates geometry only. TRELLIS.2 and Pixal3D also generate PBR textures. The call is the same; the mesh comes back with a `material`, and [`export_to_glb`] writes it.
 
 ```py
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
@@ -64,7 +64,7 @@ sc.export_to_glb(mesh, "object.glb")
 
 Two things in this snippet matter for TRELLIS.2:
 
-- `dtype="auto"` loads each model in the precision its weights were released for, which is two to three times faster than float32.
+- The models load in the precision their authors run them in (`dtype="auto"`, the default), which is two to three times faster than float32.
 - [`~Pipeline.enable_model_cpu_offload`] keeps one model on the GPU at a time. The models of TRELLIS.2 do not fit together on most GPUs.
 
 > [!WARNING]
@@ -94,7 +94,7 @@ Simplification changes the faces, so the result has no UVs and no material. `sc.
 [`pipeline`] builds a pipeline by task and takes file paths directly.
 
 ```py
-to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda", dtype=torch.float16)
+to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
 mesh = to_3d("cutout.png")
 
 low = sc.pipeline("mesh-to-mesh")("scan.obj", face_count=6000)

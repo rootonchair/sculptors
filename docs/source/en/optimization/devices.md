@@ -15,7 +15,7 @@ The pipelines are written in plain PyTorch and run wherever PyTorch does. What h
 The measurements in this documentation were taken on an RTX PRO 6000 (Blackwell) with PyTorch 2.7. Nothing in the library is specific to that GPU.
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
 ```
 
 On CUDA, TripoSG builds and queries its extraction lattice on the GPU, which is why extraction takes about a second there.
@@ -29,13 +29,13 @@ pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("mps")
 TripoSG runs in float32 on an M-series laptop with 24 GB of memory at about 7 s per sampling step. Surface extraction takes 180 s at resolution 512 and 100 s at 256, because off CUDA the lattice is built on the CPU and every query waits on the GPU.
 
 > [!TIP]
-> On an Apple GPU, use `resolution=256` while you iterate, and keep float32: half precision was not checked there.
+> On an Apple GPU, use `resolution=256` while you iterate, and pass `dtype=torch.float32`: the default, half precision, was not checked there.
 
 For TRELLIS.2, only the structure stage has been run and compared on an Apple GPU. The later stages have not been run there.
 
 ## CPU
 
-[`MeshProcessor`] and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU, but that has not been timed; expect it to be much slower than an Apple GPU.
+[`MeshProcessor`] and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU with `dtype=torch.float32` (the default precision is half, for a GPU), but that has not been timed; expect it to be much slower than an Apple GPU.
 
 A pipeline returns its meshes on the CPU whatever device it ran on. Move a mesh with [`Mesh.to`] for GPU work such as baking.
 

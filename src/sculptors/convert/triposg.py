@@ -20,6 +20,10 @@ REPO_ID = "VAST-AI/TripoSG"
 _FILES = ["model_index.json", "*/config.json", "*/scheduler_config.json", "*/preprocessor_config.json", "*/*.safetensors"]
 
 
+# The original inference script runs the whole pipeline, image encoder included, in half precision.
+RELEASED_DTYPE = "float16"
+
+
 def _place(src: str, dst: str) -> None:
     """Put the file ``src`` at ``dst`` without duplicating it on disk when the filesystem allows."""
     if os.path.lexists(dst):
@@ -54,6 +58,7 @@ def convert_triposg(source: str = REPO_ID, output_dir: Optional[str] = None, **h
         unknown = set(config) - set(inspect.signature(cls.__init__).parameters)
         if unknown:
             raise ValueError(f"{name} config has keys this port does not know: {sorted(unknown)}")
+        config["torso_dtype"] = RELEASED_DTYPE  # read by from_pretrained(dtype="auto")
         write_model_config(os.path.join(output_dir, name), cls.__name__, config)
         _place(os.path.join(src, name, "diffusion_pytorch_model.safetensors"), os.path.join(output_dir, name, "model.safetensors"))
 
@@ -81,7 +86,7 @@ def convert_triposg(source: str = REPO_ID, output_dir: Optional[str] = None, **h
         "vae": ["sculptors", "TripoSGVAE"],
         "scheduler": ["sculptors", "FlowMatchEulerScheduler"],
         "background_remover": None,
-    })
+    }, dtype=RELEASED_DTYPE)
     return output_dir
 
 

@@ -121,7 +121,7 @@ def test_a_folder_converted_with_another_layout_is_converted_again(tmp_path):
         json.dump({"_class_name": "TripoSGPipeline", "components": {"sampler": ["sculptors", "FlowMatchEulerSampler"]}}, f)
     assert not is_converted(str(tmp_path))
     write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {})
-    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 3
+    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 4
 
 
 @pytest.mark.parametrize("model", ["TripoSG", "Trellis2", "Pixal3D"])

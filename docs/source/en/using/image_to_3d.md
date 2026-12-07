@@ -7,7 +7,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
 mesh = pipe(image=PIL.Image.open("object.png")).meshes[0]
 sc.export_to_glb(mesh, "object.glb")
 ```

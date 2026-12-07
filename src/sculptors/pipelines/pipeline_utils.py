@@ -28,7 +28,7 @@ import importlib
 import inspect
 import json
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import torch
 
@@ -114,6 +114,7 @@ class Pipeline:
     def __init__(self):
         self._offload_device: Optional[torch.device] = None
         self._provenance: Dict[str, Any] = {}
+        self._released_dtype: Optional[str] = None  # the index's "_dtype": what dtype="auto" casts the image encoder to
 
     @classmethod
     def _get_signature_keys(cls) -> Tuple[List[str], List[str]]:
@@ -152,7 +153,7 @@ class Pipeline:
 
     # -- loading and saving ---------------------------------------------------
     @classmethod
-    def from_pretrained(cls, pretrained_model_name_or_path: str, *, dtype: Optional[torch.dtype] = None, variant: Optional[str] = None, **kwargs):
+    def from_pretrained(cls, pretrained_model_name_or_path: str, *, dtype: Union[torch.dtype, str, None] = "auto", variant: Optional[str] = None, **kwargs):
         """
         Load a pipeline from a local folder or a Hub repository.
 
@@ -169,9 +170,11 @@ class Pipeline:
             pretrained_model_name_or_path (`str` or `os.PathLike`):
                 A local pipeline folder, the id of a Hub repository in the sculptors layout, or the id of an
                 original repository that has a converter.
-            dtype (`torch.dtype` or `str`, *optional*):
-                The precision to cast the models to. `"auto"` loads every model in the precision its weights were
-                released for, when its config records one, and in float32 otherwise. `None` keeps float32.
+            dtype (`torch.dtype` or `str`, *optional*, defaults to `"auto"`):
+                The precision to cast the models to. `"auto"` is the precision the authors run the model in: each
+                model in the precision its config records, the image encoder in the one the pipeline's index
+                records, and float32 where nothing is recorded. `None` or `torch.float32` loads everything in
+                float32, which is the choice for a CPU.
             variant (`str`, *optional*):
                 Load `model.<variant>.safetensors` for every model, for example `"fp16"`.
             revision (`str`, *optional*):
@@ -249,8 +252,10 @@ class Pipeline:
                     components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra).eval()
                 else:
                     components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
-                if dtype is not None and dtype != "auto":
-                    components[name] = components[name].to(dtype)
+                # "auto": the precision the index records for the components that have no config of ours
+                target = index.get("_dtype") if dtype == "auto" else dtype
+                if target is not None:
+                    components[name] = components[name].to(getattr(torch, target) if isinstance(target, str) else target)
             elif name in external:
                 components[name] = comp_cls.from_pretrained(external[name], dtype=dtype, variant=variant, **other_repo)
             elif isinstance(comp_cls, type) and issubclass(comp_cls, Pipeline):
@@ -261,6 +266,7 @@ class Pipeline:
                 components[name] = comp_cls.from_pretrained(root, subfolder=name)
         pipe = cls(**components)
         pipe._provenance = {"repo": os.fspath(repo), "pipeline": cls.__name__, "sculptors_version": library_version()}
+        pipe._released_dtype = index.get("_dtype")  # kept so that save_pretrained writes it back
         return pipe
 
     def save_pretrained(self, save_directory: str, index_class: Optional[str] = None) -> None:
@@ -285,6 +291,8 @@ class Pipeline:
                 index = json.load(f)
         index["_class_name"] = index_class or index.get("_class_name") or type(self).__name__
         index["_sculptors_version"] = library_version()
+        if self._released_dtype:
+            index["_dtype"] = self._released_dtype
         for name, comp in self.components.items():
             if comp is None:
                 index["components"].setdefault(name, None)

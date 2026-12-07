@@ -24,7 +24,7 @@ A model loads from a pipeline folder with `subfolder`, or from a folder of its o
 import sculptors as sc
 
 transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer")
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024", dtype="auto")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024")
 ```
 
 Here `folder` is a pipeline folder in the sculptors layout, such as the one a first [`Pipeline.from_pretrained`] writes under `~/.cache/sculptors`. See [Loading pipelines](../../using/loading).
@@ -53,13 +53,14 @@ prediction = transformer(latents, timestep, image_tokens, return_dict=False)[0]
 
 ## Precision
 
-Several original models run their blocks in half precision and keep the layers around them in float32: the input and output layers, the norms, the embeddings. [`ModelMixin.cast`] reproduces that, and `from_pretrained(..., dtype="auto")` applies the precision recorded in the model's config.
+Several original models run their blocks in half precision and keep the layers around them in float32: the input and output layers, the norms, the embeddings. [`ModelMixin.cast`] reproduces that, and `from_pretrained` applies the precision recorded in the model's config by default (`dtype="auto"`).
 
 | Model | Released precision of the blocks |
 |---|---|
 | [`Trellis2FlowTransformer`] | bfloat16 |
 | [`Trellis2StructureDecoder`], [`Trellis2SparseDecoder`] | float16 |
-| [`TripoSGTransformer`], [`TripoSGVAE`], [`NAFUpsampler`], [`BiRefNet`] | none recorded: cast whole |
+| [`TripoSGTransformer`], [`TripoSGVAE`] | float16, the whole model |
+| [`NAFUpsampler`], [`BiRefNet`] | none recorded: float32 unless a `dtype` is given |
 
 ## ModelMixin
 

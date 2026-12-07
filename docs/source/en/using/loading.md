@@ -10,7 +10,7 @@ A pipeline is loaded from a folder that holds one subfolder per component and an
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16)
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG")
 print(type(pipe).__name__)
 # TripoSGPipeline
 ```
@@ -25,11 +25,19 @@ pipe.to("cuda")
 
 | `dtype` | Effect |
 |---|---|
-| `None` (default) | float32 |
+| `"auto"` (default) | The precision the authors run the model in: each model in the precision its config records, the image encoder in the one the pipeline's index records, and float32 where nothing is recorded |
+| `None`, `torch.float32` | float32 everywhere |
 | `torch.float16`, `torch.bfloat16` | every model is cast with [`ModelMixin.cast`] |
-| `"auto"` | each model is loaded in the precision its weights were released for, when its config records one, and in float32 otherwise |
 
-Use `"auto"` for TRELLIS.2 and Pixal3D; see [Speed and precision](../optimization/speed).
+| Model | What `"auto"` gives |
+|---|---|
+| TripoSG | float16 for every model, the image encoder included |
+| TRELLIS.2, Pixal3D | the blocks of the flow transformers in bfloat16 and of the decoders in float16, the layers around them and the image encoder in float32 |
+
+> [!WARNING]
+> The default is half precision, which is meant for a GPU. On a CPU, pass `dtype=torch.float32`. This differs from 🤗 Diffusers, where the default is float32.
+
+See [Speed and precision](../optimization/speed).
 
 ## Where the weights come from
 
@@ -57,7 +65,7 @@ On a machine without access to the Hub, call the converter yourself with the pat
 from sculptors.convert.pixal3d import convert_pixal3d
 
 folder = convert_pixal3d("/models/pixal3d", output_dir="/models/pixal3d-sculptors", naf_checkpoint="/models/naf_release.pth")
-pipe = sc.Pipeline.from_pretrained(folder, dtype="auto")
+pipe = sc.Pipeline.from_pretrained(folder)
 ```
 
 ## The pipeline folder
@@ -108,7 +116,7 @@ Any component passed to [`~Pipeline.from_pretrained`] by name is used as it is a
 remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")
 
 triposg = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", background_remover=remover)
-trellis = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto", background_remover=remover)
+trellis = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", background_remover=remover)
 ```
 
 A component can also be set on a loaded pipeline, since components are plain attributes:
@@ -125,8 +133,8 @@ pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
 Called on a specific pipeline class, [`~Pipeline.from_pretrained`] loads only the components that class declares. For a single model, use the model class with `subfolder`:
 
 ```py
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024", dtype="auto")
-decoder = sc.Trellis2SparseDecoder.from_pretrained(folder, subfolder="shape_decoder", dtype="auto")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024")
+decoder = sc.Trellis2SparseDecoder.from_pretrained(folder, subfolder="shape_decoder")
 ```
 
 Here `folder` is a converted pipeline folder, such as `~/.cache/sculptors/microsoft--TRELLIS.2-4B`.

@@ -40,7 +40,7 @@ reports[0]["face_count"], reports[0]["watertight"], reports[0]["remeshed"]
 The generating pipelines have one as `pipe.mesh_processor` and call it for `face_count`. The two lines below give the same kind of result:
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
 
 low = pipe(image=image, face_count=5000).meshes[0]
 low = pipe.mesh_processor.postprocess(pipe(image=image).meshes[0], face_count=5000)

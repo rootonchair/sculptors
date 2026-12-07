@@ -174,11 +174,14 @@ class TripoSGTransformer(ModelMixin):
             The number of transformer blocks.
         cross_attention_dim (`int`, defaults to 1024):
             The number of channels of the image tokens.
+        torso_dtype (`str`, *optional*):
+            The precision the authors run the model in, `"float16"` for the released checkpoint.
+            `from_pretrained(dtype="auto")` casts the whole model to it.
     """
 
     @register_to_config
     def __init__(self, num_attention_heads: int = 16, width: int = 2048, in_channels: int = 64, num_layers: int = 21,
-                 cross_attention_dim: int = 1024):
+                 cross_attention_dim: int = 1024, torso_dtype: Optional[str] = None):
         super().__init__()
         self.in_channels, self.width, self.num_layers = in_channels, width, num_layers
         self.time_proj = _TimestepMLP(width)

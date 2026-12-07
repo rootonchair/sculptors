@@ -36,7 +36,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto")
+pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D")
 pipe.enable_model_cpu_offload("cuda")
 
 image = PIL.Image.open("cutout.png")

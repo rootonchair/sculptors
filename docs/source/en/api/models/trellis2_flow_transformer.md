@@ -19,7 +19,7 @@ The model is a port of `SparseStructureFlowModel` and `SLatFlowModel` from [micr
 import torch
 import sculptors as sc
 
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_512", dtype="auto").to("cuda")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_512").to("cuda")
 
 coords = torch.randint(0, 32, (5000, 3), device="cuda")     # the voxels the tokens sit on
 tokens = torch.randn(1, 5000, 32, device="cuda")

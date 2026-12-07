@@ -37,7 +37,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 
 image = PIL.Image.open("object.png")  # an RGBA cut-out
@@ -48,7 +48,7 @@ sc.export_to_glb(mesh, "object.glb")
 `examples/trellis2_image_to_glb.py` is a command-line version that also removes the background of a photo.
 
 > [!TIP]
-> `dtype="auto"` loads the precision the weights were released for and is two to three times faster than float32. [`~Pipeline.enable_model_cpu_offload`] is needed on most GPUs: the models do not fit together. See [Speed and precision](../../optimization/speed) and [Reduce memory usage](../../optimization/memory).
+> The default, `dtype="auto"`, loads the precision the weights were released for and is two to three times faster than float32. [`~Pipeline.enable_model_cpu_offload`] is needed on most GPUs: the models do not fit together. See [Speed and precision](../../optimization/speed) and [Reduce memory usage](../../optimization/memory).
 
 ### Pipeline types
 

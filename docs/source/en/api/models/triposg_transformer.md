@@ -10,7 +10,7 @@ The model is a port of `TripoSGDiTModel` from [VAST-AI-Research/TripoSG](https:/
 import torch
 import sculptors as sc
 
-transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer", dtype=torch.float16).to("cuda")
+transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer").to("cuda")
 
 latents = torch.randn(1, 2048, 64, device="cuda", dtype=torch.float16)
 image_tokens = torch.randn(1, 257, 1024, device="cuda", dtype=torch.float16)

@@ -188,3 +188,33 @@ def test_converter_is_registered():
     from sculptors.convert import find_converter
 
     assert find_converter("VAST-AI/TripoSG") is not None and find_converter("vast-ai/triposg") is not None
+
+
+def test_auto_is_the_default_dtype_and_is_the_recorded_precision(tmp_path):
+    """Loading without a dtype gives the precision the authors run the model in; the image encoder follows the index."""
+    transformers = pytest.importorskip("transformers")
+    encoder = transformers.Dinov2Model(transformers.Dinov2Config(hidden_size=24, num_hidden_layers=1, num_attention_heads=4,
+                                                                 image_size=32, patch_size=8))
+    pipe = sc.TripoSGPipeline(
+        processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36), image_encoder=encoder,
+        transformer=sc.TripoSGTransformer(num_attention_heads=4, width=32, in_channels=8, num_layers=5, cross_attention_dim=24,
+                                          torso_dtype="float16"),
+        vae=sc.TripoSGVAE(latent_channels=8, num_attention_heads=4, width_encoder=32, width_decoder=32, num_layers_encoder=1,
+                          num_layers_decoder=1, torso_dtype="float16"),
+        scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0, prediction="data_minus_noise"))
+    pipe._released_dtype = "float16"  # as the converter writes it into the index
+    pipe.save_pretrained(str(tmp_path))
+    with open(tmp_path / "sculptors_index.json") as f:
+        assert json.load(f)["_dtype"] == "float16"
+
+    def dtypes(p):
+        return p.transformer.dtype, p.vae.dtype, p.image_encoder.dtype
+
+    assert dtypes(sc.Pipeline.from_pretrained(str(tmp_path))) == (torch.float16,) * 3  # the default
+    assert dtypes(sc.Pipeline.from_pretrained(str(tmp_path), dtype="auto")) == (torch.float16,) * 3
+    assert dtypes(sc.Pipeline.from_pretrained(str(tmp_path), dtype=None)) == (torch.float32,) * 3
+    assert dtypes(sc.Pipeline.from_pretrained(str(tmp_path), dtype=torch.float32)) == (torch.float32,) * 3
+    assert sc.TripoSGTransformer.from_pretrained(str(tmp_path), subfolder="transformer").dtype == torch.float16
+    again = sc.Pipeline.from_pretrained(str(tmp_path))
+    again.save_pretrained(str(tmp_path / "again"))  # the record survives a load and a save
+    assert dtypes(sc.Pipeline.from_pretrained(str(tmp_path / "again"))) == (torch.float16,) * 3

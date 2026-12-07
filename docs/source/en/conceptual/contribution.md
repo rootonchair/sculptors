@@ -41,7 +41,7 @@ class MyTransformer(ModelMixin):
 
 - **Keep the original's parameter names and layouts**, so that the released weights load with `strict=True` and no key mapping. This is the single most useful rule: a strict load is the first test of a port.
 - **One file per architecture family**, with its building blocks in the file.
-- **Record the release precision.** If the original runs some blocks in half precision, list them in `_torso` and store `torso_dtype` in the config, so that `dtype="auto"` reproduces it.
+- **Record the release precision.** If the original runs some blocks in half precision, list them in `_torso` and store `torso_dtype` in the config, so that the default `dtype="auto"` reproduces it. If the authors run the whole pipeline in half precision, the image encoder included, also pass `dtype=` to `write_index`.
 - **Reuse the shared operations.** Sparse convolution and attention are in `sculptors.sparse`; surface extraction, simplification and UV unwrapping in `sculptors.geom`.
 
 ## 2. Write the converter

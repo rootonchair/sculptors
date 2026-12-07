@@ -17,7 +17,7 @@ Decoding is split in two so that one shape can be queried many times: [`~TripoSG
 import torch
 import sculptors as sc
 
-vae = sc.TripoSGVAE.from_pretrained(folder, subfolder="vae", dtype=torch.float16).to("cuda")
+vae = sc.TripoSGVAE.from_pretrained(folder, subfolder="vae").to("cuda")
 
 tokens = vae.decode_latents(latents)                       # (1, 2048, 1024)
 points = torch.rand(1, 100_000, 3, device="cuda") * 2 - 1  # in [-1, 1]

@@ -4,12 +4,12 @@ The precision a model runs in decides most of its speed, and for the ported mode
 
 ## Use the released precision
 
-The weights of TRELLIS.2 and Pixal3D were released to run in a mix of precisions: the blocks of the flow transformers in bfloat16 and of the decoders in float16, with the input and output layers around them in float32. `dtype="auto"` loads that mix.
+The weights of TRELLIS.2 and Pixal3D were released to run in a mix of precisions: the blocks of the flow transformers in bfloat16 and of the decoders in float16, with the input and output layers around them in float32. `dtype="auto"`, the default, loads that mix. TripoSG's authors run it in float16, and `"auto"` gives that. Pass `dtype=torch.float32` for float32.
 
 ```py
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
 ```
 
 It is the setting to use, for two reasons measured on an RTX PRO 6000:
