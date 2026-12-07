@@ -131,3 +131,24 @@ def test_every_model_has_its_own_processors(model):
     assert "postprocess" in {name for klass in mesh.__mro__ for name in vars(klass)}
     if hasattr(pipeline, "_mesh_processor"):  # what the pipeline builds in __init__
         assert type(pipeline._mesh_processor()) is mesh
+
+
+def test_mesh_processors_follow_the_output_type_of_the_model(sphere):
+    assert issubclass(sc.TripoSGMeshProcessor, sc.SDFMeshProcessor) and issubclass(sc.SDFMeshProcessor, sc.MeshProcessor)
+    assert issubclass(sc.Trellis2MeshProcessor, sc.DualGridMeshProcessor) and issubclass(sc.Pixal3DMeshProcessor, sc.DualGridMeshProcessor)
+    assert sc.SDFMeshProcessor.output_types == ("mesh", "sdf") and sc.DualGridMeshProcessor.output_types == ("mesh", "raw")
+
+    # a signed distance field in, a mesh out
+    proc, grid = sc.TripoSGMeshProcessor(), st.sphere_sdf(32)
+    mesh = proc.postprocess(grid)
+    assert isinstance(mesh, sc.Mesh) and sc.geom.is_watertight(mesh) and mesh.device.type == "cpu"
+    assert proc.postprocess(grid, output_type="sdf") is not None and len(proc.postprocess([grid, grid])) == 2
+    low, reports = proc.postprocess(grid, face_count=300, return_reports=True)
+    assert low.num_faces < mesh.num_faces and reports[0]["remeshed"] is False  # the surface of a field is closed
+    assert proc.postprocess(mesh, face_count=300).num_faces == low.num_faces  # a mesh skips the extraction
+    with pytest.raises(ValueError, match="output_type"):
+        proc.postprocess(grid, output_type="raw")
+    with pytest.raises(ValueError, match="fields"):
+        proc.postprocess(mesh, output_type="sdf")
+    # the processors still prepare meshes, as every MeshProcessor does
+    assert sc.Trellis2MeshProcessor().preprocess(meshes=sphere, resolution=16).sdf.feats.shape[1] == 1

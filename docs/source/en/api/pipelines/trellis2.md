@@ -172,4 +172,5 @@ The same seed gives the same raw output, bit for bit. The export step is repeata
 ## Trellis2MeshProcessor
 
 [[autodoc]] Trellis2MeshProcessor
-    - postprocess
+
+Its `postprocess` is [`DualGridMeshProcessor.postprocess`].

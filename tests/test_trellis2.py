@@ -274,10 +274,16 @@ def test_call_follows_the_image_to_3d_contract(monkeypatch):
 
     # the default result is the finished mesh of every image
     calls = []
-    monkeypatch.setattr(type(pipe.mesh_processor), "postprocess", lambda self, raw, *a, **kw: calls.append(kw) or "finished")
+    real = type(pipe.mesh_processor).postprocess
+
+    def finish(self, shape, *a, **kw):  # the meshing of the dual grid runs; the finishing is recorded
+        return real(self, shape, *a, **kw) if kw.get("output_type") == "raw" else calls.append(kw) or "finished"
+
+    monkeypatch.setattr(type(pipe.mesh_processor), "postprocess", finish)
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert isinstance(out, Trellis2Output) and out.meshes == ["finished"] and out.raw_meshes is None
-    assert calls == [{"face_count": 200_000, "texture_size": 2048, "device": pipe.device, "metadata": {"pipeline": "Trellis2Pipeline"}}]
+    assert calls == [{"output_type": "mesh", "face_count": None, "texture_size": 2048, "device": pipe.device,
+                      "metadata": {"pipeline": "Trellis2Pipeline"}}]  # no face_count: the processor's default, 200,000
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, face_count=500, texture_size=64, return_dict=False)
     assert out[0] == ["finished"] and (calls[-1]["face_count"], calls[-1]["texture_size"]) == (500, 64)
     with pytest.raises(ValueError, match="output_type"):
@@ -347,6 +353,10 @@ def test_postprocess_bakes_the_voxels():
 
     without = proc.postprocess(mesh, face_count=1500)
     assert without.material is None and without.uvs is None
+    assert proc.postprocess(mesh, output_type="raw") is mesh  # a mesh that is raw already is returned as it is
+    with pytest.raises(ValueError, match="output_type"):
+        proc.postprocess(mesh, output_type="sdf")
+    assert isinstance(proc, sc.DualGridMeshProcessor) and isinstance(proc, sc.MeshProcessor)
     # Pixal3D's frame is y up with the camera on +z: its results are turned half a turn about the vertical axis
     turned = sc.Pixal3DMeshProcessor().postprocess(mesh, face_count=1500, remesh=None)
     plain = proc.postprocess(mesh, face_count=1500, remesh=None, common_frame=False)

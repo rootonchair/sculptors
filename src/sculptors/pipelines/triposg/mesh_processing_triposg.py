@@ -1,16 +1,16 @@
-"""TripoSG mesh post-processing: the extracted surface to a face budget."""
+"""TripoSG mesh post-processing: the VAE's signed distance field to a finished mesh."""
 
 from __future__ import annotations
 
-from ...processors.mesh_processing import MeshProcessor
+from ...processors.sdf_mesh_processing import SDFMeshProcessor
 
 
-class TripoSGMeshProcessor(MeshProcessor):
+class TripoSGMeshProcessor(SDFMeshProcessor):
     """
-    Finishes the meshes [`TripoSGPipeline`] extracts. It is the pipeline's `mesh_processor`, which the pipeline
-    builds itself; it holds a config and no weights.
+    Turns the signed distance field of the TripoSG VAE into a finished mesh. It is the `mesh_processor` of
+    [`TripoSGPipeline`], which builds it itself; it holds a config and no weights.
 
-    TripoSG's surface comes out closed and in the common frame, so finishing it is reducing it to `face_count`:
-    the [`~MeshProcessor.postprocess`] of [`MeshProcessor`], which the pipeline calls with `remesh=False`. The
-    class adds nothing to it; it exists so that every model has a mesh processor of its own.
+    TripoSG's VAE decodes a signed distance field, so the work is that of [`SDFMeshProcessor`]: see its
+    [`~SDFMeshProcessor.postprocess`]. The class adds nothing to it. The field is already in the common frame, y
+    up inside `[-1, 1]^3`.
     """

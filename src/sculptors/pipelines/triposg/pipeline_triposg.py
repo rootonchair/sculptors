@@ -17,7 +17,6 @@ import torch
 
 from dataclasses import dataclass
 
-from ...geom.extract import extract_surface
 from ...geom.field import sample_field
 from ...schedulers.guidance import classifier_free_guidance
 from ...utils.sdf import SDFGrid
@@ -83,7 +82,7 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
     def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                  scheduler=scheduler, background_remover=background_remover)
-        self.mesh_processor = TripoSGMeshProcessor()  # finishes the extracted meshes; built here, not loaded
+        self.mesh_processor = TripoSGMeshProcessor()  # field to finished mesh; built here, not loaded
 
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,
@@ -228,12 +227,10 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
             return TripoSGOutput(latents=latents) if return_dict else (None, latents, None)
 
         grids = self.decode_latents(latents, resolution, bounds)
+        results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
         if output_type == "sdf":
-            grids = [g.to("cpu") for g in grids]
-            return TripoSGOutput(sdfs=grids) if return_dict else (None, None, grids)
-        meshes = [extract_surface(g).to("cpu") for g in grids]
-        if face_count is not None:
-            meshes = self.mesh_processor.postprocess(meshes, face_count=face_count, remesh=False)
+            return TripoSGOutput(sdfs=results) if return_dict else (None, None, results)
+        meshes = results
         for m in meshes:
             m.metadata = self.provenance(resolution=resolution)
         return TripoSGOutput(meshes=meshes) if return_dict else (meshes, None, None)

@@ -20,14 +20,13 @@ import torch
 import torch.nn.functional as F
 
 from ...utils.mesh import Mesh
-from ...geom.dual_grid import flexible_dual_grid_to_mesh
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
 from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
-from .mesh_processing_trellis2 import PBR_LAYOUT, Trellis2MeshProcessor  # noqa: F401
+from .mesh_processing_trellis2 import Trellis2MeshProcessor
 
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 
@@ -73,7 +72,6 @@ def guided_velocity(model: Callable, sample: torch.Tensor, sigma: float, cond: U
     return pred
 
 
-VOXEL_MARGIN = 0.5  # how far outside its voxel a dual vertex may sit, in voxels
 
 
 @dataclass
@@ -398,7 +396,8 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     @torch.no_grad()
     def decode_shape(self, slat: SparseTensor, resolution: int) -> Tuple[Mesh, List[torch.Tensor], SparseTensor]:
         """
-        Decode a shape latent to the raw mesh.
+        Decode a shape latent to the raw mesh: the shape decoder, then the dual-grid meshing of the pipeline's
+        `mesh_processor`.
 
         Args:
             slat ([`SparseTensor`]):
@@ -412,11 +411,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
         """
         with self.on_device(self.shape_decoder) as dec:
             raw, subs = dec(slat.replace(slat.feats.to(dec.dtype)), return_dict=False)
-        h = raw.feats.float()
-        vertices, faces = flexible_dual_grid_to_mesh(
-            raw.coords[:, 1:], (1 + 2 * VOXEL_MARGIN) * torch.sigmoid(h[:, 0:3]) - VOXEL_MARGIN, h[:, 3:6] > 0,
-            F.softplus(h[:, 6:7]), grid_size=resolution)
-        return Mesh(vertices.cpu(), faces.cpu()), subs, raw
+        return self.mesh_processor.postprocess(raw, voxel_resolution=resolution, output_type="raw"), subs, raw
 
     # -- stage 3: texture -----------------------------------------------------
     @torch.no_grad()
@@ -506,16 +501,16 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
 
     def _finish(self, out: "Trellis2Output", output_type: str, face_count: Optional[int], texture_size: int, return_dict: bool):
         """The result of ``__call__`` from the raw output of every image."""
-        if output_type == "mesh":
-            count = 200_000 if face_count is None else face_count
+        if output_type == "latent":
+            out = type(out)(latents=out.latents)
+        elif output_type == "mesh":  # "raw" keeps what the decoders gave; the mesh processor finishes it
             textured = bool(out.voxel_attrs)
             out = type(out)(meshes=[
                 self.mesh_processor.postprocess(
                     raw, out.voxel_coords[i] if textured else None, out.voxel_attrs[i] if textured else None, out.resolutions[i],
-                    face_count=count, texture_size=texture_size, device=self.device, metadata={"pipeline": type(self).__name__})
+                    output_type=output_type, face_count=face_count, texture_size=texture_size, device=self.device,
+                    metadata={"pipeline": type(self).__name__})
                 for i, raw in enumerate(out.raw_meshes)])
-        elif output_type == "latent":
-            out = type(out)(latents=out.latents)
         else:
             out.latents = None
         return out if return_dict else out.to_tuple()

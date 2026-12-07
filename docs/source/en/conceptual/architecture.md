@@ -114,16 +114,29 @@ classDiagram
     ImageProcessor <|-- TripoSGImageProcessor
     ImageProcessor <|-- Trellis2ImageProcessor
     Trellis2ImageProcessor <|-- Pixal3DImageProcessor
-    MeshProcessor <|-- TripoSGMeshProcessor
-    ProcessorMixin <|-- Trellis2MeshProcessor
-    Trellis2MeshProcessor <|-- Pixal3DMeshProcessor
+```
+
+The mesh processors are grouped by what the model's decoder outputs. The work is in the class of the output type, and a model's own class is a thin subclass of it:
+
+```mermaid
+classDiagram
+    direction TB
     class MeshProcessor {
-        preprocess()
-        postprocess()
+        preprocess(): mesh to SDF band
+        postprocess(): close, simplify
     }
-    class Trellis2MeshProcessor {
-        postprocess()
+    class SDFMeshProcessor {
+        postprocess(): field to surface, simplify
     }
+    class DualGridMeshProcessor {
+        postprocess(): dual grid to mesh, rebuild, simplify, unwrap, bake
+    }
+    ProcessorMixin <|-- MeshProcessor
+    MeshProcessor <|-- SDFMeshProcessor
+    MeshProcessor <|-- DualGridMeshProcessor
+    SDFMeshProcessor <|-- TripoSGMeshProcessor
+    DualGridMeshProcessor <|-- Trellis2MeshProcessor
+    Trellis2MeshProcessor <|-- Pixal3DMeshProcessor
 ```
 
 The image encoders, DINOv2 and DINOv3, are 🤗 Transformers models and are not in these diagrams.

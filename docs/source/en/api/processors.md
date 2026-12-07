@@ -4,17 +4,26 @@ A processor turns raw inputs into the tensors a model was trained on. It holds a
 
 For images that means finding the object, cropping to it, putting it on the background the model expects, resizing and normalising. Each model's processor reproduces its original preprocessing exactly, because small differences there change the result.
 
-| Processor | Used by | What it does |
-|---|---|---|
 Every model has an image processor and a mesh processor of its own, as every model has its image processor in 🤗 Transformers:
 
 | Model | Image processor: the `processor` component | Mesh processor: `pipe.mesh_processor` |
 |---|---|---|
-| TripoSG | [`TripoSGImageProcessor`]: object on white, padded square crop, bicubic resize to 256, centre crop to 224 | [`TripoSGMeshProcessor`]: reduce the extracted surface to a face budget |
-| TRELLIS.2 | [`Trellis2ImageProcessor`]: object on black, square crop, Lanczos resize to 512 or 1024 | [`Trellis2MeshProcessor`]: the decoders' raw output to a finished, textured mesh |
-| Pixal3D | [`Pixal3DImageProcessor`]: as TRELLIS.2, with a crop 10% wider | [`Pixal3DMeshProcessor`]: as TRELLIS.2, from Pixal3D's own frame |
+| TripoSG | [`TripoSGImageProcessor`]: object on white, padded square crop, bicubic resize to 256, centre crop to 224 | [`TripoSGMeshProcessor`], an [`SDFMeshProcessor`] |
+| TRELLIS.2 | [`Trellis2ImageProcessor`]: object on black, square crop, Lanczos resize to 512 or 1024 | [`Trellis2MeshProcessor`], a [`DualGridMeshProcessor`] |
+| Pixal3D | [`Pixal3DImageProcessor`]: as TRELLIS.2, with a crop 10% wider | [`Pixal3DMeshProcessor`], a [`DualGridMeshProcessor`] with Pixal3D's own frame |
 
-The image processor is a component, loaded from the pipeline folder. The mesh processor is built by the pipeline, as 🤗 Diffusers builds its `VaeImageProcessor`. The base classes [`ImageProcessor`] and [`MeshProcessor`] hold the generic steps; [`MeshProcessor`] works on any mesh on its own: `preprocess` turns a mesh into a sparse signed distance band, and `postprocess` closes a mesh and reduces it to a face budget.
+The image processor is a component, loaded from the pipeline folder. The mesh processor is built by the pipeline, as 🤗 Diffusers builds its `VaeImageProcessor`. ## Mesh processors by output type
+
+What a mesh processor has to do depends on what the model's decoder outputs, so the work is written once per output type, and a model's mesh processor is a thin subclass of the one for its output:
+
+| Output of the decoder | Mesh processor | `postprocess` | `output_type` | Models |
+|---|---|---|---|---|
+| A signed distance field on a lattice | [`SDFMeshProcessor`] | Extract the zero level set with surface nets, reduce to `face_count` | `"mesh"`, `"sdf"` | TripoSG |
+| A flexible dual grid, with PBR attributes on voxels | [`DualGridMeshProcessor`] | Build the mesh of the dual grid, rebuild it closed, simplify, unwrap, bake | `"mesh"`, `"raw"` | TRELLIS.2, Pixal3D |
+
+A pipeline runs its decoder networks and hands their output to `pipe.mesh_processor.postprocess` with the `output_type` of the call. A model with another kind of output, such as the nearest-vertex vector field of TriFlow, gets a mesh processor of that kind.
+
+The base classes [`ImageProcessor`] and [`MeshProcessor`] hold the generic steps; [`MeshProcessor`] works on any mesh on its own: `preprocess` turns a mesh into a sparse signed distance band, and `postprocess` closes a mesh and reduces it to a face budget.
 
 ## The object mask
 
@@ -86,15 +95,25 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
     - preprocess
     - postprocess
 
+## SDFMeshProcessor
+
+[[autodoc]] SDFMeshProcessor
+    - postprocess
+
 ## TripoSGMeshProcessor
 
 [[autodoc]] TripoSGMeshProcessor
 
+## DualGridMeshProcessor
+
+[[autodoc]] DualGridMeshProcessor
+    - postprocess
+    - dual_grid_to_mesh
+    - to_common_frame
+
 ## Trellis2MeshProcessor
 
 [[autodoc]] Trellis2MeshProcessor
-    - postprocess
-    - to_common_frame
 
 ## Pixal3DMeshProcessor
 

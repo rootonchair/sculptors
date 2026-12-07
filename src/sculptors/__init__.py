@@ -45,7 +45,15 @@ from .pipelines import (
     TripoSGPipeline,
     pipeline,
 )
-from .processors import AutoProcessor, BatchFeature, ImageProcessor, MeshProcessor, ProcessorMixin
+from .processors import (
+    AutoProcessor,
+    BatchFeature,
+    DualGridMeshProcessor,
+    ImageProcessor,
+    MeshProcessor,
+    ProcessorMixin,
+    SDFMeshProcessor,
+)
 from .schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend
 from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, randn_tensor
