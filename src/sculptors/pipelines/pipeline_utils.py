@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import inspect
 import json
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -85,42 +86,69 @@ class Pipeline:
 
     Class attributes:
 
-    - **component_names** (`Tuple[str, ...]`) -- The components the pipeline is built from, in the order of its
-      `__init__` arguments. Only these are loaded by [`~Pipeline.from_pretrained`].
-    - **optional_components** (`Tuple[str, ...]`) -- The components that may be `None`.
+    - **_optional_components** (`Tuple[str, ...]`) -- The `__init__` arguments that are components and may be
+      `None`.
     - **task** (`str`, *optional*) -- The task the pipeline belongs to, set by its task class.
     - **output_types** (`Tuple[str, ...]`) -- The values `__call__` accepts for `output_type`.
 
-    Subclasses pass their components to [`~Pipeline.register_components`] in `__init__` and implement `__call__`.
+    The components of a pipeline are the arguments of its `__init__`, as in 🤗 Diffusers: every argument without
+    a default, and the ones named in `_optional_components`. Only these are loaded by
+    [`~Pipeline.from_pretrained`]. A subclass calls `super().__init__()`, passes its components to
+    [`~Pipeline.register_modules`], and implements `__call__`:
+
+    ```py
+    class MyPipeline(ImageTo3DPipeline):
+        _optional_components = ("background_remover",)
+
+        def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
+            super().__init__()
+            self.register_modules(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
+                                  scheduler=scheduler, background_remover=background_remover)
+    ```
     """
 
-    component_names: Tuple[str, ...] = ()
-    optional_components: Tuple[str, ...] = ()
+    _optional_components: Tuple[str, ...] = ()
     task: Optional[str] = None  # set by the task classes below
     output_types: Tuple[str, ...] = ()  # the values ``__call__`` accepts for ``output_type``
 
-    def register_components(self, **components) -> None:
+    def __init__(self):
+        self._offload_device: Optional[torch.device] = None
+        self._provenance: Dict[str, Any] = {}
+
+    @classmethod
+    def _get_signature_keys(cls) -> Tuple[List[str], List[str]]:
+        """(component names, optional component names) of the pipeline, read from the signature of ``__init__``.
+
+        A component is an argument without a default, or one named in ``_optional_components``."""
+        params = inspect.signature(cls.__init__).parameters
+        expected = [name for name, p in params.items() if name != "self" and p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
+                    and (p.default is p.empty or name in cls._optional_components)]
+        return expected, [name for name in expected if name in cls._optional_components]
+
+    def register_modules(self, **kwargs) -> None:
         """
-        Store the components of the pipeline as attributes. Called by the `__init__` of every pipeline.
+        Store the components of the pipeline as attributes. Called by the `__init__` of every pipeline, after
+        `super().__init__()`.
 
         Args:
-            components (keyword arguments):
-                One value per name in `component_names`. A component listed in `optional_components` may be `None`
-                or left out.
+            kwargs (keyword arguments):
+                One value per component of the pipeline. A component named in `_optional_components` may be
+                `None` or left out.
 
         Raises:
             `ValueError`: If a name is not a component of the pipeline, or a required component is missing.
         """
-        unknown = set(components) - set(self.component_names)
+        if "_offload_device" not in self.__dict__:
+            raise RuntimeError(f"{type(self).__name__}.__init__ must call super().__init__() before register_modules")
+        expected, optional = self._get_signature_keys()
+        unknown = set(kwargs) - set(expected)
         if unknown:
             raise ValueError(f"{type(self).__name__} has no components {sorted(unknown)}")
-        for name in self.component_names:
-            value = components.get(name)
-            if value is None and name not in self.optional_components:
+        for name in expected:
+            value = kwargs.get(name)
+            if value is None and name not in optional:
                 raise ValueError(f"{type(self).__name__} needs the component {name!r}")
             setattr(self, name, value)
-        self._offload_device: Optional[torch.device] = None
-        self._provenance: Dict[str, Any] = {}
 
     # -- loading and saving ---------------------------------------------------
     @classmethod
@@ -196,12 +224,12 @@ class Pipeline:
         if cls is Pipeline:
             cls = _resolve_class(index["_class_name"])[1]
         declared: Dict[str, Optional[str]] = index.get("components", {})
-        overrides = {k: kwargs.pop(k) for k in list(kwargs) if k in cls.component_names}
+        expected, optional = cls._get_signature_keys()
+        overrides = {k: kwargs.pop(k) for k in list(kwargs) if k in expected}
         if kwargs:
             raise TypeError(f"unexpected arguments for {cls.__name__}.from_pretrained: {sorted(kwargs)}")
-        to_load = [n for n in cls.component_names if n not in overrides and declared.get(n)]
-        missing = [n for n in cls.component_names
-                   if n not in overrides and not declared.get(n) and n not in cls.optional_components]
+        to_load = [n for n in expected if n not in overrides and declared.get(n)]
+        missing = [n for n in expected if n not in overrides and not declared.get(n) and n not in optional]
         if missing:
             raise ValueError(f"{repo!r} has no component(s) {missing} required by {cls.__name__}; pass them to from_pretrained")
         external = {n: declared[n][2] for n in to_load if not isinstance(declared[n], str) and len(declared[n]) > 2}
@@ -281,7 +309,7 @@ class Pipeline:
         >>> shape_only = sc.Trellis2Pipeline(**{**pipe.components, "texture_decoder": None})
         ```
         """
-        return {name: getattr(self, name) for name in self.component_names}
+        return {name: getattr(self, name) for name in self._get_signature_keys()[0]}
 
     def _modules(self) -> List[torch.nn.Module]:
         mods: List[torch.nn.Module] = []

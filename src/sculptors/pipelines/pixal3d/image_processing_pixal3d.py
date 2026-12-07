@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
+from ...configuration_utils import register_to_config
 from ..trellis2.image_processing_trellis2 import Trellis2ImageProcessor
 
 
@@ -33,6 +34,7 @@ class Pixal3DImageProcessor(Trellis2ImageProcessor):
             The side of the crop relative to the larger side of the object's bounding box.
     """
 
+    @register_to_config
     def __init__(self, size: int = 512, max_image_size: int = 1024, alpha_threshold: float = 0.8, background: str = "auto",
                  image_mean: Sequence[float] = (0.485, 0.456, 0.406), image_std: Sequence[float] = (0.229, 0.224, 0.225),
                  crop_scale: float = 1.1):

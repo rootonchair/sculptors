@@ -9,6 +9,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
+from ..configuration_utils import register_to_config
 from .processing_utils import BatchFeature, ProcessorMixin
 
 ImageInput = Union[PIL.Image.Image, np.ndarray, torch.Tensor]
@@ -39,11 +40,11 @@ class ImageProcessor(ProcessorMixin):
             The per-channel standard deviation the image is divided by.
     """
 
+    @register_to_config
     def __init__(self, size: int = 224, background: str = "auto", crop_padding: float = 0.1,
                  background_color: float = 0.0, image_mean: Sequence[float] = (0.5, 0.5, 0.5),
                  image_std: Sequence[float] = (0.5, 0.5, 0.5)):
-        self.register_to_config(size=size, background=background, crop_padding=crop_padding,
-                                background_color=background_color, image_mean=list(image_mean), image_std=list(image_std))
+        super().__init__()
 
     @staticmethod
     def as_list(images: Union[ImageInput, List[ImageInput]]) -> List[ImageInput]:

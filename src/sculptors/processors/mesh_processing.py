@@ -15,6 +15,7 @@ from ..geom.simplify import decimate
 from ..geom.topology import fill_holes as _fill_holes
 from ..geom.topology import is_watertight, topology_report
 from ..sparse.tensor import SparseTensor
+from ..configuration_utils import register_to_config
 from .processing_utils import BatchFeature, ProcessorMixin
 
 
@@ -45,10 +46,10 @@ class MeshProcessor(ProcessorMixin):
             this.
     """
 
+    @register_to_config
     def __init__(self, resolution: int = 256, band_voxels: float = 3.0, half_extent: float = 0.5,
                  pad_voxels: float = 4.0, shell_voxels: float = 0.87):
-        self.register_to_config(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent,
-                                pad_voxels=pad_voxels, shell_voxels=shell_voxels)
+        super().__init__()
 
     def _preprocess(self, mesh: Mesh, resolution: Optional[int] = None):
         """

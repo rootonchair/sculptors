@@ -166,7 +166,7 @@ def test_from_pretrained_roundtrip(tiny_pipe, tiny_repo, image):
     assert isinstance(pipe, st.SparseFlowPipeline)
     run = lambda p: p.shape_pipeline(image=image, generator=torch.Generator().manual_seed(0), **STEPS).meshes[0]
     assert torch.equal(run(pipe).vertices, run(tiny_pipe).vertices)
-    assert set(pipe.components) == set(st.SparseFlowPipeline.component_names)
+    assert list(pipe.components) == st.SparseFlowPipeline._get_signature_keys()[0]  # the arguments of __init__
 
 
 def test_stage_pipelines_load_only_their_components(tiny_repo, image, gen, sphere):

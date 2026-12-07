@@ -107,7 +107,7 @@ def test_structure_flow_call(pipe, case, meta, tol):
     g = torch.arange(r)
     coords = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
     out = pipe.structure_flow(ref["noise"].flatten(2).transpose(1, 2).to(pipe.device), torch.tensor(meta["timestep"]),
-                              ref["cond_512"].to(pipe.device), coords)
+                              ref["cond_512"].to(pipe.device), coords).sample
     assert rel(out.transpose(1, 2).reshape(ref["flow_out"].shape), ref["flow_out"]) < tol[0]
 
 

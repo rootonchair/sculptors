@@ -148,9 +148,7 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     methods.
     """
 
-    component_names = ("processor", "image_encoder", "structure_flow", "structure_decoder", "shape_flow_512", "shape_flow_1024",
-                       "shape_decoder", "texture_flow_512", "texture_flow_1024", "texture_decoder", "scheduler", "background_remover")
-    optional_components = ("shape_flow_512", "shape_flow_1024", "shape_decoder", "texture_flow_512", "texture_flow_1024",
+    _optional_components = ("shape_flow_512", "shape_flow_1024", "shape_decoder", "texture_flow_512", "texture_flow_1024",
                            "texture_decoder", "background_remover")
     output_types = ("mesh", "raw", "latent")
     stages = ("structure", "shape", "shape_hr", "texture")  # shape_hr: the second sampling of the cascade types
@@ -158,7 +156,8 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
     def __init__(self, processor, image_encoder, structure_flow, structure_decoder, scheduler, shape_flow_512=None,
                  shape_flow_1024=None, shape_decoder=None, texture_flow_512=None, texture_flow_1024=None, texture_decoder=None,
                  background_remover=None):
-        self.register_components(
+        super().__init__()
+        self.register_modules(
             processor=processor, image_encoder=image_encoder, structure_flow=structure_flow, structure_decoder=structure_decoder,
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,

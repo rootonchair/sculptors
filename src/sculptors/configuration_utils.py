@@ -96,9 +96,9 @@ class ConfigMixin:
 
         Args:
             kwargs (keyword arguments):
-                The `__init__` arguments to record.
+                The `__init__` arguments to record. A tuple is stored as a list, as it is saved.
         """
-        object.__setattr__(self, "config", FrozenDict(kwargs))
+        object.__setattr__(self, "config", FrozenDict({k: list(v) if isinstance(v, tuple) else v for k, v in kwargs.items()}))
 
     def save_config(self, save_directory: str) -> None:
         """

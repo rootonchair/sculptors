@@ -45,7 +45,7 @@ class SparseFlowTextureOutput(MeshOutput):
 
 
 class _SparseFlowBase(ImageConditionMixin, Pipeline):
-    optional_components = ("background_remover",)
+    _optional_components = ("background_remover",)
 
     def denoise(self, model, latents, cond: torch.Tensor, num_inference_steps: int, guidance_scale: float,
                 callback_on_step_end: Optional[Callback], stage: str):
@@ -75,13 +75,12 @@ class _SparseFlowBase(ImageConditionMixin, Pipeline):
 class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
     """Image -> mesh."""
 
-    component_names = ("processor", "image_encoder", "structure_flow", "latent_flow", "shape_vae", "scheduler",
-                       "background_remover")
     output_types = ("mesh", "sdf", "latent")
     stages = ("structure", "shape")
 
     def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, scheduler, background_remover=None):
-        self.register_components(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
+        super().__init__()
+        self.register_modules(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
                                  latent_flow=latent_flow, shape_vae=shape_vae, scheduler=scheduler,
                                  background_remover=background_remover)
 
@@ -162,12 +161,12 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
 class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
     """Mesh + reference image -> the same mesh with a material (new UVs when it has none, baked PBR maps)."""
 
-    component_names = ("processor", "image_encoder", "texture_flow", "texture_decoder", "scheduler", "background_remover")
     output_types = ("mesh", "latent")
     stages = ("texture",)
 
     def __init__(self, processor, image_encoder, texture_flow, texture_decoder, scheduler, background_remover=None):
-        self.register_components(processor=processor, image_encoder=image_encoder, texture_flow=texture_flow,
+        super().__init__()
+        self.register_modules(processor=processor, image_encoder=image_encoder, texture_flow=texture_flow,
                                  texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     @staticmethod
@@ -253,27 +252,26 @@ class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
 class SparseFlowPipeline(_SparseFlowBase, ImageTo3DPipeline):
     """Image -> textured mesh in one call: the shape pipeline followed by the texture pipeline."""
 
-    component_names = ("processor", "image_encoder", "structure_flow", "latent_flow", "shape_vae",
-                       "texture_flow", "texture_decoder", "scheduler", "background_remover")
     output_types = ("mesh", "latent")
     stages = ("structure", "shape", "texture")
 
     def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, texture_flow, texture_decoder, scheduler,
                  background_remover=None):
-        self.register_components(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
+        super().__init__()
+        self.register_modules(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
                                  latent_flow=latent_flow, shape_vae=shape_vae, texture_flow=texture_flow,
                                  texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     # The two stages as stand-alone pipelines sharing this pipeline's components.
     @property
     def shape_pipeline(self) -> SparseFlowShapePipeline:
-        pipe = SparseFlowShapePipeline(**{k: getattr(self, k) for k in SparseFlowShapePipeline.component_names})
+        pipe = SparseFlowShapePipeline(**{k: getattr(self, k) for k in SparseFlowShapePipeline._get_signature_keys()[0]})
         pipe._offload_device, pipe._provenance = self._offload_device, self._provenance
         return pipe
 
     @property
     def texture_pipeline(self) -> SparseFlowTexturePipeline:
-        pipe = SparseFlowTexturePipeline(**{k: getattr(self, k) for k in SparseFlowTexturePipeline.component_names})
+        pipe = SparseFlowTexturePipeline(**{k: getattr(self, k) for k in SparseFlowTexturePipeline._get_signature_keys()[0]})
         pipe._offload_device, pipe._provenance = self._offload_device, self._provenance
         return pipe
 

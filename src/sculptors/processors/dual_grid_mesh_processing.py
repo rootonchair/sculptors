@@ -15,6 +15,7 @@ from ..geom.uv import uv_unwrap
 from ..raster.bake import bake_voxels
 from ..sparse.tensor import SparseTensor
 from ..utils.mesh import Material, Mesh
+from ..configuration_utils import register_to_config
 from .mesh_processing import MeshProcessor
 
 PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
@@ -44,15 +45,18 @@ class DualGridMeshProcessor(MeshProcessor):
             The default fraction of the way the vertices move back to the raw surface.
         voxel_margin (`float`, *optional*, defaults to 0.5):
             How far outside its voxel a dual vertex may sit, in voxels.
+        resolution, band_voxels, half_extent, pad_voxels, shell_voxels:
+            The settings of `preprocess`, as in [`MeshProcessor`].
     """
 
     output_types = ("mesh", "raw")
 
+    @register_to_config
     def __init__(self, face_count: int = 200_000, texture_size: int = 2048, remesh_resolution: int = 512, project: float = 0.5,
-                 voxel_margin: float = 0.5):
-        super().__init__()  # the settings of `preprocess`, at their defaults
-        self.register_to_config(**self.config, face_count=face_count, texture_size=texture_size,
-                                remesh_resolution=remesh_resolution, project=project, voxel_margin=voxel_margin)
+                 voxel_margin: float = 0.5, resolution: int = 256, band_voxels: float = 3.0, half_extent: float = 0.5,
+                 pad_voxels: float = 4.0, shell_voxels: float = 0.87):
+        super().__init__(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent, pad_voxels=pad_voxels,
+                         shell_voxels=shell_voxels)
 
     def dual_grid_to_mesh(self, decoded: SparseTensor, voxel_resolution: int) -> Mesh:
         """

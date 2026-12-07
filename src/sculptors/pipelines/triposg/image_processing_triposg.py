@@ -15,6 +15,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
+from ...configuration_utils import register_to_config
 from ...processors.image_processing import ImageInput, ImageProcessor
 
 
@@ -48,12 +49,11 @@ class TripoSGImageProcessor(ImageProcessor):
             The per-channel standard deviation the image is divided by.
     """
 
+    @register_to_config
     def __init__(self, size: int = 224, resize_shortest_edge: int = 256, background: str = "auto", crop_padding: float = 0.1,
                  background_color: float = 1.0, image_mean: Sequence[float] = (0.485, 0.456, 0.406),
                  image_std: Sequence[float] = (0.229, 0.224, 0.225)):
-        self.register_to_config(size=size, resize_shortest_edge=resize_shortest_edge, background=background,
-                                crop_padding=crop_padding, background_color=background_color,
-                                image_mean=list(image_mean), image_std=list(image_std))
+        pass
 
     @staticmethod
     def _valid_alpha(alpha: torch.Tensor, min_ratio: float = 0.01) -> bool:

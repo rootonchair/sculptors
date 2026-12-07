@@ -74,13 +74,13 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
             RGBA cut-outs.
     """
 
-    component_names = ("processor", "image_encoder", "transformer", "vae", "scheduler", "background_remover")
-    optional_components = ("background_remover",)
+    _optional_components = ("background_remover",)
     output_types = ("mesh", "sdf", "latent")
     stages = ("shape",)
 
     def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
-        self.register_components(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
+        super().__init__()
+        self.register_modules(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                  scheduler=scheduler, background_remover=background_remover)
         self.mesh_processor = TripoSGMeshProcessor()  # field to finished mesh; built here, not loaded
 

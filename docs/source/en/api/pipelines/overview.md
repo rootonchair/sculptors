@@ -28,7 +28,7 @@ For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image
     - components
     - device
     - dtype
-    - register_components
+    - register_modules
     - on_device
     - provenance
 

@@ -78,7 +78,8 @@ Subclass the class of the task and write an explicit `__call__`. Read [Tasks and
 - The task's inputs first, everything else keyword-only.
 - Use the shared names: `num_inference_steps`, `guidance_scale`, `generator`, `latents`, `callback_on_step_end`, `output_type`, `face_count`, `texture`, `texture_size`, `return_dict`.
 - Leave out the arguments the model cannot use.
-- Declare `component_names`, `optional_components`, `output_types`, and `stages` if the model samples.
+- The components are the arguments of `__init__`: call `super().__init__()` and pass them to `register_modules`. Name the ones that may be `None` in `_optional_components`.
+- Declare `output_types`, and `stages` if the model samples.
 - Default every setting to the value the model was released with.
 - Return finished meshes in `meshes`, in the common frame.
 - Wrap every use of a model in `with self.on_device(model):`, so that model offloading works.

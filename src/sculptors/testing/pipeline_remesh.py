@@ -16,11 +16,11 @@ class RemeshPipeline(MeshToMeshPipeline):
     A real pipeline of the task runs a learned retopology model. This one exists so that the task's contract, the
     one-liner and the server can be tested without one."""
 
-    component_names = ("processor",)
-    optional_components = ("processor",)
+    _optional_components = ("processor",)
 
     def __init__(self, processor: Optional[MeshProcessor] = None):
-        self.register_components(processor=processor or MeshProcessor(resolution=64))
+        super().__init__()
+        self.register_modules(processor=processor or MeshProcessor(resolution=64))
 
     def __call__(self, mesh: Union[Mesh, List[Mesh]], *, face_count: Optional[int] = None, remesh: Union[bool, str] = "auto",
                  resolution: Optional[int] = None, fill_holes: bool = False, return_dict: bool = True):

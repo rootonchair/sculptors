@@ -152,3 +152,44 @@ def test_mesh_processors_follow_the_output_type_of_the_model(sphere):
         proc.postprocess(mesh, output_type="sdf")
     # the processors still prepare meshes, as every MeshProcessor does
     assert sc.Trellis2MeshProcessor().preprocess(meshes=sphere, resolution=16).sdf.feats.shape[1] == 1
+
+
+def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
+    expected, optional = sc.TripoSGPipeline._get_signature_keys()
+    assert expected == ["processor", "image_encoder", "transformer", "vae", "scheduler", "background_remover"]
+    assert optional == ["background_remover"]
+    expected, optional = sc.Pixal3DPipeline._get_signature_keys()
+    assert "feature_upsampler" in expected and "feature_upsampler" not in optional and "texture_decoder" in optional
+    assert not hasattr(sc.Pipeline, "component_names") and not hasattr(sc.Pipeline, "register_components")
+    assert list(tiny_pipe.components) == type(tiny_pipe)._get_signature_keys()[0]
+
+    class Forgetful(sc.ImageTo3DPipeline):
+        def __init__(self, processor):
+            self.register_modules(processor=processor)
+
+    with pytest.raises(RuntimeError, match="super"):
+        Forgetful(sc.ImageProcessor())
+
+    class Small(sc.ImageTo3DPipeline):
+        _optional_components = ("background_remover",)
+
+        def __init__(self, processor, background_remover=None, strength: float = 1.0):  # strength is a setting, not a component
+            super().__init__()
+            self.register_modules(processor=processor, background_remover=background_remover)
+
+    assert Small._get_signature_keys() == (["processor", "background_remover"], ["background_remover"])
+    assert list(Small(sc.ImageProcessor()).components) == ["processor", "background_remover"]
+    with pytest.raises(ValueError, match="needs the component"):
+        Small(None)
+
+
+def test_processors_register_their_config_with_the_decorator(tmp_path):
+    for cls in exported(sc.ProcessorMixin):
+        owner = next(klass for klass in cls.__mro__ if "__init__" in vars(klass))
+        assert getattr(owner.__init__, "_registers_config", False), cls.__name__
+    proc = sc.Pixal3DImageProcessor(size=64)
+    assert proc.config.crop_scale == 1.1 and proc.config.size == 64 and proc.config.image_mean == [0.485, 0.456, 0.406]
+    proc.save_pretrained(tmp_path)
+    assert sc.AutoProcessor.from_pretrained(tmp_path).config == proc.config and type(sc.AutoProcessor.from_pretrained(tmp_path)) is type(proc)
+    dual = sc.Trellis2MeshProcessor(face_count=1000)
+    assert dual.config.face_count == 1000 and dual.config.resolution == 256  # its own settings and those of preprocess
