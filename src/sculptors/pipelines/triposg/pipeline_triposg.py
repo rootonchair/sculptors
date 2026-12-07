@@ -19,13 +19,13 @@ from dataclasses import dataclass
 
 from ...geom.extract import extract_surface
 from ...geom.field import sample_field
-from ...processors.mesh_processing import MeshProcessor
 from ...schedulers.guidance import classifier_free_guidance
 from ...utils.sdf import SDFGrid
 from ...utils.torch_utils import randn_tensor
 from ..image_conditioning import ImageConditionMixin
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, Pipeline, per_stage
+from .mesh_processing_triposg import TripoSGMeshProcessor
 
 Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
 
@@ -83,7 +83,7 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
     def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
         self.register_components(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                  scheduler=scheduler, background_remover=background_remover)
-        self.mesh_processor = MeshProcessor()  # finishes the extracted meshes; built here, not loaded
+        self.mesh_processor = TripoSGMeshProcessor()  # finishes the extracted meshes; built here, not loaded
 
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,

@@ -69,7 +69,7 @@ def convert(repo_id, **hub_kwargs):
 
 ## 3. Write the processor
 
-Subclass [`ProcessorMixin`], or [`ImageProcessor`] for an image model, and implement `preprocess`: one input or a list in, a [`BatchFeature`] out. The processor reproduces the original's preprocessing exactly: how the object is cropped, what background it is put on, which resampling filter is used, how it is normalised. Small differences here change the result more than anything else. Compare its output with the original's pixel for pixel before going further.
+Every model has an image processor and a mesh processor of its own, named after it. Subclass [`ImageProcessor`], or the processor of the model yours derives from, and implement `preprocess`: one input or a list in, a [`BatchFeature`] out. Subclass [`MeshProcessor`] for the mesh processor, which the pipeline builds in `__init__` and calls to finish its meshes. The processor reproduces the original's preprocessing exactly: how the object is cropped, what background it is put on, which resampling filter is used, how it is normalised. Small differences here change the result more than anything else. Compare its output with the original's pixel for pixel before going further.
 
 ## 4. Write the pipeline
 

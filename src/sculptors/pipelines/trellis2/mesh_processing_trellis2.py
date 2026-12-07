@@ -18,19 +18,10 @@ from ...utils.mesh import Material, Mesh
 PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
 
 
-def to_gltf_frame(v: torch.Tensor, source_frame: str = "z_up") -> torch.Tensor:
-    """Vertices in a model's own frame to the y-up frame of glTF, as the original's export gives them."""
-    if source_frame == "z_up":  # TRELLIS.2
-        return torch.stack([v[:, 0], v[:, 2], -v[:, 1]], 1)
-    # Pixal3D, y up with the camera on +z: the original exports through TRELLIS.2's z-up conversion and then turns
-    # the result. Together that is half a turn about the vertical axis.
-    return torch.stack([-v[:, 0], v[:, 1], -v[:, 2]], 1)
-
-
 class Trellis2MeshProcessor(ProcessorMixin):
     """
     Turns the raw output of the TRELLIS.2 decoders into a finished, textured mesh. It is the `mesh_processor` of
-    [`Trellis2Pipeline`] and [`Pixal3DPipeline`], which build it themselves; it holds a config and no weights.
+    [`Trellis2Pipeline`], which builds it itself; it holds a config and no weights.
 
     The decoders give a mesh of millions of triangles with open and non-manifold edges, and PBR attributes on
     voxels. [`~Trellis2MeshProcessor.postprocess`] rebuilds, simplifies, unwraps and bakes them. The pipeline
@@ -46,16 +37,26 @@ class Trellis2MeshProcessor(ProcessorMixin):
             The default grid resolution of the rebuild.
         project (`float`, *optional*, defaults to 0.5):
             The default fraction of the way the vertices move back to the raw surface.
-        source_frame (`str`, *optional*, defaults to `"z_up"`):
-            The frame the raw meshes are in: `"z_up"` for TRELLIS.2, `"y_up"` for Pixal3D, whose frame has the
-            image's up as +y and the camera on +z. It decides how a result is turned into the common frame.
     """
 
     @register_to_config
-    def __init__(self, face_count: int = 200_000, texture_size: int = 2048, remesh_resolution: int = 512, project: float = 0.5,
-                 source_frame: str = "z_up"):
-        if source_frame not in ("z_up", "y_up"):
-            raise ValueError(f"unknown source_frame {source_frame!r}")
+    def __init__(self, face_count: int = 200_000, texture_size: int = 2048, remesh_resolution: int = 512, project: float = 0.5):
+        pass
+
+    @staticmethod
+    def to_common_frame(vertices: torch.Tensor) -> torch.Tensor:
+        """
+        Turn vertices from the model's z-up frame into the y-up frame of a finished mesh, as the original's export
+        does.
+
+        Args:
+            vertices (`torch.Tensor` of shape `(num_vertices, 3)`):
+                The positions in the model's frame.
+
+        Returns:
+            `torch.Tensor` of shape `(num_vertices, 3)`: The positions in the common frame, before scaling.
+        """
+        return torch.stack([vertices[:, 0], vertices[:, 2], -vertices[:, 1]], 1)
 
     def postprocess(self, raw_mesh: Mesh, voxel_coords: Optional[torch.Tensor] = None, voxel_attrs: Optional[torch.Tensor] = None,
                     voxel_resolution: Optional[int] = None, face_count: Optional[int] = None, texture_size: Optional[int] = None,
@@ -147,6 +148,6 @@ class Trellis2MeshProcessor(ProcessorMixin):
                                  reference=raw, reference_cache=nearest)
             tex = tex.clamp(0, 1).cpu()
             material = Material(**{k: tex[..., PBR_LAYOUT[k]] for k in ("base_color", "metallic", "roughness")})
-        vertices = 2.0 * to_gltf_frame(mesh.vertices, cfg.source_frame) if common_frame else mesh.vertices
+        vertices = 2.0 * self.to_common_frame(mesh.vertices) if common_frame else mesh.vertices
         return Mesh(vertices, mesh.faces, uvs=mesh.uvs, material=material,
                     metadata={**(metadata or {}), "resolution": voxel_resolution}).to("cpu")

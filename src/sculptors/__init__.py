@@ -32,6 +32,8 @@ from .pipelines import (
     MeshTexturingPipeline,
     MeshToMeshPipeline,
     MeshOutput,
+    Pixal3DImageProcessor,
+    Pixal3DMeshProcessor,
     Pixal3DPipeline,
     TextTo3DOutput,
     TextTo3DPipeline,
@@ -39,6 +41,7 @@ from .pipelines import (
     Trellis2MeshProcessor,
     Trellis2Pipeline,
     TripoSGImageProcessor,
+    TripoSGMeshProcessor,
     TripoSGPipeline,
     pipeline,
 )

@@ -44,7 +44,8 @@ def converted_cache_dir(repo_id: str) -> str:
 
 # The layout the converters write. A folder converted with another one is written again on the next load.
 # 2: the scheduler lives in ``scheduler/scheduler_config.json``, and model configs name their class.
-LAYOUT_VERSION = 2
+# 3: Pixal3D has an image processor class of its own.
+LAYOUT_VERSION = 3
 
 
 def is_converted(output_dir: str) -> bool:

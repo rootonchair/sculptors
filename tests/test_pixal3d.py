@@ -12,7 +12,6 @@ from sculptors.models.transformers.transformer_trellis2 import Trellis2FlowTrans
 from sculptors.models.upsamplers.upsampler_naf import NAFUpsampler
 from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
 from sculptors.pipelines.pixal3d.pipeline_pixal3d import Pixal3DPipeline, _bilinear, camera_distance, project_voxels
-from sculptors.pipelines.trellis2 import Trellis2ImageProcessor
 
 from test_trellis2 import tiny_decoder
 
@@ -109,7 +108,7 @@ def test_stages_run_with_tiny_models():
         resolution=r, in_channels=cin, out_channels=cout, model_channels=48, cond_channels=24, num_blocks=1, num_heads=4,
         mlp_ratio=2.0, proj_channels=proj).eval()
     pipe = Pixal3DPipeline(
-        processor=Trellis2ImageProcessor(size=32, crop_scale=1.1),
+        processor=sc.Pixal3DImageProcessor(size=32),
         image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         structure_flow=flow(8, 8, 4, 24),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),

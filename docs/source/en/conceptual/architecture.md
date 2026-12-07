@@ -113,7 +113,10 @@ classDiagram
     ProcessorMixin <|-- MeshProcessor
     ImageProcessor <|-- TripoSGImageProcessor
     ImageProcessor <|-- Trellis2ImageProcessor
+    Trellis2ImageProcessor <|-- Pixal3DImageProcessor
+    MeshProcessor <|-- TripoSGMeshProcessor
     ProcessorMixin <|-- Trellis2MeshProcessor
+    Trellis2MeshProcessor <|-- Pixal3DMeshProcessor
     class MeshProcessor {
         preprocess()
         postprocess()

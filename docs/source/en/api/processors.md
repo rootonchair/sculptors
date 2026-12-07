@@ -6,11 +6,15 @@ For images that means finding the object, cropping to it, putting it on the back
 
 | Processor | Used by | What it does |
 |---|---|---|
-| [`TripoSGImageProcessor`] | TripoSG | Object on white, padded square crop, bicubic resize to 256, centre crop to 224 |
-| [`Trellis2ImageProcessor`] | TRELLIS.2, Pixal3D | Object on black, square crop, Lanczos resize to 512 or 1024 |
-| [`MeshProcessor`] | TripoSG, as `mesh_processor`; any mesh on its own | `preprocess`: mesh to a sparse signed distance band in the unit cube. `postprocess`: close a mesh and reduce it to a face budget |
-| [`Trellis2MeshProcessor`] | TRELLIS.2, Pixal3D, as `mesh_processor` | `postprocess`: the decoders' raw output to a finished, textured mesh |
-| [`ImageProcessor`] | base class | The generic steps |
+Every model has an image processor and a mesh processor of its own, as every model has its image processor in 🤗 Transformers:
+
+| Model | Image processor: the `processor` component | Mesh processor: `pipe.mesh_processor` |
+|---|---|---|
+| TripoSG | [`TripoSGImageProcessor`]: object on white, padded square crop, bicubic resize to 256, centre crop to 224 | [`TripoSGMeshProcessor`]: reduce the extracted surface to a face budget |
+| TRELLIS.2 | [`Trellis2ImageProcessor`]: object on black, square crop, Lanczos resize to 512 or 1024 | [`Trellis2MeshProcessor`]: the decoders' raw output to a finished, textured mesh |
+| Pixal3D | [`Pixal3DImageProcessor`]: as TRELLIS.2, with a crop 10% wider | [`Pixal3DMeshProcessor`]: as TRELLIS.2, from Pixal3D's own frame |
+
+The image processor is a component, loaded from the pipeline folder. The mesh processor is built by the pipeline, as 🤗 Diffusers builds its `VaeImageProcessor`. The base classes [`ImageProcessor`] and [`MeshProcessor`] hold the generic steps; [`MeshProcessor`] works on any mesh on its own: `preprocess` turns a mesh into a sparse signed distance band, and `postprocess` closes a mesh and reduces it to a face budget.
 
 ## The object mask
 
@@ -72,16 +76,30 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
     - preprocess
     - prepare
 
+## Pixal3DImageProcessor
+
+[[autodoc]] Pixal3DImageProcessor
+
 ## MeshProcessor
 
 [[autodoc]] MeshProcessor
     - preprocess
     - postprocess
 
+## TripoSGMeshProcessor
+
+[[autodoc]] TripoSGMeshProcessor
+
 ## Trellis2MeshProcessor
 
 [[autodoc]] Trellis2MeshProcessor
     - postprocess
+    - to_common_frame
+
+## Pixal3DMeshProcessor
+
+[[autodoc]] Pixal3DMeshProcessor
+    - to_common_frame
 
 ## BatchFeature
 

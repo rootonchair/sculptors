@@ -1,2 +1,3 @@
 from .image_processing_triposg import TripoSGImageProcessor
+from .mesh_processing_triposg import TripoSGMeshProcessor
 from .pipeline_triposg import TripoSGPipeline

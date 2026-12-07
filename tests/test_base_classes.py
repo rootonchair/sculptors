@@ -95,7 +95,8 @@ def test_schedulers_share_a_base_class(tmp_path):
 
 def test_processors_share_a_base_class(sphere):
     processors = exported(sc.ProcessorMixin)
-    assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor, sc.Trellis2MeshProcessor} <= set(processors)
+    assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor, sc.Trellis2MeshProcessor,
+            sc.Pixal3DImageProcessor, sc.Pixal3DMeshProcessor, sc.TripoSGMeshProcessor} <= set(processors)
     for cls in processors:
         assert cls.config_name == "preprocessor_config.json"
         assert cls.__call__ is sc.ProcessorMixin.__call__, "a processor implements preprocess; the call is the base's"
@@ -120,4 +121,13 @@ def test_a_folder_converted_with_another_layout_is_converted_again(tmp_path):
         json.dump({"_class_name": "TripoSGPipeline", "components": {"sampler": ["sculptors", "FlowMatchEulerSampler"]}}, f)
     assert not is_converted(str(tmp_path))
     write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {})
-    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 2
+    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 3
+
+
+@pytest.mark.parametrize("model", ["TripoSG", "Trellis2", "Pixal3D"])
+def test_every_model_has_its_own_processors(model):
+    image, mesh, pipeline = (getattr(sc, f"{model}{kind}") for kind in ("ImageProcessor", "MeshProcessor", "Pipeline"))
+    assert issubclass(image, sc.ImageProcessor) and issubclass(mesh, sc.ProcessorMixin)
+    assert "postprocess" in {name for klass in mesh.__mro__ for name in vars(klass)}
+    if hasattr(pipeline, "_mesh_processor"):  # what the pipeline builds in __init__
+        assert type(pipeline._mesh_processor()) is mesh

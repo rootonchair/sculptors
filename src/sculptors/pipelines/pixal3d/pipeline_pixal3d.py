@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from ..pipeline_utils import per_image
-from ..trellis2.mesh_processing_trellis2 import Trellis2MeshProcessor
+from .mesh_processing_pixal3d import Pixal3DMeshProcessor
 from ..trellis2.pipeline_trellis2 import Trellis2Output, Trellis2Pipeline
 
 DEFAULT_FOV = 0.8575560450553894  # radians; the original's default horizontal field of view
@@ -103,8 +103,8 @@ class Pixal3DPipeline(Trellis2Pipeline):
         self.mesh_processor = self._mesh_processor()
 
     @staticmethod
-    def _mesh_processor() -> Trellis2MeshProcessor:
-        return Trellis2MeshProcessor(source_frame="y_up")  # the model's frame: the image's up is +y, the camera on +z
+    def _mesh_processor() -> Pixal3DMeshProcessor:
+        return Pixal3DMeshProcessor()
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None, upsample: Optional[int] = None) -> dict:

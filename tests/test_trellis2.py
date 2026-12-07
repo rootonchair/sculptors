@@ -322,7 +322,7 @@ def test_postprocess_bakes_the_voxels():
         return torch.cat([p + 0.5, (p + 0.5).flip(1)], 1)
 
     proc = sc.Trellis2MeshProcessor()
-    assert proc.config.face_count == 200_000 and proc.config.texture_size == 2048 and proc.config.source_frame == "z_up"
+    assert proc.config.face_count == 200_000 and proc.config.texture_size == 2048
     raw = (mesh, grid[shell], colour(centre[shell]), r)
     result = proc.postprocess(*raw, face_count=1500, texture_size=128, uv_method="per_triangle", metadata={"pipeline": "Trellis2Pipeline"})
     assert result.num_faces <= 1500 and result.uvs is not None and result.metadata == {"pipeline": "Trellis2Pipeline", "resolution": r}
@@ -348,8 +348,6 @@ def test_postprocess_bakes_the_voxels():
     without = proc.postprocess(mesh, face_count=1500)
     assert without.material is None and without.uvs is None
     # Pixal3D's frame is y up with the camera on +z: its results are turned half a turn about the vertical axis
-    turned = sc.Trellis2MeshProcessor(source_frame="y_up").postprocess(mesh, face_count=1500, remesh=None)
+    turned = sc.Pixal3DMeshProcessor().postprocess(mesh, face_count=1500, remesh=None)
     plain = proc.postprocess(mesh, face_count=1500, remesh=None, common_frame=False)
     assert torch.allclose(turned.vertices, 2 * plain.vertices * torch.tensor([-1.0, 1.0, -1.0]), atol=1e-6)
-    with pytest.raises(ValueError, match="source_frame"):
-        sc.Trellis2MeshProcessor(source_frame="x_up")

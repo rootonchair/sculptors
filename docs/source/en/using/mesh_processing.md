@@ -46,7 +46,7 @@ low = pipe(image=image, face_count=5000).meshes[0]
 low = pipe.mesh_processor.postprocess(pipe(image=image).meshes[0], face_count=5000)
 ```
 
-TRELLIS.2 and Pixal3D have a processor of their own, [`Trellis2MeshProcessor`], whose `postprocess` also unwraps and bakes the textures; see [Outputs and export](outputs_and_export).
+Each model has a mesh processor of its own. Those of TRELLIS.2 and Pixal3D, [`Trellis2MeshProcessor`] and [`Pixal3DMeshProcessor`], also unwrap and bake the textures in `postprocess`; see [Outputs and export](outputs_and_export).
 
 > [!WARNING]
 > Simplification changes the faces, so the UVs and the material of a textured mesh do not survive it; [`MeshProcessor.postprocess`] warns when it drops a material. For a textured mesh with fewer faces, set `face_count` on the generating pipeline, which simplifies before it unwraps and bakes.

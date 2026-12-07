@@ -44,7 +44,7 @@ def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf
 
     ``naf_checkpoint``: a local copy of NAF's ``naf_release.pth``, for machines without access to GitHub.
     ``link_encoder``: leave DINOv3 out and name its repo in the index (for a folder that will be published)."""
-    from ..pipelines.trellis2 import Trellis2ImageProcessor
+    from ..pipelines.pixal3d import Pixal3DImageProcessor
 
     output_dir = output_dir or converted_cache_dir(REPO_ID)
     if is_converted(output_dir):
@@ -56,9 +56,9 @@ def convert_pixal3d(source: str = REPO_ID, output_dir: Optional[str] = None, naf
     models = {name: entry for name, entry in _MODELS.items() if entry[0] in args["models"]}
     components = _convert_components(args, src, output_dir, models, link_encoder, **hub_kwargs)
     convert_naf(os.path.join(output_dir, "feature_upsampler"), naf_checkpoint)
-    Trellis2ImageProcessor(crop_scale=1.1).save_pretrained(os.path.join(output_dir, "processor"))
+    Pixal3DImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
     write_index(output_dir, "Pixal3DPipeline", REPO_ID,
-                {"processor": ["sculptors", "Trellis2ImageProcessor"], **components,
+                {"processor": ["sculptors", "Pixal3DImageProcessor"], **components,
                  "feature_upsampler": ["sculptors", "NAFUpsampler"], "background_remover": None})
     return output_dir
 
