@@ -158,6 +158,7 @@ The same seed gives the same raw output, bit for bit. The export step is repeata
 [[autodoc]] Trellis2Pipeline
     - all
     - __call__
+    - remove_background
     - encode_image
     - sample_structure
     - sample_shape

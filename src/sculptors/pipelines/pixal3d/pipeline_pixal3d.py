@@ -26,7 +26,6 @@ from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
 from ...utils.mesh import Mesh
 from ...utils.torch_utils import randn_tensor
-from ..image_conditioning import ImageConditionMixin
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
 from .mesh_processing_pixal3d import Pixal3DMeshProcessor
@@ -154,7 +153,7 @@ class Pixal3DOutput(ImageTo3DOutput):
     resolutions: Optional[List[int]] = None
 
 
-class Pixal3DPipeline(ImageConditionMixin, ImageTo3DPipeline):
+class Pixal3DPipeline(ImageTo3DPipeline):
     """
     Pipeline for image-to-3D generation with Pixal3D. It generates a mesh with PBR textures whose shape lines
     up with the input image.
@@ -211,6 +210,32 @@ class Pixal3DPipeline(ImageConditionMixin, ImageTo3DPipeline):
             shape_decoder=shape_decoder, texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024,
             texture_decoder=texture_decoder, background_remover=background_remover)
         self.mesh_processor = Pixal3DMeshProcessor()  # decoders' output to finished mesh; built here, not loaded
+
+    # Copied from sculptors.pipelines.triposg.pipeline_triposg.TripoSGPipeline.remove_background
+    def remove_background(self, images: list) -> list:
+        """
+        Get the foreground mask of every image from the `background_remover` component.
+
+        Args:
+            images (`list`):
+                The images, as `PIL.Image.Image`, `np.ndarray` or `torch.Tensor`.
+
+        Returns:
+            `list`: One mask per image, or `None` for an image that keeps its own alpha channel. Every entry is
+            `None` when the pipeline has no `background_remover`. A fully opaque alpha channel says nothing
+            about the object, so such an image gets a mask too.
+        """
+        masks = [None] * len(images)
+        if self.background_remover is None or self.processor.config.get("background") == "none":
+            return masks
+        tensors = [self.processor.to_tensor(im) for im in images]
+        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
+        if todo:
+            with self.on_device(self.background_remover) as remover:
+                predicted = remover.predict_masks([tensors[i][0] for i in todo])
+            for i, mask in zip(todo, predicted):
+                masks[i] = mask
+        return masks
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None, upsample: Optional[int] = None) -> dict:

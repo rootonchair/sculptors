@@ -110,6 +110,8 @@ The float16 figures are for one image, measured alone in a fresh process; sampli
 [[autodoc]] TripoSGPipeline
     - all
     - __call__
+    - remove_background
+    - encode_image
     - decode_latents
 
 ## TripoSGOutput

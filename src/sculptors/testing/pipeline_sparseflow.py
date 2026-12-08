@@ -21,7 +21,6 @@ from ..geom.extract import extract_surface
 from ..geom.sdf import _triangle_samples, normalize_to_unit_cube
 from ..geom.simplify import decimate
 from ..geom.uv import uv_unwrap
-from ..pipelines.image_conditioning import ImageConditionMixin
 from ..pipelines.outputs import ImageTo3DOutput, MeshOutput
 from ..pipelines.pipeline_utils import ImageTo3DPipeline, MeshTexturingPipeline, Pipeline, per_stage
 from ..raster.bake import bake_texture
@@ -44,8 +43,54 @@ class SparseFlowTextureOutput(MeshOutput):
     latents: Optional[Any] = None  # with output_type="latent"
 
 
-class _SparseFlowBase(ImageConditionMixin, Pipeline):
+class _SparseFlowBase(Pipeline):
     _optional_components = ("background_remover",)
+
+    # Copied from sculptors.pipelines.triposg.pipeline_triposg.TripoSGPipeline.remove_background
+    def remove_background(self, images: list) -> list:
+        """
+        Get the foreground mask of every image from the `background_remover` component.
+
+        Args:
+            images (`list`):
+                The images, as `PIL.Image.Image`, `np.ndarray` or `torch.Tensor`.
+
+        Returns:
+            `list`: One mask per image, or `None` for an image that keeps its own alpha channel. Every entry is
+            `None` when the pipeline has no `background_remover`. A fully opaque alpha channel says nothing
+            about the object, so such an image gets a mask too.
+        """
+        masks = [None] * len(images)
+        if self.background_remover is None or self.processor.config.get("background") == "none":
+            return masks
+        tensors = [self.processor.to_tensor(im) for im in images]
+        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
+        if todo:
+            with self.on_device(self.background_remover) as remover:
+                predicted = remover.predict_masks([tensors[i][0] for i in todo])
+            for i, mask in zip(todo, predicted):
+                masks[i] = mask
+        return masks
+
+    # Copied from sculptors.pipelines.triposg.pipeline_triposg.TripoSGPipeline.encode_image
+    def encode_image(self, image) -> torch.Tensor:
+        """
+        Encode one or several images into conditioning tokens: background removal, the processor, then the image
+        encoder.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, sequence_length, hidden_size)`: The tokens of the image encoder
+            (its `last_hidden_state` when it is a 🤗 Transformers model).
+        """
+        images = self.processor.as_list(image)
+        inputs = self.processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        with self.on_device(self.image_encoder) as enc:
+            out = enc(inputs.pixel_values.to(self.device, enc.dtype))
+        return getattr(out, "last_hidden_state", out)
 
     def denoise(self, model, latents, cond: torch.Tensor, num_inference_steps: int, guidance_scale: float,
                 callback_on_step_end: Optional[Callback], stage: str):

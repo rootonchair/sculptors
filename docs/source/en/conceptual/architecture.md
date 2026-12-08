@@ -84,7 +84,7 @@ classDiagram
     ImageTo3DPipeline <|-- Pixal3DPipeline
 ```
 
-No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The three pipelines also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
+No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The same holds for small helpers: `remove_background` is written in `TripoSGPipeline` and copied into the other two. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
 
 ## Models, schedulers and processors
 

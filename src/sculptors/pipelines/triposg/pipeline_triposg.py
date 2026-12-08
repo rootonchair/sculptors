@@ -21,7 +21,6 @@ from ...geom.field import sample_field
 from ...schedulers.guidance import classifier_free_guidance
 from ...utils.sdf import SDFGrid
 from ...utils.torch_utils import randn_tensor
-from ..image_conditioning import ImageConditionMixin
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, Pipeline, per_stage
 from .mesh_processing_triposg import TripoSGMeshProcessor
@@ -47,7 +46,7 @@ class TripoSGOutput(ImageTo3DOutput):
     sdfs: Optional[List[SDFGrid]] = None
 
 
-class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
+class TripoSGPipeline(ImageTo3DPipeline):
     """
     Pipeline for image-to-3D generation with TripoSG. It generates geometry, without texture.
 
@@ -83,6 +82,50 @@ class TripoSGPipeline(ImageConditionMixin, ImageTo3DPipeline):
         self.register_modules(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                  scheduler=scheduler, background_remover=background_remover)
         self.mesh_processor = TripoSGMeshProcessor()  # field to finished mesh; built here, not loaded
+
+    def remove_background(self, images: list) -> list:
+        """
+        Get the foreground mask of every image from the `background_remover` component.
+
+        Args:
+            images (`list`):
+                The images, as `PIL.Image.Image`, `np.ndarray` or `torch.Tensor`.
+
+        Returns:
+            `list`: One mask per image, or `None` for an image that keeps its own alpha channel. Every entry is
+            `None` when the pipeline has no `background_remover`. A fully opaque alpha channel says nothing
+            about the object, so such an image gets a mask too.
+        """
+        masks = [None] * len(images)
+        if self.background_remover is None or self.processor.config.get("background") == "none":
+            return masks
+        tensors = [self.processor.to_tensor(im) for im in images]
+        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
+        if todo:
+            with self.on_device(self.background_remover) as remover:
+                predicted = remover.predict_masks([tensors[i][0] for i in todo])
+            for i, mask in zip(todo, predicted):
+                masks[i] = mask
+        return masks
+
+    def encode_image(self, image) -> torch.Tensor:
+        """
+        Encode one or several images into conditioning tokens: background removal, the processor, then the image
+        encoder.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, sequence_length, hidden_size)`: The tokens of the image encoder
+            (its `last_hidden_state` when it is a 🤗 Transformers model).
+        """
+        images = self.processor.as_list(image)
+        inputs = self.processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        with self.on_device(self.image_encoder) as enc:
+            out = enc(inputs.pixel_values.to(self.device, enc.dtype))
+        return getattr(out, "last_hidden_state", out)
 
     @torch.no_grad()
     def decode_latents(self, latents: torch.Tensor, resolution: int = 512, bounds: Union[float, Sequence[float]] = 1.005,

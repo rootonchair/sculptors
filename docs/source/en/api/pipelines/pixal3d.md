@@ -112,8 +112,14 @@ The export step adds 38–53 s. A default call with `"1024_cascade"`, generation
 [[autodoc]] Pixal3DPipeline
     - all
     - __call__
+    - remove_background
     - encode_image
     - project_features
+    - sample_structure
+    - sample_shape
+    - decode_shape
+    - sample_texture
+    - decode_texture
 
 ## Pixal3DOutput
 
