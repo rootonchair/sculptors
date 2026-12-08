@@ -25,6 +25,8 @@ The function may return a dict with `latents` to replace them. Returning `None`,
 
 ## Report progress
 
+Every sampling already shows a progress bar labelled with its stage, so a callback is not needed for that; see [Logging](../api/logging). Use a callback to send progress somewhere else, such as a job queue or a web page.
+
 ```py
 import PIL.Image
 import torch

@@ -7,7 +7,6 @@ its DINOv3 wrapper (Lanczos resize to the conditioning size, normalise).
 
 from __future__ import annotations
 
-import warnings
 from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -17,6 +16,9 @@ import torch
 from ...configuration_utils import register_to_config
 from ...image_processor import ImageInput, ImageProcessor
 from ...processing_utils import BatchFeature
+from ...utils import logging
+
+logger = logging.get_logger(__name__)
 
 
 class Trellis2ImageProcessor(ImageProcessor):
@@ -72,8 +74,8 @@ class Trellis2ImageProcessor(ImageProcessor):
             alpha = None
         if alpha is None:
             if cfg["background"] != "none":
-                warnings.warn("image has no usable alpha channel and no mask was given: using the whole image as the "
-                              "object. Pass an RGBA cut-out or give the pipeline a background_remover.", stacklevel=3)
+                logger.warning("image has no usable alpha channel and no mask was given: using the whole image as the "
+                              "object. Pass an RGBA cut-out or give the pipeline a background_remover.")
             alpha = torch.ones(rgb.shape[1:])
         rgba = torch.cat([rgb, alpha[None]]).permute(1, 2, 0).numpy()
         pil = PIL.Image.fromarray((rgba * 255).round().astype(np.uint8), "RGBA")

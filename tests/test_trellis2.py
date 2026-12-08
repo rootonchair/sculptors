@@ -6,6 +6,7 @@ import pytest
 import torch
 
 import sculptors as sc
+import sculptors.testing as st
 import sculptors.testing
 from sculptors.models.transformers.transformer_trellis2 import Trellis2FlowTransformer, rope_phases
 from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
@@ -67,8 +68,9 @@ def test_processor_crops_to_the_object_on_black():
     assert (prepared[:, :9] == 0).all() and (prepared[:, 40:] == 0).all() and prepared[:, 12:38].any()
     out = proc(images=[cutout(), cutout()], size=64)
     assert out.pixel_values.shape == (2, 3, 64, 64) and proc(images=cutout()).pixel_values.shape == (1, 3, 32, 32)
-    with pytest.warns(UserWarning, match="no usable alpha"):
+    with st.CaptureLogger() as logs:
         proc(images=cutout().convert("RGB"))
+    assert "no usable alpha" in logs.out
     half = torch.zeros(96, 96)
     half[:, :48] = 1
     assert proc.prepare(cutout().convert("RGB"), half).size == (94, 94)  # a mask replaces the alpha channel

@@ -77,6 +77,7 @@ Subclass the class of the task and write an explicit `__call__`. Read [Tasks and
 - Leave out the arguments the model cannot use.
 - The components are the arguments of `__init__`: call `super().__init__()` and pass them to `register_modules`. A pipeline never inherits from another pipeline, as in 🤗 Diffusers: it derives from its task class, and what it shares with another pipeline is copied under a `# Copied from sculptors.<module>.<Class>.<method>` comment, optionally followed by `with Old->New` replacements. `tests/test_copies.py` fails when a copy differs from its source. Name the ones that may be `None` in `_optional_components`.
 - Declare `output_types`, and `stages` if the model samples.
+- Wrap the timesteps of every denoising loop in `self.progress_bar(..., desc=<stage>)`, and report with the module's logger (`sculptors.utils.logging.get_logger(__name__)`), not with `print` or `warnings.warn`: see [Logging](../api/logging).
 - Default every setting to the value the model was released with.
 - Return finished meshes in `meshes`, in the common frame.
 - Wrap every use of a model in `with self.on_device(model):`, so that model offloading works.

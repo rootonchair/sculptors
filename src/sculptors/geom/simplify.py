@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import heapq
-import warnings
 from typing import List, Optional, Sequence
 
 import numpy as np
 import torch
 
 from ..utils.mesh import Mesh
+from ..utils import logging
+
+logger = logging.get_logger(__name__)
 
 
 def _has_meshoptimizer() -> bool:
@@ -252,8 +254,8 @@ def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Op
         if mesh.num_faces > max(2 * face_count, 100_000):
             mesh = cluster_decimate(mesh, max(2 * face_count, 100_000))
         if mesh.num_faces > 200_000:  # NumPy QEM would take minutes: finish with clustering
-            warnings.warn("no edge-collapse simplifier could be imported (pyfqmr, fast-simplification or meshoptimizer): the "
-                          "mesh is simplified by vertex clustering, which tears holes into it. pip install pyfqmr", stacklevel=2)
+            logger.warning("no edge-collapse simplifier could be imported (pyfqmr, fast-simplification or meshoptimizer): the "
+                          "mesh is simplified by vertex clustering, which tears holes into it. pip install pyfqmr")
             return cluster_decimate(mesh, face_count)
     backend = backend or ("meshoptimizer" if _has_meshoptimizer() else "numpy")
     v, f = mesh.vertices.cpu().numpy(), mesh.faces.cpu().numpy()
@@ -264,13 +266,12 @@ def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Op
     if backend != "numpy":
         raise ValueError(f"unknown decimation backend {backend!r}")
     if mesh.num_faces > 200_000:
-        warnings.warn("NumPy QEM is slow above ~200k faces; install meshoptimizer for large meshes.", stacklevel=2)
+        logger.warning("NumPy QEM is slow above ~200k faces; install meshoptimizer for large meshes.")
     nv, nf = _decimate_numpy(v, f, face_count)
     out = Mesh(nv, nf).compact().to(mesh.device)
     if hard_budget and out.num_faces > face_count:
-        warnings.warn(
-            f"NumPy QEM stopped at {out.num_faces} faces (budget {face_count}); a hard budget needs meshoptimizer.", stacklevel=2
-        )
+        logger.warning(
+            f"NumPy QEM stopped at {out.num_faces} faces (budget {face_count}); a hard budget needs meshoptimizer.")
     return out
 
 

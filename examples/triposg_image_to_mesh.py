@@ -37,7 +37,6 @@ mesh = pipe(
     num_inference_steps=args.steps,
     resolution=args.resolution,
     generator=torch.Generator("cpu").manual_seed(args.seed),
-    callback_on_step_end=lambda p, stage, i, t, kw: print(f"step {i + 1}/{args.steps}", end="\r"),
 ).meshes[0]
 print(f"{mesh.num_faces} faces in {time.time() - start:.0f}s, watertight: {sc.geom.is_watertight(mesh)}")
 if args.faces:

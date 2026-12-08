@@ -5,6 +5,9 @@ task's call contract can be tested without downloading weights."""
 
 from __future__ import annotations
 
+import io
+import logging as _logging
+
 import torch
 
 from ..geom.extract import extract_surface
@@ -17,6 +20,31 @@ from .text_encoder_hash import HashTextEncoder, HashTokenizer
 from .pipeline_sparseflow import SparseFlowPipeline, SparseFlowShapePipeline, SparseFlowTexturePipeline
 from .transformer_sparseflow import SparseFlowTransformer, StructureFlowTransformer
 from .vae_sparseflow import SparsePBRDecoder, SparseSDFVAE
+
+
+class CaptureLogger:
+    """Collect what the library logs inside a ``with`` block, as ``diffusers.utils.testing_utils.CaptureLogger`` does.
+
+    The library's logger does not pass its records on to the root logger, so pytest's ``caplog`` does not see them.
+    ``out`` holds the text; the level is lowered to ``level`` for the block and restored after it."""
+
+    def __init__(self, level: int = _logging.WARNING):
+        from ..utils import logging
+
+        self.logger, self.level, self.out = logging.get_logger(), level, ""
+        self._stream = io.StringIO()
+        self._handler = _logging.StreamHandler(self._stream)
+
+    def __enter__(self):
+        self._previous = self.logger.level
+        self.logger.setLevel(min(self.level, self._previous))
+        self.logger.addHandler(self._handler)
+        return self
+
+    def __exit__(self, *exc):
+        self.logger.removeHandler(self._handler)
+        self.logger.setLevel(self._previous)
+        self.out = self._stream.getvalue()
 
 
 def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):

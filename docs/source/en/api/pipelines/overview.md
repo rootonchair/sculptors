@@ -30,6 +30,8 @@ For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image
     - device
     - dtype
     - register_modules
+    - progress_bar
+    - set_progress_bar_config
     - on_device
     - provenance
 

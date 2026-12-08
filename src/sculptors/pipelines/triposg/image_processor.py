@@ -7,7 +7,6 @@ white, crop to the object, pad to a square) and the DINOv2 ``BitImageProcessor``
 
 from __future__ import annotations
 
-import warnings
 from typing import Optional, Sequence, Tuple
 
 import numpy as np
@@ -17,6 +16,9 @@ import torch.nn.functional as F
 
 from ...configuration_utils import register_to_config
 from ...image_processor import ImageInput, ImageProcessor
+from ...utils import logging
+
+logger = logging.get_logger(__name__)
 
 
 class TripoSGImageProcessor(ImageProcessor):
@@ -86,8 +88,8 @@ class TripoSGImageProcessor(ImageProcessor):
             alpha = None
         if alpha is None:
             if cfg["background"] != "none":
-                warnings.warn("image has no usable alpha channel and no mask was given: using the whole image as the "
-                              "object. Pass an RGBA cut-out or give the pipeline a background_remover.", stacklevel=3)
+                logger.warning("image has no usable alpha channel and no mask was given: using the whole image as the "
+                              "object. Pass an RGBA cut-out or give the pipeline a background_remover.")
             alpha = torch.ones(height, width)
         fg = (alpha > 0).nonzero()
         if not fg.numel():

@@ -33,8 +33,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import torch
 
 from ..configuration_utils import ConfigMixin
+from ..utils import logging
 from ..utils.outputs import BaseOutput  # noqa: F401
 from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, ORIGINAL_REPOS, library_version, resolve_repo
+
+
+logger = logging.get_logger(__name__)
 
 
 def _read_index(root: str, repo: Optional[str] = None) -> Dict[str, Any]:
@@ -137,6 +141,7 @@ class Pipeline(ConfigMixin):
         self._offload_device: Optional[torch.device] = None
         self._provenance: Dict[str, Any] = {}
         self._released_dtype: Optional[str] = None  # the index's "_dtype": what dtype="auto" casts the image encoder to
+        self._progress_bar_config: Dict[str, Any] = {}
         self.register_to_config()  # filled by register_modules
 
     @classmethod
@@ -187,6 +192,46 @@ class Pipeline(ConfigMixin):
         [`~Pipeline.from_pretrained`], or pass the components to the class.
         """
         raise TypeError(f"{cls.__name__} cannot be built from a config; use from_pretrained, or {cls.__name__}(**components)")
+
+    # -- progress ---------------------------------------------------------------
+    def progress_bar(self, iterable=None, total: Optional[int] = None, desc: Optional[str] = None):
+        """
+        Wrap the steps of a sampling in a progress bar, as 🤗 Diffusers does. Pipelines call it in their denoising
+        loops with the name of the stage as `desc`.
+
+        Args:
+            iterable (`Iterable`, *optional*):
+                What the loop runs over, usually the scheduler's timesteps.
+            total (`int`, *optional*):
+                The number of steps, for a bar that is advanced by hand with `update()`.
+            desc (`str`, *optional*):
+                The label of the bar: the name of the stage.
+
+        Returns:
+            `tqdm.tqdm`: The bar, configured with [`~Pipeline.set_progress_bar_config`]. It is hidden after
+            `sculptors.utils.logging.disable_progress_bar()`.
+        """
+        if iterable is None and total is None:
+            raise ValueError("progress_bar needs an iterable or a total")
+        config = {"desc": desc, **self._progress_bar_config}
+        return logging.tqdm(iterable, total=total, **config) if iterable is not None else logging.tqdm(total=total, **config)
+
+    def set_progress_bar_config(self, **kwargs) -> None:
+        """
+        Configure the progress bars of the pipeline's samplings.
+
+        Args:
+            kwargs (keyword arguments):
+                Arguments of `tqdm.tqdm`, such as `disable=True` to hide the bars or `leave=False` to clear each
+                bar when its sampling ends. They replace the ones of an earlier call.
+
+        Examples:
+
+        ```py
+        >>> pipe.set_progress_bar_config(disable=True)
+        ```
+        """
+        self._progress_bar_config = kwargs
 
     # -- loading and saving ---------------------------------------------------
     @classmethod
@@ -270,7 +315,7 @@ class Pipeline(ConfigMixin):
             root = resolve_repo(repo, allow_patterns=[INDEX_NAME] + [f"{n}/*" for n in local], **hub_kwargs)
         other_repo = {k: v for k, v in hub_kwargs.items() if k != "revision"}  # the revision is this repo's, not theirs
         components = dict(overrides)
-        for name in to_load:
+        for name in logging.tqdm(to_load, desc="Loading pipeline components"):
             library, comp_cls = _resolve_class(declared[name])
             if name in external and not (isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module)):
                 raise ValueError(f"{name}: only models can be loaded from another repo")

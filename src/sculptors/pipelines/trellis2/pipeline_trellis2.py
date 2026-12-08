@@ -19,6 +19,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from ...utils import logging
 from ...utils.mesh import Mesh
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
@@ -27,6 +28,7 @@ from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from .mesh_processor import Trellis2MeshProcessor
 
+logger = logging.get_logger(__name__)
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 
 
@@ -233,7 +235,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
         exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
-        for i, t in enumerate(self.scheduler.timesteps):
+        for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
             sigma = sigmas[i]
             if exact:
                 t = torch.tensor([self.scheduler.config["timestep_scale"] * sigma], device=latents.device, dtype=torch.float32)[0]
@@ -299,7 +301,9 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         ratio = occupied.shape[-1] // resolution
         if ratio > 1:  # a coarse voxel is occupied when any of its fine voxels is
             occupied = F.max_pool3d(occupied.float(), ratio, ratio) > 0.5
-        return occupied[0, 0].nonzero().int(), latents
+        coords = occupied[0, 0].nonzero().int()
+        logger.info(f"structure: {coords.shape[0]:,} occupied voxels on a {resolution}^3 grid")
+        return coords, latents
 
     # -- stage 2: shape -------------------------------------------------------
     def _sample_latent(self, flow, coords: torch.Tensor, cond, channels: int, concat: Optional[torch.Tensor],
@@ -402,6 +406,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             if hr_coords.shape[0] < max_num_tokens or resolution == 1024:
                 break
             resolution -= 128
+        logger.info(f"shape: cascade to {resolution}, {hr_coords.shape[0]:,} voxels")
         if callable(cond_hr):
             cond_hr = cond_hr(hr_coords, resolution)
         if num_inference_steps_hr is not None:
@@ -654,10 +659,13 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         if output_type == "latent":
             out.latents.append({"shape": slat, "texture": tex_slat})
             return
-        mesh, subs, _ = self.decode_shape(slat, resolution)
-        out.raw_meshes.append(mesh)
-        out.resolutions.append(resolution)
-        if tex_slat is not None:
-            coords, attrs = self.decode_texture(tex_slat, subs)
-            out.voxel_coords.append(coords)
-            out.voxel_attrs.append(attrs)
+        with logging.log_step(logger, "decode") as note:
+            mesh, subs, _ = self.decode_shape(slat, resolution)
+            out.raw_meshes.append(mesh)
+            out.resolutions.append(resolution)
+            note["detail"] = f"raw mesh of {mesh.num_faces:,} faces"
+            if tex_slat is not None:
+                coords, attrs = self.decode_texture(tex_slat, subs)
+                out.voxel_coords.append(coords)
+                out.voxel_attrs.append(attrs)
+                note["detail"] += f", {coords.shape[0]:,} PBR voxels"

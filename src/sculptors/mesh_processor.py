@@ -8,7 +8,6 @@ reduction differ per kind of output, so each class owns its own.
 
 from __future__ import annotations
 
-import warnings
 from typing import List, Optional, Union
 
 import torch
@@ -26,8 +25,11 @@ from .geom.uv import uv_unwrap
 from .processing_utils import BatchFeature, ProcessorMixin
 from .raster.bake import bake_reference_attribute, bake_voxels
 from .sparse.tensor import SparseTensor
+from .utils import logging
 from .utils.mesh import Material, Mesh
 from .utils.sdf import SDFGrid
+
+logger = logging.get_logger(__name__)
 
 
 class MeshProcessor(ProcessorMixin):
@@ -237,13 +239,16 @@ class SDFMeshProcessor(MeshProcessor):
                 if m.num_faces == 0:
                     raise ValueError("cannot process an empty mesh")
                 if m.material is not None:
-                    warnings.warn("post-processing changes the faces: the result has no UVs and no material", stacklevel=2)
+                    logger.warning("Post-processing changes the faces: the result has no UVs and no material.")
                 metadata, device, m = dict(m.metadata), m.device, Mesh(m.vertices.cpu(), m.faces.cpu())
                 if rebuild:
-                    inputs = self.preprocess(meshes=m, resolution=resolution)
-                    m = inputs.transform.undo(extract_surface(inputs.sdf_grids[0]))
+                    with logging.log_step(logger, "postprocess: rebuild closed through a signed distance field"):
+                        inputs = self.preprocess(meshes=m, resolution=resolution)
+                        m = inputs.transform.undo(extract_surface(inputs.sdf_grids[0]))
                 if face_count is not None:
-                    m = decimate(m, face_count, hard_budget=hard_budget)
+                    with logging.log_step(logger, "postprocess: simplify") as note:
+                        m = decimate(m, face_count, hard_budget=hard_budget)
+                        note["detail"] = f"to {m.num_faces:,} faces"
                 m = Mesh(m.vertices, m.faces, metadata={**metadata, "target_face_count": face_count, "remeshed": bool(rebuild)}).to(device)
             results.append(m)
             if return_reports:
@@ -410,21 +415,27 @@ class DualGridMeshProcessor(MeshProcessor):
         raw = mesh = raw_mesh.to(device) if device is not None else raw_mesh
         if remesh:
             # the rebuild samples every triangle; beyond a few triangles per grid cell they add nothing
-            mesh = watertight(cluster_decimate(mesh, 3_000_000), remesh).to(mesh.device)
-        mesh = remove_small_components(decimate(mesh, face_count))
+            with logging.log_step(logger, f"postprocess: rebuild closed at {remesh}"):
+                mesh = watertight(cluster_decimate(mesh, 3_000_000), remesh).to(mesh.device)
+        with logging.log_step(logger, "postprocess: simplify") as note:
+            mesh = remove_small_components(decimate(mesh, face_count))
+            note["detail"] = f"to {mesh.num_faces:,} faces"
         nearest: dict = {}  # the raw mesh's vertex tree, shared by the two uses below
         if remesh and project:
             # Rebuilding and simplifying leave the surface a few voxels off the raw one. Where two sheets lie that
             # close, a patch can end up nearer the wrong one and take its colour; pulling the vertices back avoids it.
-            v = mesh.vertices
-            mesh = Mesh(v + project * (closest_point_on_mesh(raw, v, cache=nearest) - v), mesh.faces)
+            with logging.log_step(logger, "postprocess: project to the raw surface"):
+                v = mesh.vertices
+                mesh = Mesh(v + project * (closest_point_on_mesh(raw, v, cache=nearest) - v), mesh.faces)
         if not remesh:
             mesh = _fill_holes(mesh, max_edges=64)
         material = None
         if voxel_attrs is not None:
-            mesh = uv_unwrap(mesh, uv_method)
-            tex, _ = bake_voxels(mesh, voxel_coords, voxel_attrs, voxel_resolution, texture_size,
-                                 reference=raw, reference_cache=nearest)
+            with logging.log_step(logger, "postprocess: unwrap"):
+                mesh = uv_unwrap(mesh, uv_method)
+            with logging.log_step(logger, f"postprocess: bake {texture_size} px textures"):
+                tex, _ = bake_voxels(mesh, voxel_coords, voxel_attrs, voxel_resolution, texture_size,
+                                     reference=raw, reference_cache=nearest)
             tex = tex.clamp(0, 1).cpu()
             material = Material(**{k: tex[..., PBR_LAYOUT[k]] for k in ("base_color", "metallic", "roughness")})
         vertices = 2.0 * self.to_common_frame(mesh.vertices) if common_frame else mesh.vertices
@@ -557,14 +568,18 @@ class FlexiCubesMeshProcessor(MeshProcessor):
             return raw_mesh
         raw = raw_mesh.to(device) if device is not None else raw_mesh
         mesh = Mesh(raw.vertices, raw.faces)
-        if mesh.num_faces > face_count:
-            mesh = decimate(mesh, face_count)
-        mesh = remove_small_components(mesh)
+        with logging.log_step(logger, "postprocess: simplify") as note:
+            if mesh.num_faces > face_count:
+                mesh = decimate(mesh, face_count)
+            mesh = remove_small_components(mesh)
+            note["detail"] = f"to {mesh.num_faces:,} faces"
         material = None
         colors = raw.vertex_attrs.get("color")
         if texture and colors is not None and mesh.num_faces:
-            mesh = uv_unwrap(mesh, uv_method)
-            tex, _ = bake_reference_attribute(mesh, raw, colors, texture_size)
+            with logging.log_step(logger, "postprocess: unwrap"):
+                mesh = uv_unwrap(mesh, uv_method)
+            with logging.log_step(logger, f"postprocess: bake a {texture_size} px texture"):
+                tex, _ = bake_reference_attribute(mesh, raw, colors, texture_size)
             material = Material(base_color=tex.clamp(0, 1).cpu())
         vertices = mesh.vertices
         if common_frame:  # a deformed corner on the border of the grid can sit half a cell outside the cube

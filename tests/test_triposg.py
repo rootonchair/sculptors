@@ -11,6 +11,7 @@ import pytest
 import torch
 
 import sculptors as sc
+import sculptors.testing as st
 import sculptors.testing
 from sculptors.geom import extract_surface, sample_field
 from sculptors.models.transformers.transformer_triposg import Attention
@@ -141,8 +142,9 @@ def test_image_processor_matches_bit_image_processor(cutout):
 def test_image_processor_masks_and_no_alpha(cutout):
     proc = sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36)
     rgb = cutout.convert("RGB")
-    with pytest.warns(UserWarning, match="whole image"):
+    with st.CaptureLogger() as logs:
         whole = proc(images=rgb).pixel_values
+    assert "whole image" in logs.out
     mask = torch.as_tensor(np.asarray(cutout)[..., 3] / 255.0)
     assert torch.allclose(proc(images=rgb, masks=mask).pixel_values, proc(images=cutout).pixel_values)
     assert not torch.allclose(whole, proc(images=cutout).pixel_values)

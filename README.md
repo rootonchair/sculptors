@@ -19,7 +19,7 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), conversion scripts for the original checkpoints in `scripts/`, converted weights in private Hub repositories | LoRA, public converted weights |
 | Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), **`TrellisTextTo3DPipeline`** (text → mesh with a base-colour texture), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 181 tests plus 112 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 188 tests plus 112 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -304,6 +304,10 @@ sculptors serve path/or/repo --port 8000
 ```
 
 `POST /v1/generate` takes `{"inputs": {"image" | "mesh": <base64>}, "parameters": {...}, "seed": 0, "output_format": "glb"}` for every pipeline and returns its `.meshes`; `GET /v1/pipeline` lists what the loaded pipeline accepts. The server has no per-model code: it reads the pipeline's signature. It was tested with the dummy pipelines and the retopology pipeline, not with the generators. Files travel inline; the server does not read paths or fetch URLs from requests.
+
+## Logging
+
+As in diffusers: a progress bar per sampling, labelled with its stage, a bar while a pipeline loads, and one library logger. Warnings are shown by default; `sc.logging.set_verbosity_info()` (or `SCULPTORS_VERBOSITY=info`) adds what each stage found and the steps of the export with their timings. For a server, `sc.logging.set_verbosity_error()` and `sc.logging.disable_progress_bar()` silence it; `pipe.set_progress_bar_config(disable=True)` hides one pipeline's bars.
 
 ## Sparse backend
 

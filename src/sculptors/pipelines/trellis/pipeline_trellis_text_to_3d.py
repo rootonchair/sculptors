@@ -20,6 +20,7 @@ import torch
 
 from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
+from ...utils import logging
 from ...utils.mesh import Mesh
 from ...utils.torch_utils import randn_tensor
 from ..outputs import TextTo3DOutput
@@ -27,6 +28,7 @@ from ..pipeline_utils import TextTo3DPipeline, per_image, per_stage
 from .mesh_processor import TrellisMeshProcessor
 
 Latent = Union[torch.Tensor, SparseTensor]
+logger = logging.get_logger(__name__)
 
 
 @dataclass
@@ -104,8 +106,13 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
             `torch.Tensor` of shape `(batch_size, 77, hidden_size)`: The tokens of the text encoder's last layer.
         """
         prompts = [prompt] if isinstance(prompt, str) else list(prompt)
-        tokens = self.tokenizer(prompts, max_length=self.tokenizer.model_max_length, padding="max_length", truncation=True,
-                                return_tensors="pt")
+        limit = self.tokenizer.model_max_length
+        tokens = self.tokenizer(prompts, max_length=limit, padding="max_length", truncation=True, return_tensors="pt")
+        untruncated = self.tokenizer(prompts, padding="longest", truncation=False, return_tensors="pt").input_ids
+        if untruncated.shape[-1] > limit and not torch.equal(tokens.input_ids, untruncated):
+            removed = self.tokenizer.batch_decode(untruncated[:, limit - 1:-1])  # the last kept position is the end token
+            logger.warning(f"The following part of your input was truncated because the text encoder can only handle sequences "
+                           f"up to {limit} tokens: {removed}")
         with self.on_device(self.text_encoder) as encoder:
             return encoder(input_ids=tokens.input_ids.to(self.device)).last_hidden_state
 
@@ -124,7 +131,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
         exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
         strength = guidance_scale - 1  # the original's "cfg_strength"
-        for i, t in enumerate(self.scheduler.timesteps):
+        for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
             sigma = sigmas[i]
             if exact:
                 t = torch.tensor([self.scheduler.config["timestep_scale"] * sigma], device=device, dtype=torch.float32)[0]
@@ -187,7 +194,9 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
                                    guidance_interval, shift, callback_on_step_end, stage="structure")
         with self.on_device(self.structure_decoder) as decoder:
             occupied = decoder(latents, return_dict=False)[0] > 0
-        return torch.argwhere(occupied[0, 0]).int(), latents
+        coords = torch.argwhere(occupied[0, 0]).int()
+        logger.info(f"structure: {coords.shape[0]:,} occupied voxels on a {occupied.shape[-1]}^3 grid")
+        return coords, latents
 
     @torch.no_grad()
     def sample_latent(self, cond: torch.Tensor, negative_cond: torch.Tensor, coords: torch.Tensor, num_inference_steps: int = 25,
@@ -251,9 +260,12 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
             [`Mesh`]: The mesh extracted from the decoder's FlexiCubes features, in the model's frame, on the CPU,
             with a colour per vertex in `vertex_attrs["color"]`.
         """
-        with self.on_device(self.mesh_decoder) as decoder:
-            decoded = decoder(slat.to(self.device), return_dict=False)[0]
-        return self.mesh_processor.postprocess(decoded, output_type="raw")
+        with logging.log_step(logger, "decode") as note:
+            with self.on_device(self.mesh_decoder) as decoder:
+                decoded = decoder(slat.to(self.device), return_dict=False)[0]
+            raw = self.mesh_processor.postprocess(decoded, output_type="raw")
+            note["detail"] = f"raw mesh of {raw.num_faces:,} faces from {decoded.coords.shape[0]:,} voxels"
+        return raw
 
     @torch.no_grad()
     def __call__(

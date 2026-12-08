@@ -11,7 +11,6 @@ run without downloading anything, and is the reference implementation of each ta
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Union
 
@@ -26,9 +25,12 @@ from ..pipelines.pipeline_utils import ImageTo3DPipeline, MeshTexturingPipeline,
 from ..raster.bake import bake_texture
 from ..schedulers.guidance import classifier_free_guidance
 from ..sparse import SparseTensor, sample_sparse_field
+from ..utils import logging
 from ..utils.mesh import Material, Mesh
 from ..utils.sdf import SDFGrid
 from ..utils.torch_utils import randn_tensor
+
+logger = logging.get_logger(__name__)
 
 Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
 
@@ -99,7 +101,7 @@ class _SparseFlowBase(Pipeline):
         self.scheduler.set_timesteps(num_inference_steps, device=self.device)
         uncond = torch.zeros_like(cond)
         with self.on_device(model):
-            for i, t in enumerate(self.scheduler.timesteps):
+            for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
                 v = model(latents, t, cond, return_dict=False)[0]
                 if guidance_scale != 1.0:
                     v_uncond = model(latents, t, uncond, return_dict=False)[0]
@@ -171,7 +173,7 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
         occupancy = x[:, 0] > 0
         for b in range(batch):
             if not occupancy[b].any():
-                warnings.warn("structure stage produced no occupied voxel; keeping the most likely one", stacklevel=2)
+                logger.warning("structure stage produced no occupied voxel; keeping the most likely one")
                 occupancy[b].view(-1)[x[b, 0].argmax()] = True
         coords = occupancy.nonzero().to(torch.int32)
 

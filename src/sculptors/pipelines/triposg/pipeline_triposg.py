@@ -257,7 +257,7 @@ class TripoSGPipeline(ImageTo3DPipeline):
         latents = latents.to(device, cond.dtype)
         self.scheduler.set_timesteps(num_inference_steps, device=device)
         with self.on_device(self.transformer) as model:
-            for i, t in enumerate(self.scheduler.timesteps):
+            for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="shape")):
                 pred = model(torch.cat([latents] * 2) if guided else latents, t, cond, return_dict=False)[0]
                 if guided:
                     uncond, pred = pred.chunk(2)

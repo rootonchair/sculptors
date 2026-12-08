@@ -13,6 +13,8 @@ import torch
 
 import sculptors as sc
 
+sc.logging.set_verbosity_info()  # also show what each stage found and the steps of the export
+
 parser = argparse.ArgumentParser()
 parser.add_argument("prompt")
 parser.add_argument("output")
@@ -33,7 +35,6 @@ out = pipe(
     guidance_scale=args.guidance,
     generator=torch.Generator("cpu").manual_seed(args.seed),
     output_type="raw",
-    callback_on_step_end=lambda p, stage, i, t, kw: print(f"{stage} step {i + 1}/{args.steps}   ", end="\r"),
 )
 raw = out.raw_meshes[0]
 print(f"raw mesh of {raw.num_faces} faces in {time.time() - start:.0f}s")

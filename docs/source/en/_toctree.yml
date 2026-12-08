@@ -92,6 +92,8 @@
       title: Configuration
     - local: api/utilities
       title: Utilities
+    - local: api/logging
+      title: Logging
     - local: api/geometry
       title: Geometry
     - local: api/evaluation

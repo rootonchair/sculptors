@@ -219,8 +219,9 @@ def test_sdf_mesh_processor_reduces_and_rebuilds_a_mesh_only_when_asked(sphere):
     assert reports[0]["remeshed"] and reports[0]["watertight"]
     assert sc.geom.is_watertight(sc.geom.fill_holes(half))  # closing boundary loops is a geometry function
     textured = Mesh(sphere.vertices, sphere.faces, material=sc.Material(base_color=torch.rand(4, 4, 3)), metadata={"from": "test"})
-    with pytest.warns(UserWarning, match="no material"):
+    with st.CaptureLogger() as logs:
         both = proc.postprocess([textured, sphere], face_count=600)  # a list in, a list out
+    assert "no material" in logs.out
     assert len(both) == 2 and both[0].material is None and both[0].metadata["from"] == "test"
     assert both[0].metadata["target_face_count"] == 600 and both[0].metadata["remeshed"] is False
 

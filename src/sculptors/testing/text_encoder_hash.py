@@ -27,13 +27,16 @@ class HashTokenizer(ConfigMixin):
     def __init__(self, vocab_size: int = 256, model_max_length: int = 8):
         self.vocab_size, self.model_max_length = vocab_size, model_max_length
 
-    def __call__(self, text: Union[str, List[str]], max_length: Optional[int] = None, **kwargs) -> BatchFeature:
-        length = max_length or self.model_max_length
-        rows = []
-        for item in [text] if isinstance(text, str) else text:
-            ids = [2 + zlib.crc32(word.encode()) % (self.vocab_size - 2) for word in item.lower().split()][: length - 1] + [1]
-            rows.append(ids + [0] * (length - len(ids)))
+    def __call__(self, text: Union[str, List[str]], max_length: Optional[int] = None, truncation: bool = True, **kwargs) -> BatchFeature:
+        rows = [[2 + zlib.crc32(word.encode()) % (self.vocab_size - 2) for word in item.lower().split()] + [1]
+                for item in ([text] if isinstance(text, str) else text)]
+        length = (max_length or self.model_max_length) if truncation else max(len(row) for row in rows)
+        rows = [row[: length - 1] + [1] if len(row) > length else row + [0] * (length - len(row)) for row in rows]
         return BatchFeature(input_ids=torch.tensor(rows, dtype=torch.long))
+
+    def batch_decode(self, ids) -> List[str]:
+        """The ids as text: the words are not recoverable from their hashes, so each is shown as its id."""
+        return [" ".join(f"<{int(i)}>" for i in row if int(i) > 1) for row in ids]
 
 
 @dataclass

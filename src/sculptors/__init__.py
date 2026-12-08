@@ -55,4 +55,4 @@ from .mesh_processor import DualGridMeshProcessor, FlexiCubesMeshProcessor, Mesh
 from .processing_utils import AutoProcessor, BatchFeature, ProcessorMixin
 from .schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend
-from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, randn_tensor
+from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, logging, randn_tensor
