@@ -70,6 +70,33 @@ def bake_voxels(mesh: Mesh, coords: torch.Tensor, attrs: torch.Tensor, resolutio
     return bake_texture(mesh, field, size, dilate=dilate)
 
 
+def bake_reference_attribute(mesh: Mesh, reference: Mesh, attr: torch.Tensor, size: int = 1024, dilate: int = 16,
+                             reference_cache: Optional[dict] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Bake a per-vertex attribute ``attr`` (V_ref, C) of another mesh, ``reference``, into a (size, size, C) texture
+    of a UV-mapped ``mesh``: every texel reads the attribute at the closest point of ``reference``, interpolated
+    over the triangle that point lies on. For a mesh that is a simplified version of the one carrying the
+    attribute, such as vertex colours. ``reference_cache``: see ``geom.closest_point_on_mesh``."""
+    from ..geom.sdf import closest_point_on_mesh
+
+    attr = attr.to(mesh.device).float()
+    ref_vertices, ref_faces = reference.vertices.to(mesh.device).float(), reference.faces.to(mesh.device)
+
+    def field(points: torch.Tensor) -> torch.Tensor:
+        closest, face = closest_point_on_mesh(reference, points, cache=reference_cache, return_faces=True)
+        corners = ref_faces[face]
+        a, b, c = (ref_vertices[corners[:, i]] for i in range(3))
+        # barycentric coordinates of a point in the plane of its triangle
+        v0, v1, v2 = b - a, c - a, closest - a
+        d00, d01, d11, d20, d21 = (v0 * v0).sum(-1), (v0 * v1).sum(-1), (v1 * v1).sum(-1), (v2 * v0).sum(-1), (v2 * v1).sum(-1)
+        denom = (d00 * d11 - d01 * d01).clamp(min=1e-20)
+        wb, wc = (d11 * d20 - d01 * d21) / denom, (d00 * d21 - d01 * d20) / denom
+        weights = torch.stack([1 - wb - wc, wb, wc], -1).clamp(0, 1)
+        weights = weights / weights.sum(-1, keepdim=True).clamp(min=1e-8)
+        return (attr[corners] * weights[..., None]).sum(1)
+
+    return bake_texture(mesh, field, size, dilate=dilate)
+
+
 def bake_vertex_attribute(mesh: Mesh, attr: torch.Tensor, size: int = 1024, dilate: int = 16) -> Tuple[torch.Tensor, torch.Tensor]:
     """Bake a per-vertex attribute (V, C) into a texture by barycentric interpolation."""
     ndc = torch.cat([mesh.uvs * 2 - 1, torch.zeros_like(mesh.uvs[:, :1])], 1)

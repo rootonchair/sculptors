@@ -12,6 +12,7 @@ order, which makes the vertices and faces come out exactly as from the original,
 
 from __future__ import annotations
 
+import math
 from typing import Optional, Tuple
 
 import torch
@@ -22,6 +23,23 @@ from ._flexicubes_tables import check_table, dmc_table, num_vd_table
 CUBE_CORNERS = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1))
 CUBE_EDGES = (0, 1, 1, 5, 4, 5, 0, 4, 2, 3, 3, 7, 6, 7, 2, 6, 2, 0, 3, 1, 7, 5, 6, 4)
 WEIGHT_SCALE = 0.99
+# The features of one voxel as a decoder outputs them, in order: per corner the signed field and a deformation, the
+# weights of the cube, and optionally per corner a colour and a normal.
+FEATURE_LAYOUT = {"sdf": (8, 1), "deform": (8, 3), "weights": (21,), "color": (8, 6)}
+
+
+def split_features(feats: torch.Tensor) -> dict:
+    """Cut per-voxel FlexiCubes features (N, 53) or, with colours, (N, 101) into the parts of ``FEATURE_LAYOUT``:
+    ``sdf`` (N, 8, 1), ``deform`` (N, 8, 3), ``weights`` (N, 21) and ``color`` (N, 8, 6)."""
+    sizes = {name: math.prod(shape) for name, shape in FEATURE_LAYOUT.items()}
+    names = list(sizes) if feats.shape[1] == sum(sizes.values()) else [n for n in sizes if n != "color"]
+    if feats.shape[1] != sum(sizes[n] for n in names):
+        raise ValueError(f"expected {sum(sizes.values())} or {sum(sizes.values()) - sizes['color']} feature channels, got {feats.shape[1]}")
+    out, start = {}, 0
+    for name in names:
+        out[name] = feats[:, start:start + sizes[name]].reshape(-1, *FEATURE_LAYOUT[name])
+        start += sizes[name]
+    return out
 
 
 def _lookup(sorted_keys: torch.Tensor, query: torch.Tensor) -> torch.Tensor:

@@ -13,6 +13,7 @@ from ..utils.sdf import SDFGrid
 from .image_encoder_patch import PatchImageEncoder
 from .matting_patch import PatchMattingModel
 from .pipeline_remesh import RemeshPipeline
+from .text_encoder_hash import HashTextEncoder, HashTokenizer
 from .pipeline_sparseflow import SparseFlowPipeline, SparseFlowShapePipeline, SparseFlowTexturePipeline
 from .transformer_sparseflow import SparseFlowTransformer, StructureFlowTransformer
 from .vae_sparseflow import SparsePBRDecoder, SparseSDFVAE
@@ -41,6 +42,32 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
         texture_decoder=SparsePBRDecoder(latent_channels=4, channels=16, num_blocks=1),
         scheduler=FlowMatchEulerScheduler(),
         background_remover=PatchMattingModel(input_size=32, channels=8, depth=2) if background_remover else None,
+    )
+    for m in pipe._modules():
+        m.eval()
+    return pipe
+
+
+def tiny_trellis_text_pipeline(seed: int = 0):
+    """A complete ``TrellisTextTo3DPipeline`` with tiny random weights and stand-in text components.
+
+    Its meshes are noise-shaped: use it to test loading, saving and the call, not to judge quality."""
+    from ..models import Trellis2StructureDecoder, TrellisLatentFlowTransformer, TrellisMeshDecoder, TrellisStructureFlowTransformer
+    from ..pipelines import TrellisTextTo3DPipeline
+    from ..schedulers import FlowMatchEulerScheduler
+
+    torch.manual_seed(seed)
+    dim = 16
+    flow = dict(model_channels=48, cond_channels=dim, num_blocks=1, num_heads=4)
+    pipe = TrellisTextTo3DPipeline(
+        tokenizer=HashTokenizer(),
+        text_encoder=HashTextEncoder(dim=dim),
+        structure_flow=TrellisStructureFlowTransformer(resolution=2, **flow),
+        structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1),
+        latent_flow=TrellisLatentFlowTransformer(resolution=8, io_block_channels=(24,), num_io_res_blocks=2, **flow),
+        mesh_decoder=TrellisMeshDecoder(resolution=8, model_channels=256, num_blocks=2, num_heads=4, window_size=4,
+                                        latent_mean=[0.1] * 8, latent_std=[2.0] * 8),
+        scheduler=FlowMatchEulerScheduler(timestep_scale=1000.0),
     )
     for m in pipe._modules():
         m.eval()

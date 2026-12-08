@@ -1,7 +1,8 @@
 """Mesh processors: meshes to model inputs (``preprocess``) and a model's output to finished meshes (``postprocess``).
 
-One class per kind of output a model decodes to: [`SDFMeshProcessor`] for a signed distance field and
-[`DualGridMeshProcessor`] for a flexible dual grid with attributes on voxels, both on [`MeshProcessor`].
+One class per kind of output a model decodes to: [`SDFMeshProcessor`] for a signed distance field,
+[`DualGridMeshProcessor`] for a flexible dual grid with attributes on voxels and [`FlexiCubesMeshProcessor`] for
+FlexiCubes features on voxels, all on [`MeshProcessor`].
 """
 
 from __future__ import annotations
@@ -15,13 +16,14 @@ import torch.nn.functional as F
 from .configuration_utils import register_to_config
 from .geom.dual_grid import flexible_dual_grid_to_mesh
 from .geom.extract import extract_surface
+from .geom.flexicubes import sparse_flexicubes_to_mesh, split_features
 from .geom.sdf import closest_point_on_mesh, mesh_to_sdf, normalize_to_unit_cube, watertight
 from .geom.simplify import cluster_decimate, decimate
 from .geom.topology import fill_holes as _fill_holes
 from .geom.topology import is_watertight, remove_small_components, topology_report
 from .geom.uv import uv_unwrap
 from .processing_utils import BatchFeature, ProcessorMixin
-from .raster.bake import bake_voxels
+from .raster.bake import bake_reference_attribute, bake_voxels
 from .sparse.tensor import SparseTensor
 from .utils.mesh import Material, Mesh
 from .utils.sdf import SDFGrid
@@ -438,3 +440,147 @@ class DualGridMeshProcessor(MeshProcessor):
         vertices = 2.0 * self.to_common_frame(mesh.vertices) if common_frame else mesh.vertices
         return Mesh(vertices, mesh.faces, uvs=mesh.uvs, material=material,
                     metadata={**(metadata or {}), "resolution": voxel_resolution}).to("cpu")
+
+
+class FlexiCubesMeshProcessor(MeshProcessor):
+    """
+    Mesh processor for models whose decoder outputs FlexiCubes features: on every voxel, a signed field and a
+    deformation for its eight corners, the weights of the cube, and optionally a colour for every corner. It
+    holds a config and no weights.
+
+    [`~FlexiCubesMeshProcessor.postprocess`] turns those features into a mesh with a colour per vertex, and that
+    mesh into a finished one: simplified, unwrapped, with the colours baked into a texture. A pipeline calls
+    `postprocess` with the `output_type` of its own call; after `output_type="raw"` you call it yourself, as many
+    times as needed.
+
+    [`TrellisMeshProcessor`] is the processor of the supported model of this kind.
+
+    Args:
+        face_count (`int`, *optional*, defaults to 50000):
+            The default number of triangles of a finished mesh.
+        texture_size (`int`, *optional*, defaults to 1024):
+            The default side of the baked texture in pixels.
+        resolution, band_voxels, half_extent, pad_voxels, shell_voxels:
+            The settings of `preprocess`, as in [`MeshProcessor`].
+    """
+
+    output_types = ("mesh", "raw")
+
+    @register_to_config
+    def __init__(self, face_count: int = 50_000, texture_size: int = 1024, resolution: int = 256, band_voxels: float = 3.0,
+                 half_extent: float = 0.5, pad_voxels: float = 4.0, shell_voxels: float = 0.87):
+        super().__init__(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent, pad_voxels=pad_voxels,
+                         shell_voxels=shell_voxels)
+
+    def flexicubes_to_mesh(self, decoded: SparseTensor) -> Mesh:
+        """
+        Extract the mesh of FlexiCubes features.
+
+        Args:
+            decoded ([`SparseTensor`]):
+                The output of the mesh decoder for one shape: per voxel, 53 features, or 101 with colours, before
+                their activations.
+
+        Returns:
+            [`Mesh`]: The raw mesh on the CPU, in the model's frame, inside `[-0.5, 0.5]^3`. With colours, its
+            `vertex_attrs` hold `"color"`, the RGB colour of every vertex in `[0, 1]`, and `"normal_map"`, the
+            three further channels the model predicts next to it.
+        """
+        parts = split_features(decoded.feats.float())
+        r = decoded.resolution
+        # the field is shifted inwards by a cell, as the original does
+        vertices, faces, colors = sparse_flexicubes_to_mesh(decoded.coords[:, 1:], parts["sdf"][..., 0] - 1.0 / r, parts["deform"],
+                                                            parts["weights"], parts.get("color"), r)
+        attrs = {} if colors is None else {"color": colors[:, :3].cpu(), "normal_map": colors[:, 3:].cpu()}
+        return Mesh(vertices.cpu(), faces.cpu(), vertex_attrs=attrs)
+
+    @staticmethod
+    def to_common_frame(vertices: torch.Tensor) -> torch.Tensor:
+        """
+        Turn vertices from the model's z-up frame into the y-up frame of a finished mesh, as the original's export
+        does.
+
+        Args:
+            vertices (`torch.Tensor` of shape `(num_vertices, 3)`):
+                The positions in the model's frame.
+
+        Returns:
+            `torch.Tensor` of shape `(num_vertices, 3)`: The positions in the common frame, before scaling.
+        """
+        return torch.stack([vertices[:, 0], vertices[:, 2], -vertices[:, 1]], 1)
+
+    def postprocess(self, shape: Union[SparseTensor, Mesh], output_type: str = "mesh", face_count: Optional[int] = None,
+                    texture: bool = True, texture_size: Optional[int] = None, uv_method: Optional[str] = None,
+                    common_frame: bool = True, device=None, metadata: Optional[dict] = None) -> Mesh:
+        """
+        Turn the decoder's output for one shape into a mesh: the raw one, or a finished, textured one.
+
+        The steps are:
+
+        0. Extract the raw mesh from the features, when `shape` is the decoder's output and not a mesh already.
+           With `output_type="raw"` that mesh is the result.
+        1. Simplify to `face_count` triangles and drop small floating pieces.
+        2. Unwrap UVs.
+        3. Bake the vertex colours of the raw mesh into a texture, reading each texel at the closest point of
+           the raw mesh.
+
+        Args:
+            shape ([`SparseTensor`] or [`Mesh`]):
+                The output of the mesh decoder, or the raw mesh already extracted from it: an entry of
+                `raw_meshes` in the output of a pipeline called with `output_type="raw"`.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"` returns the finished mesh. `"raw"` returns the raw mesh, in the model's frame, and uses
+                none of the arguments below.
+            face_count (`int`, *optional*):
+                The number of triangles of the result. Defaults to the configured one, 50,000.
+            texture (`bool`, *optional*, defaults to `True`):
+                Whether to unwrap the mesh and bake its colours. Without it, or when the raw mesh has no
+                colours, the result has no UVs and no material.
+            texture_size (`int`, *optional*):
+                The side of the baked texture in pixels. Defaults to the configured one, 1024.
+            uv_method (`str`, *optional*):
+                The method of `sculptors.geom.uv_unwrap`. By default xatlas below 50,000 faces when it is
+                installed, and a box projection above.
+            common_frame (`bool`, *optional*, defaults to `True`):
+                Put the result in the frame of every finished mesh: turned y up as the original's export does, and
+                scaled by two into `[-1, 1]^3`. `False` keeps the model's frame.
+            device (`str` or `torch.device`, *optional*):
+                Where the mesh work and the baking run. Defaults to the device of the raw mesh, the CPU.
+            metadata (`dict`, *optional*):
+                Entries for the `metadata` of the result.
+
+        Returns:
+            [`Mesh`]: The finished mesh on the CPU, with UVs and a `material` holding the base colour when it
+            was textured.
+
+        Examples:
+
+        ```py
+        >>> out = pipe(prompt="a wooden chair", generator=generator, output_type="raw")
+        >>> preview = pipe.mesh_processor.postprocess(out.raw_meshes[0], face_count=10_000, texture_size=512)
+        >>> final = pipe.mesh_processor.postprocess(out.raw_meshes[0], face_count=100_000, texture_size=2048)
+        ```
+        """
+        cfg = self.config
+        face_count = cfg.face_count if face_count is None else face_count
+        texture_size = cfg.texture_size if texture_size is None else texture_size
+        if output_type not in self.output_types:
+            raise ValueError(f"unknown output_type {output_type!r}; available: {self.output_types}")
+        raw_mesh = self.flexicubes_to_mesh(shape) if isinstance(shape, SparseTensor) else shape
+        if output_type == "raw":
+            return raw_mesh
+        raw = raw_mesh.to(device) if device is not None else raw_mesh
+        mesh = Mesh(raw.vertices, raw.faces)
+        if mesh.num_faces > face_count:
+            mesh = decimate(mesh, face_count)
+        mesh = remove_small_components(mesh)
+        material = None
+        colors = raw.vertex_attrs.get("color")
+        if texture and colors is not None and mesh.num_faces:
+            mesh = uv_unwrap(mesh, uv_method)
+            tex, _ = bake_reference_attribute(mesh, raw, colors, texture_size)
+            material = Material(base_color=tex.clamp(0, 1).cpu())
+        vertices = mesh.vertices
+        if common_frame:  # a deformed corner on the border of the grid can sit half a cell outside the cube
+            vertices = (2.0 * self.to_common_frame(vertices)).clamp(-1.0, 1.0)
+        return Mesh(vertices, mesh.faces, uvs=mesh.uvs, material=material, metadata=dict(metadata or {})).to("cpu")

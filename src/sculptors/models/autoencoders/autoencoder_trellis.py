@@ -7,6 +7,7 @@ which a mesh processor calls; the decoder stops at the features.
 
 from __future__ import annotations
 
+import math
 from typing import Optional, Sequence, Tuple, Union
 
 import torch
@@ -14,6 +15,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from ...configuration_utils import register_to_config
+from ...geom.flexicubes import FEATURE_LAYOUT
 from ...sparse import ops as sparse_ops
 from ...sparse.nn import SparseGroupNorm
 from ...sparse.tensor import SparseTensor
@@ -21,11 +23,6 @@ from ..modeling_outputs import DecoderOutput
 from ..modeling_utils import ModelMixin
 from ..transformers.transformer_trellis import _layer_norm32, _SparseAttention, _SparseConv3d, absolute_position_embedding
 from ..transformers.transformer_trellis2 import _FeedForward
-
-# The features of one voxel, in the order the decoder outputs them: per corner the signed field and a deformation,
-# the FlexiCubes weights of the cube, and per corner a colour and a normal (the last only with ``use_color``).
-FLEXICUBES_LAYOUT = {"sdf": (8, 1), "deform": (8, 3), "weights": (21,), "color": (8, 6)}
-
 
 class _WindowBlock(nn.Module):
     """Self-attention within cubic windows of voxels, then an MLP. Every other block shifts the windows by half."""
@@ -111,8 +108,7 @@ class TrellisMeshDecoder(ModelMixin):
                  torso_dtype: Optional[str] = None):
         super().__init__()
         self.resolution, self.model_channels = resolution, model_channels
-        self.layout = {k: v for k, v in FLEXICUBES_LAYOUT.items() if use_color or k != "color"}
-        self.out_channels = sum(int(torch.tensor(shape).prod()) for shape in self.layout.values())
+        self.out_channels = sum(math.prod(shape) for name, shape in FEATURE_LAYOUT.items() if use_color or name != "color")
         self.input_layer = nn.Linear(latent_channels, model_channels)
         self.blocks = nn.ModuleList(_WindowBlock(model_channels, num_heads, mlp_ratio, window_size, window_size // 2 * (i % 2))
                                     for i in range(num_blocks))
@@ -150,9 +146,9 @@ class TrellisMeshDecoder(ModelMixin):
 
         Returns:
             [`DecoderOutput`] or `tuple`: A [`SparseTensor`] on the voxels of the four times finer grid: as
-            `sample`, or as the only element of a tuple. Its channels are laid out as the `layout` attribute
-            says: per corner of the voxel the signed field and a deformation, then the 21 FlexiCubes weights,
-            then per corner a colour and a normal.
+            `sample`, or as the only element of a tuple. Its channels are, in order: per corner of the voxel the
+            signed field and a deformation, then the 21 FlexiCubes weights, then per corner a colour and a
+            normal. `sculptors.geom.split_features` cuts them apart.
         """
         dtype, torso = self.input_layer.weight.dtype, self.torso_dtype
         feats = self.input_layer(x.feats.to(dtype)) + absolute_position_embedding(x.coords[:, 1:], self.model_channels)
@@ -163,22 +159,3 @@ class TrellisMeshDecoder(ModelMixin):
             h = block(h)
         sample = h.replace(self.out_layer(h.feats.to(dtype)))
         return DecoderOutput(sample) if return_dict else (sample,)
-
-    def split(self, feats: torch.Tensor) -> dict:
-        """
-        Cut the features of the decoder into their parts.
-
-        Args:
-            feats (`torch.Tensor` of shape `(num_voxels, out_channels)`):
-                The features of the output.
-
-        Returns:
-            `dict`: `sdf` of shape `(num_voxels, 8, 1)`, `deform` `(num_voxels, 8, 3)`, `weights`
-            `(num_voxels, 21)` and, with colours, `color` `(num_voxels, 8, 6)`.
-        """
-        out, start = {}, 0
-        for name, shape in self.layout.items():
-            size = int(torch.tensor(shape).prod())
-            out[name] = feats[:, start:start + size].reshape(-1, *shape)
-            start += size
-        return out

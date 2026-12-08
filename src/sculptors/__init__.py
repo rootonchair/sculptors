@@ -43,13 +43,15 @@ from .pipelines import (
     Trellis2ImageProcessor,
     Trellis2MeshProcessor,
     Trellis2Pipeline,
+    TrellisMeshProcessor,
+    TrellisTextTo3DPipeline,
     TripoSGImageProcessor,
     TripoSGMeshProcessor,
     TripoSGPipeline,
     pipeline,
 )
 from .image_processor import ImageProcessor
-from .mesh_processor import DualGridMeshProcessor, MeshProcessor, SDFMeshProcessor
+from .mesh_processor import DualGridMeshProcessor, FlexiCubesMeshProcessor, MeshProcessor, SDFMeshProcessor
 from .processing_utils import AutoProcessor, BatchFeature, ProcessorMixin
 from .schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend

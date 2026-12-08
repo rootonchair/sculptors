@@ -281,9 +281,12 @@ class Pipeline(ConfigMixin):
                 # The dtype is applied after loading: the keyword for it differs between transformers versions.
                 extra = {"variant": variant} if variant is not None else {}
                 if name in external:  # weights only: a repo named by downloaded data must not be unpickled
-                    components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra).eval()
+                    components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra)
                 else:
-                    components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra).eval()
+                    components[name] = comp_cls.from_pretrained(os.path.join(root, name), **extra)
+                if not isinstance(components[name], torch.nn.Module):  # a tokenizer: nothing to cast
+                    continue
+                components[name].eval()
                 # "auto": the precision the index records for the components that have no config of ours
                 target = index.get("_dtype") if dtype == "auto" else dtype
                 if target is not None:

@@ -83,4 +83,4 @@ def write_index(output_dir: str, class_name: str, repo_id: str, components: dict
         json.dump(index, f, indent=2)
 
 
-from . import pixal3d, trellis2, triposg  # noqa: E402,F401  (register the converters)
+from . import pixal3d, trellis, trellis2, triposg  # noqa: E402,F401  (register the converters)

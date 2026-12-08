@@ -62,7 +62,7 @@ def closest_point_on_triangle(p: torch.Tensor, a: torch.Tensor, b: torch.Tensor,
 
 
 def closest_point_on_mesh(mesh: Mesh, points: torch.Tensor, k: int = 2, max_incident: int = 12, chunk: int = 400_000,
-                          cache: Optional[dict] = None) -> torch.Tensor:
+                          cache: Optional[dict] = None, return_faces: bool = False):
     """For every point (M, 3), the closest point of ``mesh``'s surface among the triangles around its ``k`` nearest
     vertices (at most ``max_incident`` triangles per vertex).
 
@@ -70,6 +70,7 @@ def closest_point_on_mesh(mesh: Mesh, points: torch.Tensor, k: int = 2, max_inci
     triangles are small against the distance between its sheets; a KD-tree over the vertices is all it builds,
     so it works on meshes of tens of millions of triangles. Vertices no triangle uses are ignored.
     ``cache``: a dict that keeps the tree between calls on the same mesh.
+    ``return_faces``: also return, for every point, the index (M,) of the triangle its closest point lies on.
     """
     from scipy.spatial import cKDTree
 
@@ -94,14 +95,17 @@ def closest_point_on_mesh(mesh: Mesh, points: torch.Tensor, k: int = 2, max_inci
     near = tree.query(points.cpu().numpy(), k=k, workers=-1)[1]
     near = torch.as_tensor(near, device=device).reshape(points.shape[0], k)
     out = torch.empty(points.shape[0], 3, device=device)
+    on_face = torch.empty(points.shape[0], dtype=torch.long, device=device)
     for start in range(0, points.shape[0], chunk):
         p = points[start:start + chunk].float()
         cand = slot[near[start:start + chunk]].reshape(p.shape[0], -1)  # (S, k * max_incident) triangle ids or -1
         tri = verts[faces[cand.clamp(min=0)]]
         closest = closest_point_on_triangle(p[:, None, :], tri[:, :, 0], tri[:, :, 1], tri[:, :, 2])
         dist = (closest - p[:, None, :]).norm(dim=-1).masked_fill(cand < 0, float("inf"))
-        out[start:start + chunk] = closest[torch.arange(p.shape[0], device=device), dist.argmin(1)]
-    return out
+        rows, best = torch.arange(p.shape[0], device=device), dist.argmin(1)
+        out[start:start + chunk] = closest[rows, best]
+        on_face[start:start + chunk] = cand[rows, best]
+    return (out, on_face) if return_faces else out
 
 
 def _triangle_samples(tri: torch.Tensor, spacing: float) -> Tuple[torch.Tensor, torch.Tensor]:
