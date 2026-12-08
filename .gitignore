@@ -5,3 +5,4 @@ __pycache__/
 *.glb
 build_docs*/
 Spec open-source 3D generation pipeline library*.md
+TODO.md
