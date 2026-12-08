@@ -17,7 +17,7 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Sparse backend | Reference backend: submanifold and strided conv, down/up-sampling, reference-guided subdivide, full / windowed / serialized self-attention, cross-attention; backend registry and `set_backend` | Accelerated backends (spconv, FlexGEMM, fVDB, flash-attention) |
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
-| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
+| Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), conversion scripts for the original checkpoints in `scripts/`, converted weights in private Hub repositories | LoRA, public converted weights |
 | Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), **`TrellisTextTo3DPipeline`** (text → mesh with a base-colour texture), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
 | Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 181 tests plus 112 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
@@ -25,11 +25,13 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 
 | Model | Task | Licence (code and weights) | Weights | Checked against the original |
 | --- | --- | --- | --- | --- |
-| TripoSG | image → mesh | MIT | `VAST-AI/TripoSG`, converted on first load | Network, scheduler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
+| TripoSG | image → mesh | MIT | `sculptors-community/TripoSG`, converted from `VAST-AI/TripoSG` | Network, scheduler and preprocessing on 5 inputs (Apple GPU and CUDA, float32 and float16); mesh compared with the original extraction |
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
-| TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
-| Pixal3D | image → mesh + PBR attributes on voxels, aligned with the image | MIT; DINOv3 as above; the NAF upsampler is Apache-2.0 | `TencentARC/Pixal3D` (single-view files), converted on first load | Conditioning, the four flow models and their samplings on 5 inputs, on CUDA in float32 and in the released half-precision mix. Decoders are TRELLIS.2's files |
-| TRELLIS (text) | text → mesh with vertex colours, baked to a textured GLB | MIT; FlexiCubes extraction is Apache-2.0; CLIP text encoder MIT | `microsoft/TRELLIS-text-xlarge`, converted on first load | Text tokens, both flow models and their samplings, the mesh decoder and the mesh extraction on 3 prompts, on CUDA in float32 and in the released half precision. Not ported: the Gaussian and radiance-field decoders and the original's texture bake |
+| TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `sculptors-community/TRELLIS.2-4B`, converted from `microsoft/TRELLIS.2-4B` | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
+| Pixal3D | image → mesh + PBR attributes on voxels, aligned with the image | MIT; DINOv3 as above; the NAF upsampler is Apache-2.0 | `sculptors-community/Pixal3D`, converted from `TencentARC/Pixal3D` (single-view files) | Conditioning, the four flow models and their samplings on 5 inputs, on CUDA in float32 and in the released half-precision mix. Decoders are TRELLIS.2's files |
+| TRELLIS (text) | text → mesh with vertex colours, baked to a textured GLB | MIT; FlexiCubes extraction is Apache-2.0; CLIP text encoder MIT | `sculptors-community/TRELLIS-text-xlarge`, converted from `microsoft/TRELLIS-text-xlarge` | Text tokens, both flow models and their samplings, the mesh decoder and the mesh extraction on 3 prompts, on CUDA in float32 and in the released half precision. Not ported: the Gaussian and radiance-field decoders and the original's texture bake |
+
+The weights are the original authors' files, arranged as sculptors pipeline folders in the `sculptors-community` organisation on the Hub. Those repositories are private for now: without access, convert the originals with the scripts in `scripts/` (`python scripts/convert_triposg_to_sculptors.py --output ./TripoSG`) and load the folder. Nothing is converted at load time.
 
 A model counts as supported only with a parity test against its reference repo. `sculptors.testing` holds dummy pipelines with random weights (SparseFlow) for the tests; they are not models.
 
@@ -50,7 +52,7 @@ sculptors env               # versions, accelerator, optional packages found
 ```python
 import PIL.Image, torch, sculptors as sc
 
-pipe  = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")     # downloads 8 GB once and converts it
+pipe  = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")     # downloads 8 GB once
 image = PIL.Image.open("object.png")                                   # RGBA cut-out; its alpha is the object mask
 mesh  = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "object.glb")
@@ -105,7 +107,7 @@ On CUDA the lattice is built and queried on the GPU; it gives the same mesh as t
 ## TRELLIS.2: image to mesh with PBR voxels
 
 ```python
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")   # 15 GB plus DINOv3, converted on first load
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")   # 14 GB, plus DINOv3 from its own gated repository
 pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–9 GB
 mesh = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "object.glb")                     # 200k faces, 2048 PBR textures, y up, inside [-1, 1]^3
@@ -193,7 +195,7 @@ The box unwrap cuts intricate shapes into many charts (about 30,000 on both test
 ```python
 import math
 
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D")   # 24 GB plus DINOv3 and NAF, converted on first load
+pipe = sc.Pipeline.from_pretrained("sculptors-community/Pixal3D")   # 22 GB, plus DINOv3 from its own gated repository
 pipe.enable_model_cpu_offload("cuda")
 mesh = pipe(image=PIL.Image.open("cutout.png"), fov=math.radians(40), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "out.glb")
@@ -220,7 +222,7 @@ The float32 differences are the size of that GPU's own run-to-run differences in
 ## TRELLIS: text to mesh
 
 ```python
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS-text-xlarge").to("cuda")   # 4.5 GB plus the CLIP text encoder, converted on first load
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS-text-xlarge").to("cuda")   # 5 GB
 mesh = pipe(prompt="a chair looking like an avocado", generator=torch.Generator("cpu").manual_seed(1)).meshes[0]
 sc.export_to_glb(mesh, "chair.glb")
 ```
@@ -257,7 +259,7 @@ Every pipeline belongs to a task, and a task fixes the inputs, the result and th
 ```python
 import torch, sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")   # class read from sculptors_index.json
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")   # class read from sculptors_index.json
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
 sc.export_to_glb(mesh, "chair.glb")                      # the same two lines for every image-to-3d pipeline
 
@@ -294,7 +296,7 @@ inputs = proc(images=image, return_tensors="pt")             # crop to the mask,
 inputs = sc.SDFMeshProcessor(resolution=256)(meshes=mesh)    # watertight, unit cube, sparse SDF band
 inputs.sdf, inputs.transform                                  # SparseTensor; transform.undo(mesh) maps results back
 
-mesh   = sc.pipeline("image-to-3d", "VAST-AI/TripoSG")("cutout.png")   # an alpha channel in the file is kept as the mask
+mesh   = sc.pipeline("image-to-3d", "sculptors-community/TripoSG")("cutout.png")   # an alpha channel in the file is kept as the mask
 ```
 
 ```bash
@@ -317,7 +319,7 @@ Sparse conv and attention are tested against dense `Conv3d` and SDPA to 1e-5. `e
 
 ## Adding a model
 
-TripoSG is the worked example. Model classes with a config (`ModelMixin`, `@register_to_config`) that return output objects, a converter registered with `sculptors.convert.register_converter`, a pipeline folder under `src/sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card once its weights are published (none exist yet).
+TripoSG is the worked example. Model classes with a config (`ModelMixin`, `@register_to_config`) that return output objects, a conversion script in `scripts/`, a pipeline folder under `src/sculptors/pipelines/` whose pipeline subclasses its task class and passes `tests/test_pipeline_contract.py`, a processor, a parity test on 5 fixed inputs with stored initial noise, and a model card with the converted weights.
 
 ## Tests
 

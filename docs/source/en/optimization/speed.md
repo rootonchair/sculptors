@@ -9,7 +9,7 @@ The weights of TRELLIS.2 and Pixal3D were released to run in a mix of precisions
 ```py
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")
 ```
 
 It is the setting to use, for two reasons measured on an RTX PRO 6000:

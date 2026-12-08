@@ -9,7 +9,7 @@ A port has six pieces. Each has a place in the repository.
 | Models | `src/sculptors/models/<kinds>/<kind>_<model>.py`, grouped by kind as in 🤗 Diffusers | `transformers/transformer_triposg.py`, `autoencoders/autoencoder_triposg.py` |
 | Processors | `src/sculptors/pipelines/<model>/image_processor.py` and `mesh_processor.py`, named without the model as in 🤗 Diffusers | `pipelines/triposg/image_processor.py` |
 | Pipeline | `src/sculptors/pipelines/<model>/pipeline_<model>.py` | `pipeline_triposg.py` |
-| Converter | `src/sculptors/convert/<model>.py` | `convert/triposg.py` |
+| Conversion script | `scripts/convert_<model>_to_sculptors.py` | `scripts/convert_triposg_to_sculptors.py` |
 | Tests | `tests/test_<model>.py` and `tests/parity/` | `test_triposg.py`, `test_triposg_parity.py` |
 | Documentation | `docs/source/en/api/` | `api/pipelines/triposg.md` |
 
@@ -44,28 +44,25 @@ class MyTransformer(ModelMixin):
 - **Record the release precision.** If the original runs some blocks in half precision, list them in `_torso` and store `torso_dtype` in the config, so that the default `dtype="auto"` reproduces it. If the authors run the whole pipeline in half precision, the image encoder included, also pass `dtype=` to `write_index`.
 - **Reuse the shared operations.** Sparse convolution and attention are in `sculptors.sparse`; surface extraction, simplification and UV unwrapping in `sculptors.geom`.
 
-## 2. Write the converter
+## 2. Write the conversion script
 
-A converter turns the original repository into a pipeline folder. Register it for the original's id, and [`Pipeline.from_pretrained`] will run it on the first load.
+A conversion script turns the original repository into a pipeline folder. It lives in `scripts/`, outside the installed package, as in 🤗 Diffusers, and is run once by whoever publishes the converted weights. [`Pipeline.from_pretrained`] converts nothing at load time.
 
 ```py
-from sculptors.convert import (converted_cache_dir, is_converted, register_converter, start_conversion,
-                               write_index, write_model_config)
+# scripts/convert_mymodel_to_sculptors.py
+from conversion_utils import place, start_conversion, write_index, write_model_config
 
-@register_converter("org/original-model")
-def convert(repo_id, **hub_kwargs):
-    output_dir = converted_cache_dir(repo_id)
-    if is_converted(output_dir):  # finished, and in the current layout
-        return output_dir
+def convert_mymodel(source, output_dir, **hub_kwargs):
     start_conversion(output_dir)
-    ...  # write_model_config per model, link the weight files
-    write_index(output_dir, "MyPipeline", repo_id, components)  # last
+    ...  # write_model_config per model, place() the weight files
+    write_index(output_dir, "MyPipeline", "org/original-model", components)  # last
     return output_dir
 ```
 
 - It must be deterministic and must not change a tensor.
-- Write the index last: its presence marks a finished conversion. It records the layout version, and a folder converted with another layout is converted again on the next load.
+- Write the index last: its presence marks a finished conversion.
 - Accept a local path as the source, for machines without access to the Hub.
+- Add the original repository to `ORIGINAL_REPOS` in `sculptors/utils/hub_utils.py`, so that loading it by mistake says where the converted weights and the script are.
 
 ## 3. Write the processor
 

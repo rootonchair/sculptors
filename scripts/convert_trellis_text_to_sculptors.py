@@ -1,4 +1,6 @@
-"""Converter: the original ``microsoft/TRELLIS-text-xlarge`` repo -> a sculptors pipeline folder.
+"""Convert the original ``microsoft/TRELLIS-text-xlarge`` repository to a sculptors pipeline folder.
+
+    python scripts/convert_trellis_text_to_sculptors.py --output ./TRELLIS-text-xlarge
 
 The sculptors models keep the original parameter names and layouts, so the weight files are reused as they are
 (hard-linked when possible, copied otherwise); only configs and the index are written. Two other repos are read:
@@ -11,14 +13,17 @@ radiance-field decoders have no port.
 
 from __future__ import annotations
 
+import argparse
 import inspect
 import json
 import os
 from typing import Optional
 
-from ..utils.hub_utils import resolve_repo
-from . import converted_cache_dir, is_converted, register_converter, start_conversion, write_index, write_model_config
-from .triposg import _place
+from conversion_utils import place, start_conversion, write_index, write_model_config
+
+from sculptors import models
+from sculptors.schedulers import FlowMatchEulerScheduler
+from sculptors.utils.hub_utils import resolve_repo
 
 REPO_ID = "microsoft/TRELLIS-text-xlarge"
 # component -> (key in the original pipeline.json, sculptors class name)
@@ -68,16 +73,10 @@ def _model_config(cls, cls_name: str, original: dict, normalization: Optional[di
     return config
 
 
-def convert_trellis_text(source: str = REPO_ID, output_dir: Optional[str] = None, **hub_kwargs) -> str:
-    """Convert an original TRELLIS text-to-3D repo (Hub id or local folder) and return the sculptors pipeline folder."""
+def convert_trellis_text(source: str, output_dir: str, **hub_kwargs) -> str:
+    """Convert an original TRELLIS text-to-3D repo (Hub id or local folder) into ``output_dir`` and return it."""
     from transformers import AutoTokenizer, CLIPTextModel
 
-    from .. import models
-    from ..schedulers import FlowMatchEulerScheduler
-
-    output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if is_converted(output_dir):
-        return output_dir
     start_conversion(output_dir)
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
@@ -95,7 +94,7 @@ def convert_trellis_text(source: str = REPO_ID, output_dir: Optional[str] = None
             original = json.load(f)["args"]
         config = _model_config(getattr(models, cls_name), cls_name, original, args.get("slat_normalization"))
         write_model_config(os.path.join(output_dir, name), cls_name, config)
-        _place(base + ".safetensors", os.path.join(output_dir, name, "model.safetensors"))
+        place(base + ".safetensors", os.path.join(output_dir, name, "model.safetensors"))
         components[name] = ["sculptors", cls_name]
 
     # CLIP stays a transformers model in its own folders: the text model alone, in safetensors, and its tokenizer.
@@ -112,6 +111,16 @@ def convert_trellis_text(source: str = REPO_ID, output_dir: Optional[str] = None
     return output_dir
 
 
-@register_converter(REPO_ID)
-def _convert(repo_id: str, **hub_kwargs) -> str:
-    return convert_trellis_text(repo_id, **hub_kwargs)
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--source", default=REPO_ID, help="the original repository: a Hub id or a local folder")
+    parser.add_argument("--output", required=True, help="the folder to write the sculptors pipeline to")
+    parser.add_argument("--revision", default=None, help="a branch, tag or commit of the original repository")
+    parser.add_argument("--cache_dir", default=None, help="where Hub downloads are cached")
+    args = parser.parse_args()
+    folder = convert_trellis_text(args.source, args.output, revision=args.revision, cache_dir=args.cache_dir)
+    print("wrote", folder)
+
+
+if __name__ == "__main__":
+    main()

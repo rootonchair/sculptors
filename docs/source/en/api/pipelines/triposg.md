@@ -20,7 +20,7 @@ A rectified-flow transformer denoises a set of 2048 latent tokens conditioned on
 | Components | `processor` ([`TripoSGImageProcessor`]), `image_encoder` (`transformers.Dinov2Model`), `transformer` ([`TripoSGTransformer`]), `vae` ([`TripoSGVAE`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
 | Stages | `shape`: 50 steps, guidance scale 7.0 |
 | `output_type` | `"mesh"`, `"sdf"`, `"latent"` |
-| Download | 8 GB, converted on first load |
+| Download | 8 GB |
 | Result | A closed mesh inside `[-1, 1]^3`, without texture |
 
 ## Usage
@@ -30,7 +30,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 
 image = PIL.Image.open("object.png")  # an RGBA cut-out
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]

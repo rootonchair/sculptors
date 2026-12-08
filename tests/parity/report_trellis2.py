@@ -57,7 +57,7 @@ def sparse(coords3: torch.Tensor, feats: torch.Tensor, resolution: int, device) 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixtures", required=True)
-    parser.add_argument("--pipeline", default="microsoft/TRELLIS.2-4B")
+    parser.add_argument("--pipeline", default="sculptors-community/TRELLIS.2-4B")
     parser.add_argument("--output")
     parser.add_argument("--cases", type=int, default=5)
     args = parser.parse_args()

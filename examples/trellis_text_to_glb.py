@@ -2,7 +2,7 @@
 
     python examples/trellis_text_to_glb.py "a chair looking like an avocado" chair.glb --seed 1
 
-The first run downloads the original weights (about 4.5 GB, plus the CLIP text encoder) and converts them.
+The first run downloads the converted weights (about 5 GB).
 The texture is baked from the colours the mesh decoder predicts; the original's Gaussian-based bake is not ported.
 """
 
@@ -24,7 +24,7 @@ parser.add_argument("--texture-size", type=int, default=1024)
 args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS-text-xlarge", dtype="auto" if device == "cuda" else torch.float32).to(device)
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS-text-xlarge", dtype="auto" if device == "cuda" else torch.float32).to(device)
 
 start = time.time()
 out = pipe(

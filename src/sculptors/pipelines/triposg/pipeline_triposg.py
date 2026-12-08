@@ -234,7 +234,7 @@ class TripoSGPipeline(ImageTo3DPipeline):
         >>> import torch
         >>> import sculptors as sc
 
-        >>> pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG", dtype=torch.float16).to("cuda")
         >>> image = PIL.Image.open("object.png")  # an RGBA cut-out
         >>> mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
         >>> sc.export_to_glb(mesh, "object.glb")

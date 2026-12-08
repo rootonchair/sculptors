@@ -15,7 +15,7 @@ The pipelines are written in plain PyTorch and run wherever PyTorch does. What h
 The measurements in this documentation were taken on an RTX PRO 6000 (Blackwell) with PyTorch 2.7. Nothing in the library is specific to that GPU.
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 ```
 
 On CUDA, TripoSG builds and queries its extraction lattice on the GPU, which is why extraction takes about a second there.
@@ -23,7 +23,7 @@ On CUDA, TripoSG builds and queries its extraction lattice on the GPU, which is 
 ## Apple GPUs
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("mps")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("mps")
 ```
 
 TripoSG runs in float32 on an M-series laptop with 24 GB of memory at about 7 s per sampling step. Surface extraction takes 180 s at resolution 512 and 100 s at 256, because off CUDA the lattice is built on the CPU and every query waits on the GPU.

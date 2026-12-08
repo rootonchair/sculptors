@@ -24,7 +24,7 @@ An export step then turns the decoders' output into a finished mesh.
 | Components | `processor` ([`Trellis2ImageProcessor`]), `image_encoder` (`transformers.DINOv3ViTModel`), `structure_flow`, `shape_flow_512`, `shape_flow_1024`, `texture_flow_512`, `texture_flow_1024` ([`Trellis2FlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `shape_decoder`, `texture_decoder` ([`Trellis2SparseDecoder`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
-| Download | 15 GB, plus the DINOv3 encoder, converted on first load |
+| Download | 14 GB, plus the DINOv3 encoder from its own gated repository |
 | Result | A closed mesh of 200,000 faces with 2048 px PBR textures, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
@@ -37,7 +37,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 
 image = PIL.Image.open("object.png")  # an RGBA cut-out

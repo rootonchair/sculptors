@@ -25,6 +25,7 @@ import sculptors as sc
 pytestmark = pytest.mark.parity
 FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_TRELLIS2_PARITY_DIR", "~/.cache/sculptors/parity/trellis2"))
 CASES = range(5)
+PIPELINE = os.environ.get("SCULPTORS_TRELLIS2_PIPELINE", "sculptors-community/TRELLIS.2-4B")  # a converted pipeline: a Hub id or a folder written by the conversion script
 #        one flow call, latents after 3 steps, voxel IoU after a full sampling
 TOLERANCES = {"cuda": (5e-2, 2e-2, 0.9), "default": (1e-3, 1e-4, 0.98)}
 # Decoders, fed with the original's latent: voxel IoU, relative difference of the values, share of equal edge flags,
@@ -54,7 +55,7 @@ def pipe(meta):
     from sculptors.models.autoencoders.autoencoder_trellis2 import Trellis2StructureDecoder
     from sculptors.pipelines.trellis2 import Trellis2ImageProcessor, Trellis2Pipeline
 
-    try:  # the original files, until the converter for the whole pipeline exists
+    try:  # the structure stage from the original files, which are small enough for a laptop
         transformers = pytest.importorskip("transformers")
         flow_file = hf_hub_download(meta["repo"], "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors", local_files_only=True)
         decoder_file = hf_hub_download("microsoft/TRELLIS-image-large", "ckpts/ss_dec_conv3d_16l8_fp16.safetensors", local_files_only=True)
@@ -146,7 +147,7 @@ def full(meta):
     if "shape" not in meta["stages"]:
         pytest.skip("the fixtures hold the structure stage only")
     try:
-        pipe = sc.Pipeline.from_pretrained(meta["repo"], dtype="auto" if meta.get("dtype") == "native" else torch.float32, local_files_only=True)
+        pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype="auto" if meta.get("dtype") == "native" else torch.float32)
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TRELLIS.2 weights not available locally: {e}")
     pipe.enable_model_cpu_offload(meta["device"])

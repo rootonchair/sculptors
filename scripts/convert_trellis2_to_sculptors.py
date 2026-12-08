@@ -1,4 +1,6 @@
-"""Converter: the original ``microsoft/TRELLIS.2-4B`` repo -> a sculptors pipeline folder.
+"""Convert the original ``microsoft/TRELLIS.2-4B`` repository to a sculptors pipeline folder.
+
+    python scripts/convert_trellis2_to_sculptors.py --output ./TRELLIS.2-4B
 
 The sculptors models keep the original parameter names and layouts, so the weight files are
 reused as they are (hard-linked when possible, copied otherwise); only configs and the index
@@ -9,18 +11,21 @@ licence that the user's Hugging Face account must have been granted access to.
 
 from __future__ import annotations
 
+import argparse
 import inspect
 import json
 import os
-from typing import Optional
 
-from ..utils.hub_utils import resolve_repo
-from . import converted_cache_dir, is_converted, register_converter, start_conversion, write_index, write_model_config
-from .triposg import _place
+from conversion_utils import place, start_conversion, write_index, write_model_config
+
+from sculptors import models
+from sculptors.pipelines.trellis2 import Trellis2ImageProcessor
+from sculptors.schedulers import FlowMatchEulerScheduler
+from sculptors.utils.hub_utils import resolve_repo
 
 REPO_ID = "microsoft/TRELLIS.2-4B"
 # component -> (key in the original pipeline.json, sculptors class name)
-_MODELS = {
+MODELS = {
     "structure_flow": ("sparse_structure_flow_model", "Trellis2FlowTransformer"),
     "structure_decoder": ("sparse_structure_decoder", "Trellis2StructureDecoder"),
     "shape_flow_512": ("shape_slat_flow_model_512", "Trellis2FlowTransformer"),
@@ -42,15 +47,12 @@ def _locate(path: str, main: str, **hub_kwargs) -> str:
     return os.path.join(resolve_repo(f"{org}/{name}", allow_patterns=[rest + ".json", rest + ".safetensors"], **hub_kwargs), rest)
 
 
-def _convert_components(args: dict, src: str, output_dir: str, models_map: dict, link_encoder: bool = False, **hub_kwargs) -> dict:
+def convert_components(args: dict, src: str, output_dir: str, models_map: dict, link_encoder: bool = False, **hub_kwargs) -> dict:
     """Write the models, the image encoder and the scheduler of an original TRELLIS.2-style ``pipeline.json``
     into ``output_dir`` and return their index entries. Pixal3D's repo has the same layout.
 
     ``link_encoder``: leave the image encoder out and name its repo in the index instead. For a folder that
     will be published: DINOv3 is gated under its own licence and is not ours to redistribute."""
-    from .. import models
-    from ..schedulers import FlowMatchEulerScheduler
-
     if args["image_cond_model"]["name"] != "DinoV3FeatureExtractor":
         raise ValueError(f"unsupported image encoder {args['image_cond_model']['name']}")
     components = {}
@@ -82,7 +84,7 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
                 if "rope_phases" in f.keys():
                     config["stored_phases"] = True
         write_model_config(os.path.join(output_dir, name), cls_name, config)
-        _place(base + ".safetensors", os.path.join(output_dir, name, "model.safetensors"))
+        place(base + ".safetensors", os.path.join(output_dir, name, "model.safetensors"))
         components[name] = ["sculptors", cls_name]
 
     # DINOv3 stays a transformers model in its own folder.
@@ -94,7 +96,7 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
         encoder = resolve_repo(encoder_repo, allow_patterns=["config.json", "model.safetensors"], **hub_kwargs)
         os.makedirs(os.path.join(output_dir, "image_encoder"), exist_ok=True)
         for file in ("config.json", "model.safetensors"):
-            _place(os.path.join(encoder, file), os.path.join(output_dir, "image_encoder", file))
+            place(os.path.join(encoder, file), os.path.join(output_dir, "image_encoder", file))
 
     for stage in ("sparse_structure_sampler", "shape_slat_sampler", "tex_slat_sampler"):
         if args[stage]["name"] != "FlowEulerGuidanceIntervalSampler":
@@ -104,26 +106,33 @@ def _convert_components(args: dict, src: str, output_dir: str, models_map: dict,
     return {"image_encoder": encoder_entry, **components, "scheduler": ["sculptors", "FlowMatchEulerScheduler"]}
 
 
-def convert_trellis2(source: str = REPO_ID, output_dir: Optional[str] = None, link_encoder: bool = False, **hub_kwargs) -> str:
-    """Convert an original TRELLIS.2 repo (Hub id or local folder) and return the sculptors pipeline folder.
+def convert_trellis2(source: str, output_dir: str, link_encoder: bool = False, **hub_kwargs) -> str:
+    """Convert an original TRELLIS.2 repo (Hub id or local folder) into ``output_dir`` and return it.
 
-    ``link_encoder``: see ``_convert_components``; pass it with an ``output_dir`` of its own."""
-    from ..pipelines.trellis2 import Trellis2ImageProcessor
-
-    output_dir = output_dir or converted_cache_dir(REPO_ID)
-    if is_converted(output_dir):
-        return output_dir
+    ``link_encoder``: see ``convert_components``."""
     start_conversion(output_dir)
     src = resolve_repo(source, allow_patterns=["pipeline.json", "ckpts/*"], **hub_kwargs)
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
-    components = _convert_components(args, src, output_dir, _MODELS, link_encoder, **hub_kwargs)
+    components = convert_components(args, src, output_dir, MODELS, link_encoder, **hub_kwargs)
     Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
     write_index(output_dir, "Trellis2Pipeline", REPO_ID,
                 {"processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None})
     return output_dir
 
 
-@register_converter(REPO_ID)
-def _convert(repo_id: str, **hub_kwargs) -> str:
-    return convert_trellis2(repo_id, **hub_kwargs)
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--source", default=REPO_ID, help="the original repository: a Hub id or a local folder")
+    parser.add_argument("--output", required=True, help="the folder to write the sculptors pipeline to")
+    parser.add_argument("--revision", default=None, help="a branch, tag or commit of the original repository")
+    parser.add_argument("--cache_dir", default=None, help="where Hub downloads are cached")
+    parser.add_argument("--link_encoder", action="store_true",
+                        help="leave the gated DINOv3 encoder out and name its repository in the index: for a folder that will be published")
+    args = parser.parse_args()
+    folder = convert_trellis2(args.source, args.output, link_encoder=args.link_encoder, revision=args.revision, cache_dir=args.cache_dir)
+    print("wrote", folder)
+
+
+if __name__ == "__main__":
+    main()

@@ -22,7 +22,7 @@ The decoders are the same files as TRELLIS.2's. [`Pixal3DPipeline`] is a pipelin
 | Components | Those of [`Trellis2Pipeline`] without `texture_flow_512`, with a [`Pixal3DImageProcessor`] as `processor`, plus `feature_upsampler` ([`NAFUpsampler`]). The `mesh_processor` is a [`Pixal3DMeshProcessor`] |
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
-| Download | 24 GB, plus the DINOv3 encoder and the NAF checkpoint, converted on first load |
+| Download | 22 GB, the NAF upsampler included, plus the DINOv3 encoder from its own gated repository |
 | Result | A closed mesh of 200,000 faces with 2048 px PBR textures, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
@@ -36,7 +36,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/Pixal3D")
 pipe.enable_model_cpu_offload("cuda")
 
 image = PIL.Image.open("cutout.png")

@@ -2,6 +2,7 @@
 schedulers, one for processors, one for outputs, and one config mechanism under all of them."""
 
 import copy
+import importlib.util
 import inspect
 import json
 import os
@@ -11,7 +12,7 @@ import torch
 
 import sculptors as sc
 import sculptors.testing as st
-from sculptors.convert import LAYOUT_VERSION, is_converted, write_index
+from conversion_utils import LAYOUT_VERSION, start_conversion, write_index
 from sculptors.testing.transformer_sparseflow import StructureFlowTransformer
 
 
@@ -115,13 +116,26 @@ def test_from_pretrained_takes_the_same_first_argument_everywhere():
         assert list(inspect.signature(fn).parameters)[0] == "pretrained_model_name_or_path", fn.__qualname__
 
 
-def test_a_folder_converted_with_another_layout_is_converted_again(tmp_path):
-    assert not is_converted(str(tmp_path))
-    with open(tmp_path / "sculptors_index.json", "w") as f:  # as written before the layout had a version
-        json.dump({"_class_name": "TripoSGPipeline", "components": {"sampler": ["sculptors", "FlowMatchEulerSampler"]}}, f)
-    assert not is_converted(str(tmp_path))
-    write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {})
-    assert is_converted(str(tmp_path)) and LAYOUT_VERSION == 4
+def test_conversion_writes_its_index_last_and_nothing_is_converted_at_load_time(tmp_path):
+    with open(tmp_path / "sculptors_index.json", "w") as f:
+        json.dump({"_class_name": "TripoSGPipeline", "components": {}}, f)
+    start_conversion(str(tmp_path))  # a folder without an index is an unfinished conversion
+    assert not (tmp_path / "sculptors_index.json").exists()
+    write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {}, dtype="float16")
+    with open(tmp_path / "sculptors_index.json") as f:
+        index = json.load(f)
+    assert index["_layout_version"] == LAYOUT_VERSION == 4 and index["_converted_from"] == "VAST-AI/TripoSG" and index["_dtype"] == "float16"
+    # the package holds no converter: the scripts are outside it, as in diffusers
+    assert not hasattr(sc, "convert") and importlib.util.find_spec("sculptors.convert") is None
+    # loading a model's original repository says where the converted one and the script are
+    original = tmp_path / "original"
+    original.mkdir()
+    from sculptors.pipelines.pipeline_utils import _read_index
+
+    with pytest.raises(FileNotFoundError, match="sculptors-community/TripoSG.*convert_triposg_to_sculptors.py"):
+        _read_index(str(original), "VAST-AI/TripoSG")
+    with pytest.raises(FileNotFoundError, match="not a sculptors pipeline repo"):
+        sc.Pipeline.from_pretrained(str(original))
 
 
 @pytest.mark.parametrize("model", ["TripoSG", "Trellis2", "Pixal3D"])

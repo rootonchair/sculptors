@@ -104,7 +104,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
     ```py
     >>> import sculptors as sc
 
-    >>> to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
+    >>> to_3d = sc.pipeline("image-to-3d", "sculptors-community/TripoSG", device="cuda")
     >>> mesh = to_3d("cutout.png")  # an alpha channel in the file is kept as the object mask
     ```
     """

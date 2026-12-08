@@ -5,7 +5,7 @@ import torch
 
 import sculptors as sc
 import sculptors.testing as st
-from sculptors.convert.trellis import _model_config
+from convert_trellis_text_to_sculptors import _model_config
 from sculptors.geom.flexicubes import CUBE_CORNERS, sparse_flexicubes_to_mesh, split_features
 from sculptors.models.transformers.transformer_trellis import absolute_position_embedding, downsample_mean
 from sculptors.raster import bake_reference_attribute

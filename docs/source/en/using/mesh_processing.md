@@ -32,7 +32,7 @@ mesh = sc.Mesh(vertices=torch.rand(100, 3), faces=torch.randint(0, 100, (50, 3))
 Finishing what a model generates is post-processing, and it lives on a processor, as `VaeImageProcessor.postprocess` does in 🤗 Diffusers. Every generating pipeline has one as `pipe.mesh_processor` and calls it with the `face_count` of the call. The two lines below give the same kind of result:
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 
 low = pipe(image=image, face_count=5000).meshes[0]
 low = pipe.mesh_processor.postprocess(pipe(image=image).meshes[0], face_count=5000)

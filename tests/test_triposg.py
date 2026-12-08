@@ -184,12 +184,6 @@ def test_vae_encode_decode_shapes(pipe):
     assert logits.shape == (1, 70) and torch.allclose(logits, pipe.vae.decode(latents, points).sample, atol=1e-5)
 
 
-def test_converter_is_registered():
-    from sculptors.convert import find_converter
-
-    assert find_converter("VAST-AI/TripoSG") is not None and find_converter("vast-ai/triposg") is not None
-
-
 def test_auto_is_the_default_dtype_and_is_the_recorded_precision(tmp_path):
     """Loading without a dtype gives the precision the authors run the model in; the image encoder follows the index."""
     transformers = pytest.importorskip("transformers")

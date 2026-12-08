@@ -53,7 +53,7 @@ def mesh_distance(mesh, ref_vertices: np.ndarray, ref_faces: np.ndarray, count: 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fixtures", required=True)
-    parser.add_argument("--pipeline", default="VAST-AI/TripoSG")
+    parser.add_argument("--pipeline", default="sculptors-community/TripoSG")
     parser.add_argument("--output")
     parser.add_argument("--resolution", type=int, default=512)
     args = parser.parse_args()

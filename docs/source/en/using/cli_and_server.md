@@ -99,6 +99,6 @@ The server is tested with the pipeline without weights and with the dummy pipeli
 import sculptors as sc
 from sculptors.serve import serve
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 serve(pipe, host="127.0.0.1", port=8000)
 ```

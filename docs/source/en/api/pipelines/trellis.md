@@ -20,7 +20,7 @@ Two flow-matching stages run on voxels, both conditioned on the CLIP tokens of t
 | Components | `tokenizer` and `text_encoder` (CLIP ViT-L/14, from 🤗 Transformers), `structure_flow` ([`TrellisStructureFlowTransformer`]), `structure_decoder` ([`Trellis2StructureDecoder`]), `latent_flow` ([`TrellisLatentFlowTransformer`]), `mesh_decoder` ([`TrellisMeshDecoder`]), `scheduler` ([`FlowMatchEulerScheduler`]). The `mesh_processor` is a [`TrellisMeshProcessor`] |
 | Stages | `structure`, `latent`: 25 steps each, guidance scale 8.5 between the noise levels 0.5 and 0.95 |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
-| Download | 4.5 GB, plus the CLIP text encoder, converted on first load |
+| Download | 5 GB, the CLIP text encoder included |
 | Result | A mesh of 50,000 faces with a 1024 px base-colour texture, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
@@ -32,7 +32,7 @@ Two flow-matching stages run on voxels, both conditioned on the CLIP tokens of t
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS-text-xlarge").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS-text-xlarge").to("cuda")
 
 mesh = pipe(prompt="a chair looking like an avocado", generator=torch.Generator("cpu").manual_seed(1)).meshes[0]
 sc.export_to_glb(mesh, "chair.glb")

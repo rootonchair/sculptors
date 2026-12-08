@@ -16,7 +16,7 @@ Every pipeline belongs to a task. A task fixes three things: what goes in, what 
 Each task class defines the call of its task in its `__call__`: the inputs, the shared arguments with their defaults, and the output. It holds no logic. A pipeline subclasses the class of its task and overrides `__call__` with its own, and the contract test compares the two signatures. `pipe.task` tells a tool what a pipeline does:
 
 ```py
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG")
 pipe.task, pipe.output_types, pipe.stages
 # ('image-to-3d', ('mesh', 'sdf', 'latent'), ('shape',))
 ```

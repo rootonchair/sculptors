@@ -47,14 +47,14 @@ TripoSG and BiRefNet are not gated.
 
 ## Disk space
 
-The original weights are downloaded into the 🤗 Hub cache and converted into `~/.cache/sculptors`. Set the `SCULPTORS_CACHE` environment variable to put the converted folders elsewhere.
+The converted weights are downloaded into the 🤗 Hub cache. Converting the originals yourself needs the same space again when the files cannot be linked.
 
 | Model | Download |
 |---|---|
 | TripoSG | 8 GB |
 | TRELLIS.2 | 15 GB, plus DINOv3 |
 | Pixal3D | 24 GB, plus DINOv3 and the NAF upsampler |
-| TRELLIS (text) | 4.5 GB, plus the CLIP text encoder (1.7 GB downloaded, 0.5 GB kept) |
+| TRELLIS (text) | 5 GB, the CLIP text encoder included |
 | BiRefNet | 0.4 GB |
 
 Conversion rewrites the configs and links the weight files into the converted folder. When the two caches are on the same filesystem the weights are hard-linked and take no extra space; across filesystems they are copied.

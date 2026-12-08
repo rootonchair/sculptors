@@ -1,9 +1,15 @@
+import os
+import sys
+
 import numpy as np
 import PIL.Image
 import pytest
 import torch
 
 from sculptors.testing import sphere_mesh, tiny_sparseflow_pipeline
+
+# the conversion scripts are not part of the package: the tests import them from the repository
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
 
 
 @pytest.fixture(scope="session")

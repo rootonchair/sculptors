@@ -737,7 +737,7 @@ class Pixal3DPipeline(ImageTo3DPipeline):
         >>> import torch
         >>> import sculptors as sc
 
-        >>> pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/Pixal3D", dtype="auto")
         >>> pipe.enable_model_cpu_offload("cuda")
         >>> image = PIL.Image.open("cutout.png")
         >>> mesh = pipe(image=image, fov=math.radians(40), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]

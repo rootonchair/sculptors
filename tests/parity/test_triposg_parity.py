@@ -23,6 +23,7 @@ import sculptors as sc
 pytestmark = pytest.mark.parity
 FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_PARITY_DIR", "~/.cache/sculptors/parity/triposg"))
 CASES = range(5)
+PIPELINE = os.environ.get("SCULPTORS_TRIPOSG_PIPELINE", "sculptors-community/TripoSG")  # a converted pipeline: a Hub id or a folder written by the conversion script
 #        one transformer call, VAE field, VAE field signs, latents after 3 steps, final shape signs
 TOLERANCES = {"cuda": (2e-2, 5e-2, 0.999, 5e-3, 0.95), "default": (1e-3, 1e-3, 0.9995, 1e-4, 0.98)}
 
@@ -45,7 +46,7 @@ def meta():
 def pipe(meta):
     try:
         # the precision the fixtures were made in; without it the default would be the authors' float16
-        pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=getattr(torch, meta.get("dtype", "float32")), local_files_only=True)
+        pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype=getattr(torch, meta.get("dtype", "float32")))
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TripoSG weights not available locally: {e}")
     return pipe.to(meta["device"])

@@ -23,7 +23,7 @@ A pipeline holds several models but runs one at a time. [`~Pipeline.enable_model
 ```py
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 ```
 
@@ -41,7 +41,7 @@ Loading in half precision halves the memory of the weights and of most activatio
 ```py
 import torch
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 ```
 
 For TRELLIS.2 and Pixal3D use `dtype="auto"`, which reproduces the mix of precisions the weights were released for. See [Speed and precision](speed).

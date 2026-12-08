@@ -25,6 +25,7 @@ import sculptors as sc
 pytestmark = pytest.mark.parity
 FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_TRELLIS_TEXT_PARITY_DIR", "~/.cache/sculptors/parity/trellis_text"))
 CASES = range(3)
+PIPELINE = os.environ.get("SCULPTORS_TRELLIS_TEXT_PIPELINE", "sculptors-community/TRELLIS-text-xlarge")  # a converted pipeline: a Hub id or a folder written by the conversion script
 TOLERANCES = {
     # one flow call; latents after 3 steps; the structure latent and the structured latent at the end of their
     # samplings; voxel IoU; decoder features; share of field signs the decoder agrees on; face count from the prompt
@@ -60,7 +61,7 @@ def meta():
 @pytest.fixture(scope="module")
 def pipe(meta):
     try:  # "auto" is the released precision; float32 fixtures were written from models cast up
-        pipe = sc.Pipeline.from_pretrained(meta["repo"], dtype="auto" if meta["dtype"] == "native" else torch.float32)
+        pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype="auto" if meta["dtype"] == "native" else torch.float32)
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TRELLIS text weights not available: {e}")
     return pipe.to(meta["device"])

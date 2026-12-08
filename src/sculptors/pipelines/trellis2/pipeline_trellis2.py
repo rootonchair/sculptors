@@ -614,7 +614,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         >>> import torch
         >>> import sculptors as sc
 
-        >>> pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B", dtype="auto")
         >>> pipe.enable_model_cpu_offload("cuda")
         >>> image = PIL.Image.open("object.png")  # an RGBA cut-out
         >>> mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]

@@ -10,7 +10,7 @@ A pipeline is loaded from a folder that holds one subfolder per component and an
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG")
 print(type(pipe).__name__)
 # TripoSGPipeline
 ```
@@ -42,33 +42,45 @@ See [Speed and precision](../optimization/speed).
 
 ## Where the weights come from
 
-sculptors does not host converted weights yet. The ids in this documentation are those of the original authors' repositories, and each has a converter registered in `sculptors.convert`.
+[`~Pipeline.from_pretrained`] loads repositories in the sculptors layout, and converts nothing at load time, as in 🤗 Diffusers. The ids in this documentation are those of the converted repositories of the `sculptors-community` organisation. They hold the original authors' weight files, unchanged, arranged as a pipeline folder.
 
-When [`~Pipeline.from_pretrained`] is given such an id, it:
+> [!WARNING]
+> The `sculptors-community` repositories are private for now: loading them needs an account that belongs to the organisation, logged in with `hf auth login`. Without that, convert the original weights yourself, as below.
 
-1. downloads the original files into the 🤗 Hub cache;
-2. writes a folder in the sculptors layout under `~/.cache/sculptors/<org>--<name>`, with a config per model and the weight files linked or copied in;
-3. loads that folder. Later loads skip the first two steps.
-
-| Original repository | Converter | Notes |
+| Converted repository | Original repository | Conversion script |
 |---|---|---|
-| `VAST-AI/TripoSG` | `sculptors.convert.triposg.convert_triposg` | The repository is already in a 🤗 Diffusers layout; folders are renamed |
-| `microsoft/TRELLIS.2-4B` | `sculptors.convert.trellis2.convert_trellis2` | Also fetches the DINOv3 encoder the original names |
-| `TencentARC/Pixal3D` | `sculptors.convert.pixal3d.convert_pixal3d` | Also fetches DINOv3, and the NAF checkpoint from its GitHub release |
-| `microsoft/TRELLIS-text-xlarge` | `sculptors.convert.trellis.convert_trellis_text` | Also fetches the decoders from `microsoft/TRELLIS-image-large` and the CLIP text encoder; needs `transformers` |
+| `sculptors-community/TripoSG` | `VAST-AI/TripoSG` | `scripts/convert_triposg_to_sculptors.py` |
+| `sculptors-community/TRELLIS.2-4B` | `microsoft/TRELLIS.2-4B` | `scripts/convert_trellis2_to_sculptors.py` |
+| `sculptors-community/Pixal3D` | `TencentARC/Pixal3D` | `scripts/convert_pixal3d_to_sculptors.py` |
+| `sculptors-community/TRELLIS-text-xlarge` | `microsoft/TRELLIS-text-xlarge` | `scripts/convert_trellis_text_to_sculptors.py` |
 
-Set `SCULPTORS_CACHE` to change where converted folders are written.
+Loading an original repository by its id raises an error that names its converted repository and its script.
 
-### Convert from a local copy
+### Convert the original weights yourself
 
-On a machine without access to the Hub, call the converter yourself with the path of a local copy of the original repository, then load the folder it returns.
+The conversion scripts are in the `scripts` folder of the sculptors repository, not in the installed package. Each downloads the original files, writes a folder in the sculptors layout with a config per model and the weight files linked or copied in, and leaves the tensors untouched.
+
+```bash
+python scripts/convert_triposg_to_sculptors.py --output ./TripoSG
+```
 
 ```py
-from sculptors.convert.pixal3d import convert_pixal3d
-
-folder = convert_pixal3d("/models/pixal3d", output_dir="/models/pixal3d-sculptors", naf_checkpoint="/models/naf_release.pth")
-pipe = sc.Pipeline.from_pretrained(folder)
+pipe = sc.Pipeline.from_pretrained("./TripoSG")
 ```
+
+`--source` takes a local copy of the original repository, for a machine without access to the Hub:
+
+```bash
+python scripts/convert_pixal3d_to_sculptors.py --source /models/pixal3d --output /models/pixal3d-sculptors \
+    --naf_checkpoint /models/naf_release.pth
+```
+
+| Script | Also fetches | Options |
+|---|---|---|
+| `convert_triposg_to_sculptors.py` | nothing: the original is already in a 🤗 Diffusers layout | |
+| `convert_trellis2_to_sculptors.py` | the DINOv3 encoder, which is gated, and a decoder from `microsoft/TRELLIS-image-large` | `--link_encoder` leaves DINOv3 out and names its repository in the index |
+| `convert_pixal3d_to_sculptors.py` | DINOv3, and the NAF checkpoint from its GitHub release | `--naf_checkpoint`, `--link_encoder` |
+| `convert_trellis_text_to_sculptors.py` | the decoders from `microsoft/TRELLIS-image-large` and the CLIP text encoder; needs `transformers` | |
 
 ## The pipeline folder
 
@@ -117,8 +129,8 @@ Any component passed to [`~Pipeline.from_pretrained`] by name is used as it is a
 ```py
 remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")
 
-triposg = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", background_remover=remover)
-trellis = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", background_remover=remover)
+triposg = sc.Pipeline.from_pretrained("sculptors-community/TripoSG", background_remover=remover)
+trellis = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B", background_remover=remover)
 ```
 
 A component can also be set on a loaded pipeline, since components are plain attributes:

@@ -13,10 +13,10 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 ```
 
-The first load downloads the original weights (8 GB for TripoSG) and converts them, which takes a few minutes. Later loads read the converted folder.
+The first load downloads the weights (8 GB for TripoSG) from the converted repository. It is private for now; see [Loading pipelines](using/loading#where-the-weights-come-from) for how to convert the original weights yourself.
 
 Call the pipeline with an image. The result has a `meshes` field with one [`Mesh`] per image.
 
@@ -52,7 +52,7 @@ Without an alpha channel and without a background remover, the whole image is tr
 TripoSG generates geometry only. TRELLIS.2 and Pixal3D also generate PBR textures. The call is the same; the mesh comes back with a `material`, and [`export_to_glb`] writes it.
 
 ```py
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 
 mesh = pipe(image=image, generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
@@ -94,7 +94,7 @@ Simplification changes the faces, so the result has no UVs and no material. For 
 [`pipeline`] builds a pipeline by task and takes file paths directly.
 
 ```py
-to_3d = sc.pipeline("image-to-3d", "VAST-AI/TripoSG", device="cuda")
+to_3d = sc.pipeline("image-to-3d", "sculptors-community/TripoSG", device="cuda")
 mesh = to_3d("cutout.png")
 
 low = sc.pipeline("mesh-to-mesh")("scan.obj", face_count=6000)

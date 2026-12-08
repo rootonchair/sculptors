@@ -2,8 +2,8 @@
 
     python examples/pixal3d_image_to_glb.py photo.jpg out.glb --fov 40
 
-The first run downloads the original weights (24 GB, plus DINOv3: a gated repo your Hugging Face
-account needs access to) and converts them. An image with an alpha channel is used as a cut-out.
+The first run downloads the converted weights (22 GB, plus DINOv3: a gated repo your Hugging Face
+account needs access to). An image with an alpha channel is used as a cut-out.
 For any other image the background is removed with BiRefNet (another 0.4 GB on first use).
 ``--fov`` is the horizontal field of view of the camera that took the picture, in degrees: the model was
 trained with the true one, and the original estimates it with MoGe-2. Without it 49 degrees is assumed.
@@ -31,7 +31,7 @@ args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 # the released half-precision mix on CUDA; float32 elsewhere
-pipe = sc.Pipeline.from_pretrained("TencentARC/Pixal3D", dtype="auto" if device == "cuda" else torch.float32)
+pipe = sc.Pipeline.from_pretrained("sculptors-community/Pixal3D", dtype="auto" if device == "cuda" else torch.float32)
 image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
 if image.mode != "RGBA":
     pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")

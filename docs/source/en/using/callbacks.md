@@ -30,7 +30,7 @@ import PIL.Image
 import torch
 import sculptors as sc
 
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")
 pipe.enable_model_cpu_offload("cuda")
 
 def progress(pipe, stage, step, timestep, callback_kwargs):

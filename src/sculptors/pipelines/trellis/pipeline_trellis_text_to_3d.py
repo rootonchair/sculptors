@@ -322,7 +322,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         >>> import torch
         >>> import sculptors as sc
 
-        >>> pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS-text-xlarge").to("cuda")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS-text-xlarge").to("cuda")
         >>> mesh = pipe(prompt="a chair looking like an avocado", generator=torch.Generator("cpu").manual_seed(1)).meshes[0]
         >>> sc.export_to_glb(mesh, "chair.glb")
         ```

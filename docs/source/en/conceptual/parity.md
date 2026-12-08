@@ -77,6 +77,8 @@ pytest -m parity
 | TRELLIS (text) | `SCULPTORS_TRELLIS_TEXT_PARITY_DIR` |
 | BiRefNet | `SCULPTORS_BIREFNET_PARITY_DIR` |
 
+The weights are loaded from the converted repositories, or from the folder a conversion script wrote when `SCULPTORS_TRIPOSG_PIPELINE`, `SCULPTORS_TRELLIS2_PIPELINE`, `SCULPTORS_PIXAL3D_PIPELINE` or `SCULPTORS_TRELLIS_TEXT_PIPELINE` names one.
+
 3. **Run.** A test whose fixtures or weights are absent is skipped, so a run with nothing skipped is a full comparison.
 
 `tests/parity/report_triposg.py` and `report_trellis2.py` print the measured differences as numbers, which is where the figures in this documentation come from.

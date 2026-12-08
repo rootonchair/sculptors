@@ -21,7 +21,7 @@ from sculptors.sparse.tensor import SparseTensor
 
 pytestmark = pytest.mark.parity
 FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_PIXAL3D_PARITY_DIR", "~/.cache/sculptors/parity/pixal3d"))
-SOURCE = os.environ.get("SCULPTORS_PIXAL3D_SOURCE", "TencentARC/Pixal3D")  # the original repo: Hub id or local folder
+PIPELINE = os.environ.get("SCULPTORS_PIXAL3D_PIPELINE", "sculptors-community/Pixal3D")  # a converted pipeline: a Hub id or a folder written by the conversion script
 CASES = range(5)
 
 
@@ -46,10 +46,7 @@ def load_meta() -> dict:
 
 
 def load_pipeline(meta: dict):
-    from sculptors.convert.pixal3d import convert_pixal3d
-
-    folder = convert_pixal3d(SOURCE, naf_checkpoint=os.environ.get("SCULPTORS_NAF_CHECKPOINT"))
-    pipe = sc.Pipeline.from_pretrained(folder, dtype="auto" if meta["dtype"] == "native" else torch.float32)
+    pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype="auto" if meta["dtype"] == "native" else torch.float32)
     pipe.enable_model_cpu_offload(meta["device"])
     return pipe
 

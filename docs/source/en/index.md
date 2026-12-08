@@ -23,7 +23,7 @@ A model is listed here only when a parity test compares it, stage by stage, with
 
 [BiRefNet](api/models/birefnet) ([paper](https://huggingface.co/papers/2401.03407), MIT) is supported as the optional `background_remover` component of the image-to-3D pipelines.
 
-The weights are the original authors'. On the first load they are downloaded from the repository above and converted to the sculptors layout on your machine; no converted weights are hosted yet. See [Loading pipelines](using/loading).
+The weights are the original authors'. Pipelines load them from converted copies in the `sculptors-community` organisation on the Hub, which are private for now, or from a folder you convert yourself with a script in `scripts/`. See [Loading pipelines](using/loading).
 
 ## Where to go next
 

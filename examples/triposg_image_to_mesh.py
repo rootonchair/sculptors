@@ -2,7 +2,7 @@
 
     python examples/triposg_image_to_mesh.py object.png out.glb --resolution 256 --steps 50
 
-The first run downloads the original weights (about 8 GB) and converts them.
+The first run downloads the converted weights (about 8 GB).
 An image with an alpha channel is used as a cut-out. For any other image the
 background is removed with BiRefNet (another 0.4 GB on first use).
 """
@@ -25,7 +25,7 @@ parser.add_argument("--faces", type=int, default=0, help="retopologize to this m
 args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype="auto" if device == "cuda" else torch.float32).to(device)
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG", dtype="auto" if device == "cuda" else torch.float32).to(device)
 
 image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
 if image.mode != "RGBA":

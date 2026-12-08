@@ -34,12 +34,17 @@ import torch
 
 from ..configuration_utils import ConfigMixin
 from ..utils.outputs import BaseOutput  # noqa: F401
-from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_repo
+from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, ORIGINAL_REPOS, library_version, resolve_repo
 
 
-def _read_index(root: str) -> Dict[str, Any]:
+def _read_index(root: str, repo: Optional[str] = None) -> Dict[str, Any]:
     path = os.path.join(root, INDEX_NAME)
     if not os.path.isfile(path):
+        hint = ORIGINAL_REPOS.get(str(repo).lower())
+        if hint:  # a model's original repository: say where its converted copy and its conversion script are
+            raise FileNotFoundError(
+                f"{str(repo)!r} is the original repository of the model, not a sculptors pipeline: load {hint[0]!r}, or convert "
+                f"the original with scripts/{hint[1]} of the sculptors repository and load the folder it writes")
         raise FileNotFoundError(f"{INDEX_NAME} not found in {root!r}: not a sculptors pipeline repo")
     with open(path) as f:
         return json.load(f)
@@ -193,15 +198,13 @@ class Pipeline(ConfigMixin):
         specific class it loads only the components that class declares, so a repository holding several stages can
         be loaded partly.
 
-        When `pretrained_model_name_or_path` is the id of an original repository for which sculptors has a converter (for example
-        `"microsoft/TRELLIS.2-4B"`), the original weights are downloaded and converted on the first load, into
-        `~/.cache/sculptors` or the folder named by the `SCULPTORS_CACHE` environment variable. Later loads read the
-        converted folder.
+        The repository must be in the sculptors layout. A model's original repository is not: convert it once
+        with the matching script in `scripts/` of the sculptors repository, or load a repository that was
+        converted already, as in 🤗 Diffusers.
 
         Args:
             pretrained_model_name_or_path (`str` or `os.PathLike`):
-                A local pipeline folder, the id of a Hub repository in the sculptors layout, or the id of an
-                original repository that has a converter.
+                A local pipeline folder, or the id of a Hub repository in the sculptors layout.
             dtype (`torch.dtype` or `str`, *optional*, defaults to `"auto"`):
                 The precision to cast the models to. `"auto"` is the precision the authors run the model in: each
                 model in the precision its config records, the image encoder in the one the pipeline's index
@@ -238,24 +241,18 @@ class Pipeline(ConfigMixin):
         >>> import sculptors as sc
 
         >>> # The class is read from the repository.
-        >>> pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG", dtype=torch.float16).to("cuda")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG", dtype=torch.float16).to("cuda")
 
         >>> # The precision the weights were released for, and a component shared with another pipeline.
         >>> pipe = sc.Trellis2Pipeline.from_pretrained(
-        ...     "microsoft/TRELLIS.2-4B", dtype="auto", background_remover=pipe.background_remover
+        ...     "sculptors-community/TRELLIS.2-4B", dtype="auto", background_remover=pipe.background_remover
         ... )
         ```
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         repo = pretrained_model_name_or_path
-        if not os.path.isdir(os.fspath(repo)):
-            from ..convert import find_converter
-
-            converter = find_converter(repo)
-            if converter is not None:  # original-format weights: convert once, then load the result
-                repo = converter(repo, **hub_kwargs)
         root = resolve_repo(repo, allow_patterns=[INDEX_NAME], **hub_kwargs)
-        index = _read_index(root)
+        index = _read_index(root, repo)
         if cls is Pipeline:
             cls = _resolve_class(index["_class_name"])[1]
         declared: Dict[str, Optional[str]] = index.get("components", {})
@@ -432,7 +429,7 @@ class Pipeline(ConfigMixin):
         Examples:
 
         ```py
-        >>> pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto")
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B", dtype="auto")
         >>> pipe.enable_model_cpu_offload("cuda")
         ```
         """

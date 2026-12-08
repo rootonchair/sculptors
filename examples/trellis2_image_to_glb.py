@@ -2,8 +2,8 @@
 
     python examples/trellis2_image_to_glb.py photo.jpg out.glb --faces 200000 --texture 2048
 
-The first run downloads the original weights (15 GB, plus DINOv3: a gated repo your Hugging Face
-account needs access to) and converts them. An image with an alpha channel is used as a cut-out.
+The first run downloads the converted weights (14 GB, plus DINOv3: a gated repo your Hugging Face
+account needs access to). An image with an alpha channel is used as a cut-out.
 For any other image the background is removed with BiRefNet (another 0.4 GB on first use).
 Measured on a CUDA GPU, where generating peaks at 3-9 GB; not run end to end on other devices.
 ``pip install -e ".[mesh,transformers]"`` for the simplifier and the image encoder.
@@ -28,7 +28,7 @@ args = parser.parse_args()
 
 device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 # the released half-precision mix on CUDA; float32 elsewhere
-pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS.2-4B", dtype="auto" if device == "cuda" else torch.float32)
+pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B", dtype="auto" if device == "cuda" else torch.float32)
 image = PIL.Image.open(args.image)  # keeps an alpha channel: sc.load_image would drop it
 if image.mode != "RGBA":
     pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")
