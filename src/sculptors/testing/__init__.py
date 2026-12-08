@@ -25,7 +25,7 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
     the stage plumbing, not to judge quality. ``background_remover=True`` adds
     the optional matting component (also random).
     """
-    from ..processors import ImageProcessor
+    from ..image_processor import ImageProcessor
     from ..schedulers import FlowMatchEulerScheduler
 
     torch.manual_seed(seed)

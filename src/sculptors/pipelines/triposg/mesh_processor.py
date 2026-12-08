@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...processors.sdf_mesh_processing import SDFMeshProcessor
+from ...mesh_processor import SDFMeshProcessor
 
 
 class TripoSGMeshProcessor(SDFMeshProcessor):

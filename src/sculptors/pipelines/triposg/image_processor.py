@@ -16,7 +16,7 @@ import torch
 import torch.nn.functional as F
 
 from ...configuration_utils import register_to_config
-from ...processors.image_processing import ImageInput, ImageProcessor
+from ...image_processor import ImageInput, ImageProcessor
 
 
 class TripoSGImageProcessor(ImageProcessor):

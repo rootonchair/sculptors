@@ -9,7 +9,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
-from ..configuration_utils import register_to_config
+from .configuration_utils import register_to_config
 from .processing_utils import BatchFeature, ProcessorMixin
 
 ImageInput = Union[PIL.Image.Image, np.ndarray, torch.Tensor]

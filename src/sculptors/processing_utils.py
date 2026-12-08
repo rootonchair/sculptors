@@ -6,8 +6,8 @@ import json
 import os
 from typing import Optional
 
-from ..configuration_utils import ConfigMixin
-from ..utils.hub_utils import HUB_KWARGS, resolve_repo
+from .configuration_utils import ConfigMixin
+from .utils.hub_utils import HUB_KWARGS, resolve_repo
 
 
 class BatchFeature(dict):

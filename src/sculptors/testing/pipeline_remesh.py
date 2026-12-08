@@ -6,7 +6,7 @@ from typing import List, Optional, Union
 
 from ..pipelines.outputs import MeshOutput
 from ..pipelines.pipeline_utils import MeshToMeshPipeline
-from ..processors.mesh_processing import MeshProcessor
+from ..mesh_processor import MeshProcessor
 from ..utils.mesh import Mesh
 
 

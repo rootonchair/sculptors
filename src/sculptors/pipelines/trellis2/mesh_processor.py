@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...processors.dual_grid_mesh_processing import DualGridMeshProcessor
+from ...mesh_processor import DualGridMeshProcessor
 
 
 class Trellis2MeshProcessor(DualGridMeshProcessor):

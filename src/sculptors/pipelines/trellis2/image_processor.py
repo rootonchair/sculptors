@@ -15,8 +15,8 @@ import PIL.Image
 import torch
 
 from ...configuration_utils import register_to_config
-from ...processors.image_processing import ImageInput, ImageProcessor
-from ...processors.processing_utils import BatchFeature
+from ...image_processor import ImageInput, ImageProcessor
+from ...processing_utils import BatchFeature
 
 
 class Trellis2ImageProcessor(ImageProcessor):
