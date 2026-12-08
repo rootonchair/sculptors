@@ -33,6 +33,10 @@ The face count is a target. It conditions the model and bounds the final simplif
 
 `quad_ratio` is the share of triangles that should pair into quads; the original's default is 0.95. The original can also take the ratio of the input mesh, measured with meshiki; that is not ported, so pass a value.
 
+### Precision
+
+By default the pipeline runs as the original's `inference.py` does: float32 weights, networks under float16 autocast. On CUDA its samplings then land as close to the original's as two runs of the original land to each other (about 1e-3). For full float32, load with `dtype=torch.float32`, or set `pipe.autocast_dtype = None`.
+
 ### Where time goes
 
 On a 512^3 grid the geometry runs on the CPU and takes about as long as the networks: around 10 s of preprocessing (voxels, the signed distance band, splitting the input's long edges) and 30 s of reconstruction, most of it the constrained edge collapse. The collapse is a Python port of TriFlow's fork of pyfqmr and gives the same result; when the compiled fork is installed it is used instead:

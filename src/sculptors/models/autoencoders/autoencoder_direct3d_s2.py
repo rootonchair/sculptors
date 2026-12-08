@@ -41,12 +41,27 @@ class _TorchsparseConv3d(nn.Module):
 
     def forward(self, x: SparseTensor) -> SparseTensor:
         kernel = self.conv.kernel
-        if self.kernel_size == 1:
-            return x.replace(x.feats @ kernel + self.conv.bias)
-        k = self.kernel_size
-        # torchsparse counts the offsets x fastest, ``sparse_conv3d`` z fastest
-        weight = kernel.reshape(k, k, k, *kernel.shape[1:]).permute(2, 1, 0, 3, 4).reshape(kernel.shape)
-        return sparse_ops.sparse_conv3d(x, weight, self.conv.bias, k)
+        # torchsparse has no autocast rule: it computes in float16 when the input or the kernel is, and returns the
+        # kernel's dtype. Under float16 autocast, or for float16 input, the same here: inputs and the sum rounded
+        # through float16, the result in the kernel's dtype.
+        half = x.feats.dtype == torch.float16 or kernel.dtype == torch.float16 or (
+            torch.is_autocast_enabled(x.device.type) and torch.get_autocast_dtype(x.device.type) == torch.float16)
+        dtype = kernel.dtype
+        feats = x.feats.half().to(dtype) if half else x.feats.to(dtype)
+        if half:
+            kernel = kernel.half().to(dtype)
+        with torch.autocast(x.device.type, enabled=False):
+            if self.kernel_size == 1:
+                out = feats @ kernel
+            else:
+                k = self.kernel_size
+                # torchsparse counts the offsets x fastest, ``sparse_conv3d`` z fastest
+                weight = kernel.reshape(k, k, k, *kernel.shape[1:]).permute(2, 1, 0, 3, 4).reshape(kernel.shape)
+                out = sparse_ops.sparse_conv3d(x.replace(feats), weight, None, k).feats
+            if half:
+                out = out.half().to(dtype)
+        return x.replace(out + self.conv.bias) if self.kernel_size == 1 else \
+            SparseTensor(x.coords, out + self.conv.bias, x.resolution, x.batch_size, x._cache)
 
 
 def _silu() -> SparseActivation:

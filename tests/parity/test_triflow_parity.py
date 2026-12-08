@@ -27,15 +27,21 @@ FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_TRIFLOW_PARITY_DIR", "~/
 PIPELINE = os.environ.get("SCULPTORS_TRIFLOW_PIPELINE", "sculptors-community/TriFlow")  # a Hub id or a converted folder
 REFERENCE = os.environ.get("SCULPTORS_TRIFLOW_REFERENCE", "~/workspace/3d_refs/triflow")  # for the input meshes
 CASES = range(5)
+# The final collapse runs on the dense meshes, 1.3M and 2M faces for the sphere and the cylinder: about a minute each
+# with the Python port. Those two run with SCULPTORS_TRIFLOW_PARITY_FULL=1.
+FULL = os.environ.get("SCULPTORS_TRIFLOW_PARITY_FULL") == "1"
+LARGE_CASES = (2, 3)
 TOLERANCES = {
-    # Measured on the 5 cases against fixtures from an RTX PRO 6000, sculptors in float32 on an Apple GPU, with
-    # margin. "own": the original's own two sampling loops; "field_median", "field_over": per-voxel field error in
-    # voxels (median, and share above half a voxel, which sits on voxels between two vertices).
-    # float32: call 3-6e-6, early <6e-7, final 3e-6 to 5e-5, encoder 4e-4, field median <0.021, over 1.2%.
-    "float32": dict(call=2e-5, early=2e-6, final=2e-4, own=1e-5, sdf_latent=1e-3, field_median=0.05, field_over=0.02, raw=1e-3),
-    # fp16 (the original's autocast; sculptors stays in float32): call 1.4-2.6e-3, early <5.2e-4, final 2e-3 to 1.5e-2
-    # (its own loops 1.2e-3 apart), encoder 3.8e-4, field median <0.007, over 0.16%.
-    "fp16": dict(call=5e-3, early=1e-3, final=3e-2, own=3e-3, sdf_latent=1e-3, field_median=0.02, field_over=0.005, raw=1e-2),
+    # Measured on the 5 cases on the RTX PRO 6000 the fixtures were made on, with margin. Each fixture set is checked
+    # with the pipeline in the same precision: float32, or the original's default (float32 weights, fp16 autocast).
+    # "own": the original's own two sampling loops. "field_median", "field_over": per-voxel field error in voxels
+    # (median, and share above half a voxel; those sit on voxels between two vertices).
+    # float32: encoder 3.6-4.0e-4, call 1.0-1.7e-6, early <9e-8, final 3e-7 to 3.9e-6 (own 2.8e-6),
+    # field median <0.009, over <0.6%.
+    "float32": dict(call=5e-6, early=3e-7, final=1e-5, own=1e-5, sdf_latent=1e-3, field_median=0.02, field_over=0.012, raw=1e-3),
+    # fp16 autocast: encoder 3.5-4.2e-4, call 1.0-1.2e-3, early <4.7e-4, final 1.1-1.9e-3 (own 0.7-1.2e-3),
+    # field median <0.005, over <0.16%.
+    "fp16": dict(call=3e-3, early=1e-3, final=5e-3, own=3e-3, sdf_latent=1e-3, field_median=0.01, field_over=0.004, raw=1e-2),
 }
 
 
@@ -59,9 +65,9 @@ def meta():
 
 
 @pytest.fixture(scope="module")
-def pipe():
-    try:
-        pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype=torch.float32)
+def pipe(meta):
+    try:  # "auto" is the original's default: float32 weights under fp16 autocast
+        pipe = sc.Pipeline.from_pretrained(PIPELINE, dtype=torch.float32 if meta[0]["precision"] == "float32" else "auto")
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"TriFlow weights not available: {e}")
     device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
@@ -82,7 +88,14 @@ def tol(meta):
     return TOLERANCES[meta[0]["precision"]]
 
 
-def test_voxelization(case):
+@pytest.fixture(scope="module")
+def geometry(meta):
+    """The geometry does not depend on the precision of the networks: checked once, on the float32 fixtures."""
+    if meta[0]["precision"] != "float32":
+        pytest.skip("geometry is checked on the float32 fixtures")
+
+
+def test_voxelization(case, geometry):
     """``voxelize_surface`` finds the voxels Open3D finds, as the original's ``get_precise_occupancy``."""
     _, ref = case
     v, f = ref["collapsed_vertices"], ref["collapsed_faces"]
@@ -91,7 +104,7 @@ def test_voxelization(case):
     assert keyset(ref["occ_fine"]) == keyset(ref["open3d_fine"]) and keyset(ref["occ_coarse"]) == keyset(ref["open3d_coarse"])
 
 
-def test_signed_distance_band(case):
+def test_signed_distance_band(case, geometry):
     """The band's distances against trimesh's on a sample, to half precision; signs agree."""
     _, ref = case
     ours = ref["sdf_coarse2fine"].reshape(-1)[ref["sdf_sample_index"]].double() * 512
@@ -158,7 +171,7 @@ def test_field_decoder(pipe, case, tol):
     assert err.median() < tol["field_median"] and (err > 0.5).double().mean() < tol["field_over"]
 
 
-def test_reconstruction_steps(case):
+def test_reconstruction_steps(case, geometry):
     _, ref = case
     coords, field = ref["field_coords"].numpy(), ref["field"].numpy()
     centres = coords.astype(float) + 0.5
@@ -171,7 +184,7 @@ def test_reconstruction_steps(case):
     assert (groups == ref["watershed_groups"].numpy()).mean() > 0.999
 
 
-def test_reconstruction(case):
+def test_reconstruction(case, geometry, request):
     """The whole of ``topology_flow2mesh_QEM`` on the original's dense mesh and field.
 
     The constrained collapse turns rounding into different choices: TriFlow's own compiled fork, built on another
@@ -180,6 +193,8 @@ def test_reconstruction(case):
     fork's own spread. Measured on the 5 cases: face counts within 0.6%, surfaces within 0.016 voxel on average and
     0.64 at most, vertices 0.3 to 1.0 voxel apart."""
     info, ref = case
+    if request.node.callspec.params["case"] in LARGE_CASES and not FULL:
+        pytest.skip("a dense mesh of more than a million faces: set SCULPTORS_TRIFLOW_PARITY_FULL=1")
     shape = TriFlowShape(torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0), ref["dense_vertices"].numpy(),
                          ref["dense_faces"].numpy(), torch.zeros(3), 1.0, 512)
     v, f = sc.TriFlowMeshProcessor().field_to_mesh(shape, ref["field_coords"].numpy(), ref["field"].numpy() * 512,

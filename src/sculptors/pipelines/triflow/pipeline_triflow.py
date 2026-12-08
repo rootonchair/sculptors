@@ -11,6 +11,7 @@ The weights are released under the Automotive Development Public Non-Commercial 
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Union
 
@@ -70,6 +71,10 @@ class TriFlowPipeline(MeshToMeshPipeline):
             The flow transformer that samples the latent of the field.
         scheduler ([`FlowMatchEulerScheduler`]):
             The scheduler used with `transformer`.
+
+    Precision: as the original's `inference.py`, the networks keep float32 weights and run under float16
+    autocast; `autocast_dtype` holds that dtype. `from_pretrained(dtype="auto")`, the default, keeps it;
+    `from_pretrained(dtype=torch.float32)` runs in float32 (`autocast_dtype = None`). It can also be set directly.
     """
 
     output_types = ("mesh", "field", "latent")
@@ -79,6 +84,16 @@ class TriFlowPipeline(MeshToMeshPipeline):
         super().__init__()
         self.register_modules(sdf_vae=sdf_vae, nvf_vae=nvf_vae, transformer=transformer, scheduler=scheduler)
         self.mesh_processor = TriFlowMeshProcessor()  # preprocessing and reconstruction; built here, not loaded
+        self.autocast_dtype: Optional[torch.dtype] = torch.float16  # the original's mixed precision
+
+    def _loaded_with_dtype(self, dtype) -> None:
+        self.autocast_dtype = torch.float16 if dtype == "auto" else None
+
+    def _autocast(self):
+        """The precision the networks run in: autocast to `autocast_dtype`, or nothing when it is `None`."""
+        if self.autocast_dtype is None:
+            return contextlib.nullcontext()
+        return torch.autocast(self.device.type, dtype=self.autocast_dtype)
 
     @torch.no_grad()
     def encode_shape(self, sdf: SparseTensor) -> SparseTensor:
@@ -92,8 +107,9 @@ class TriFlowPipeline(MeshToMeshPipeline):
         Returns:
             [`SparseTensor`]: The mean of the posterior on the 64^3 grid.
         """
-        with self.on_device(self.sdf_vae) as vae:
-            return vae.encode(sdf.to(self.device)).latents
+        with self.on_device(self.sdf_vae) as vae, self._autocast():
+            latents = vae.encode(sdf.to(self.device)).latents
+        return latents.replace(latents.feats.float())
 
     @torch.no_grad()
     def sample_field_latent(self, shape_latents: SparseTensor, voxel_coords: torch.Tensor, face_count: torch.Tensor,
@@ -144,7 +160,8 @@ class TriFlowPipeline(MeshToMeshPipeline):
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="field")):
                 if exact:
                     t = torch.tensor([1000 * sigmas[i]], device=device, dtype=torch.float32)
-                pred = model(x, t.reshape(-1), shape_latents, face_count, quad_ratio, return_dict=False)[0].feats
+                with self._autocast():
+                    pred = model(x, t.reshape(-1), shape_latents, face_count, quad_ratio, return_dict=False)[0].feats.float()
                 values = x.feats - (sigmas[i] - sigmas[i + 1]) * pred if exact else self.scheduler.step(pred, t, x.feats).prev_sample
                 x = x.replace(values)
                 if callback_on_step_end is not None:
@@ -166,7 +183,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
             [`SparseTensor`]: On `voxel_coords`, the offset from each voxel's centre to its nearest vertex, in units
             of the grid's side.
         """
-        with self.on_device(self.nvf_vae) as vae:
+        with self.on_device(self.nvf_vae) as vae, self._autocast():
             decoded = vae.decode(latents.to(self.device), voxel_coords.to(self.device)).sample
         feats = decoded.feats.float()
         direction = torch.nn.functional.normalize(feats[:, :3], dim=-1)

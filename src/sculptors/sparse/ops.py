@@ -76,7 +76,7 @@ def _sparse_conv3d_reference(
     for idx, w in zip(x._cache[cache_key], weight):
         rows = (idx >= 0).nonzero().squeeze(1)
         if rows.numel():
-            out.index_add_(0, rows, x.feats[idx[rows].long()] @ w)
+            out.index_add_(0, rows, (x.feats[idx[rows].long()] @ w).to(out.dtype))  # autocast makes the product half
     if bias is not None:
         out = out + bias
     return SparseTensor(out_coords, out, out_res, x.batch_size, out_cache)

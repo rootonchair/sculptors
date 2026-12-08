@@ -344,7 +344,12 @@ class Pipeline(ConfigMixin):
         pipe = cls(**components)
         pipe._provenance = {"repo": os.fspath(repo), "pipeline": cls.__name__, "sculptors_version": library_version()}
         pipe._released_dtype = index.get("_dtype")  # kept so that save_pretrained writes it back
+        pipe._loaded_with_dtype(dtype)
         return pipe
+
+    def _loaded_with_dtype(self, dtype: Union[torch.dtype, str, None]) -> None:
+        """Called by `from_pretrained` with its `dtype`, after the components are cast. A pipeline whose precision
+        is more than the dtype of its weights (such as autocast) sets it up here."""
 
     def save_pretrained(self, save_directory: str, index_class: Optional[str] = None) -> None:
         """
