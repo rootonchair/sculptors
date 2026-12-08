@@ -28,7 +28,7 @@ from ...utils.mesh import Mesh
 from ...utils.torch_utils import randn_tensor
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
-from .mesh_processing_pixal3d import Pixal3DMeshProcessor
+from .mesh_processor import Pixal3DMeshProcessor
 
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 

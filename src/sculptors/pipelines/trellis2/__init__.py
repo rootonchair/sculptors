@@ -1,3 +1,3 @@
-from .image_processing_trellis2 import Trellis2ImageProcessor
-from .mesh_processing_trellis2 import Trellis2MeshProcessor
+from .image_processor import Trellis2ImageProcessor
+from .mesh_processor import Trellis2MeshProcessor
 from .pipeline_trellis2 import Trellis2Pipeline

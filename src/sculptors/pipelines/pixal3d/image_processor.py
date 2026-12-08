@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Sequence
 
 from ...configuration_utils import register_to_config
-from ..trellis2.image_processing_trellis2 import Trellis2ImageProcessor
+from ..trellis2.image_processor import Trellis2ImageProcessor
 
 
 class Pixal3DImageProcessor(Trellis2ImageProcessor):

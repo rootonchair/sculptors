@@ -25,7 +25,7 @@ from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
 from ...schedulers import FlowMatchEulerScheduler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
-from .mesh_processing_trellis2 import Trellis2MeshProcessor
+from .mesh_processor import Trellis2MeshProcessor
 
 SIGMA_MIN = 1e-5  # of the original's flow: x_t = (1 - t) x_0 + (sigma_min + (1 - sigma_min) t) noise
 

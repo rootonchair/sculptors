@@ -23,7 +23,7 @@ from ...utils.sdf import SDFGrid
 from ...utils.torch_utils import randn_tensor
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, Pipeline, per_stage
-from .mesh_processing_triposg import TripoSGMeshProcessor
+from .mesh_processor import TripoSGMeshProcessor
 
 Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
 

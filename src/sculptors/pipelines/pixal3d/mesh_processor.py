@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from ..trellis2.mesh_processing_trellis2 import Trellis2MeshProcessor
+from ..trellis2.mesh_processor import Trellis2MeshProcessor
 
 
 class Pixal3DMeshProcessor(Trellis2MeshProcessor):
