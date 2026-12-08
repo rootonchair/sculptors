@@ -1,6 +1,6 @@
 ---
 name: port-model
-description: Rules for porting a new 3D model into sculptors (reference repo, precision, parity tests, cluster runs). Load before starting or continuing any model port.
+description: Rules for porting a new 3D model into sculptors (reference repo, precision, parity tests, where to run them). Load before starting or continuing any model port.
 ---
 
 # Porting a model to sculptors
@@ -17,7 +17,6 @@ Rules for every port of a new model. They come from the TriFlow port (December 2
   that imports it. Replace its steps with Open3D, trimesh, SciPy or our own code, and say so in the docs.
 - A model's licence does not block a port: re-implement in sculptors' style (as diffusers does) and state the
   weights' licence in the docs and the README table.
-
 - Look for what already exists before building anything: downloaded weights, sources, a built reference environment,
   stubs and launch scripts from earlier work on the same model, on the GPU machine as well as here. Reuse them.
 
@@ -43,8 +42,8 @@ Rules for every port of a new model. They come from the TriFlow port (December 2
 - Tolerances are measured values with a margin, recorded in the test's docstring, per precision.
 
 ## Where to run what
-- Unit tests run locally. Parity runs on the cluster GPU the fixtures were made on (CUDA), never on the Mac:
-  Apple-GPU rounding and backend bugs would mix into the numbers being judged.
+- Unit tests run locally. Parity runs on the GPU the fixtures were made on (CUDA), never on the Mac: Apple-GPU
+  rounding and backend bugs would mix into the numbers being judged.
 - Dry-run the reference fixture script on one input (one precision, a few steps) before the full job: imports,
   config paths, submodules, backend variables and dtypes fail in the first minute, not after a 20-minute queue.
 - To find a failure, run the one failing test or a short script on the stored fixtures, not the whole suite.
