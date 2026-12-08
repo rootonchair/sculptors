@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 *.glb
 build_docs*/
+Spec open-source 3D generation pipeline library*.md

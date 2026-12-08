@@ -4,7 +4,7 @@ One diffusers-style API for open 3D generation models, from `from_pretrained` to
 None of the models needs a compiled extension of its original repo: every sparse op and almost every mesh op has a pure PyTorch / NumPy / SciPy implementation. The exception is mesh simplification, done by `pyfqmr`, a base dependency with prebuilt wheels.
 The ported models load their image encoder through `transformers` (an extra).
 
-This is version 0.1: the library foundation from the spec (`Spec open-source 3D generation pipeline library-2.md`) and three ported generators: TripoSG, TRELLIS.2 and Pixal3D, plus BiRefNet for background removal.
+This is version 0.1: the library foundation and three ported generators: TripoSG, TRELLIS.2 and Pixal3D, plus BiRefNet for background removal.
 The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 
 Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quickstart](docs/source/en/quicktour.md); there are guides for each task, conceptual pages on the design and on how models are verified, and an API reference generated from the docstrings.
