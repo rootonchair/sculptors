@@ -13,7 +13,7 @@ of each flow model on stored noise, the latents early in and at the end of each 
 the mesh decoder's features and the extracted mesh. The noise is drawn the way ``pipeline.run(prompt, seed)``
 draws it, and the staged result is checked against that call.
 
-``--dtype native`` keeps the released half-precision blocks; ``float32`` casts the models up first.
+The models run in the precision they were released for, float16 blocks, as the original runs them.
 """
 
 import argparse
@@ -139,7 +139,6 @@ def main() -> None:
     parser.add_argument("--flexicubes", required=True, help="path to a clone of the FlexiCubes submodule")
     parser.add_argument("--out", default=os.path.expanduser("~/.cache/sculptors/parity/trellis_text"))
     parser.add_argument("--device", default="cuda")
-    parser.add_argument("--dtype", default="native", choices=["native", "float32"])
     parser.add_argument("--attention", default="pytorch", choices=["pytorch", "xformers"])
     parser.add_argument("--cases", type=int, default=len(PROMPTS))
     args = parser.parse_args()
@@ -170,9 +169,6 @@ def main() -> None:
         except Exception:  # noqa: BLE001 - a file of another repo, as in the original loader
             loaded[key] = trellis_models.from_pretrained(config["models"][key])
         loaded[key].eval().to(device)
-        if args.dtype == "float32":
-            loaded[key].convert_to_fp32()
-            loaded[key].dtype, loaded[key].use_fp16 = torch.float32, False
     pipe = TrellisTextTo3DPipeline(
         models=loaded,
         sparse_structure_sampler=getattr(samplers, config["sparse_structure_sampler"]["name"])(**config["sparse_structure_sampler"]["args"]),
@@ -238,7 +234,7 @@ def main() -> None:
             save_file({k: v.detach().cpu().contiguous() for k, v in out.items()}, os.path.join(args.out, f"case_{i}.safetensors"))
 
     meta = {
-        "repo": REPO, "prompts": PROMPTS[: args.cases], "device": device, "dtype": args.dtype, "attention": args.attention,
+        "repo": REPO, "prompts": PROMPTS[: args.cases], "device": device, "dtype": "native", "attention": args.attention,
         "early_steps": EARLY_STEPS, "timestep": TIMESTEP, "sampler": config["sparse_structure_sampler"]["params"],
         "torch": torch.__version__, "cases": report,
         "reference_commit": _commit(args.reference),
