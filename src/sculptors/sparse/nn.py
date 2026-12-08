@@ -55,13 +55,20 @@ class SparseGroupNorm(nn.Module):
     def forward(self, x: SparseTensor) -> SparseTensor:
         f = x.feats.float()
         n, c = f.shape
-        b = x.coords[:, 0].long()
         g = f.view(n, self.num_groups, c // self.num_groups)
-        counts = x.batch_counts().clamp(min=1).view(-1, 1).float() * (c // self.num_groups)
-        mean = torch.zeros(x.batch_size, self.num_groups, device=f.device).index_add_(0, b, g.sum(-1)) / counts
-        var = torch.zeros_like(mean).index_add_(0, b, ((g - mean[b][..., None]) ** 2).sum(-1)) / counts
-        g = (g - mean[b][..., None]) / torch.sqrt(var[b][..., None] + self.eps)
-        return x.replace((g.reshape(n, c) * self.weight + self.bias).to(x.dtype))
+        out = torch.empty_like(g)
+        # One sample at a time with plain reductions: index_add_ of millions of rows onto a few loses most of the
+        # sum on Apple GPUs (PyTorch 2.13), which turned the statistics of large inputs into NaN.
+        batch = x.coords[:, 0]
+        for b in range(x.batch_size):
+            rows = slice(None) if x.batch_size == 1 else (batch == b).nonzero().squeeze(1)
+            gb = g[rows]
+            if gb.shape[0] == 0:
+                continue
+            mean = gb.mean(dim=(0, 2), keepdim=True)
+            var = ((gb - mean) ** 2).mean(dim=(0, 2), keepdim=True)
+            out[rows] = (gb - mean) / torch.sqrt(var + self.eps)
+        return x.replace((out.reshape(n, c) * self.weight + self.bias).to(x.dtype))
 
 
 class SparseActivation(nn.Module):

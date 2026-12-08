@@ -21,7 +21,7 @@ from ...sparse.nn import SparseActivation, SparseGroupNorm
 from ...sparse.tensor import SparseTensor
 from ..modeling_outputs import DecoderOutput, EncoderOutput
 from ..modeling_utils import ModelMixin
-from ..transformers.transformer_trellis import absolute_position_embedding
+from ..transformers.transformer_trellis import absolute_position_embedding, downsample_mean
 from .autoencoder_trellis import _WindowBlock
 
 
@@ -54,7 +54,10 @@ def _silu() -> SparseActivation:
 
 
 class _DownBlock(nn.Module):
-    """Norm and SiLU, pool every 2^3 block of voxels onto one (a plain mean), then two convolutions with a skip."""
+    """Norm and SiLU, pool every 2^3 block of voxels onto one, then two convolutions with a skip.
+
+    The pooling is the original's ``scatter_reduce(..., reduce="mean")`` onto zeros, which counts the starting zero:
+    a block of ``n`` voxels gives their sum over ``n + 1``. The released weights were trained with it."""
 
     def __init__(self, channels: int, out_channels: int, num_groups: int = 32):
         super().__init__()
@@ -64,8 +67,8 @@ class _DownBlock(nn.Module):
         self.skip_connection = _TorchsparseConv3d(channels, out_channels, 1) if out_channels != channels else nn.Identity()
 
     def forward(self, x: SparseTensor) -> SparseTensor:
-        h = sparse_ops.sparse_downsample(self.act_layers(x), 2)
-        x = sparse_ops.sparse_downsample(x, 2)
+        h = downsample_mean(self.act_layers(x))[0]
+        x = downsample_mean(x)[0]
         h = self.out_layers(h)
         return h.replace(h.feats + self.skip_connection(x).feats)
 

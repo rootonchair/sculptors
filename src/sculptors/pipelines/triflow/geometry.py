@@ -39,10 +39,11 @@ def pack_mesh(vertices: np.ndarray, faces: np.ndarray) -> Tuple[np.ndarray, np.n
 
 
 class SurfaceIndex:
-    """Closest points of a triangle mesh, exact within a band around it.
+    """Exact closest points of a triangle mesh.
 
-    The triangles are sampled every ``spacing`` voxels; a query looks at the triangles of its ``k`` nearest samples
-    and keeps the closest point among them, which is exact whenever the closest triangle owns one of them."""
+    The triangles are sampled every ``spacing`` voxels, so every point of a triangle is within ``spacing`` of one of
+    its own samples, and a triangle at distance ``d`` owns a sample within ``d + spacing``. ``closest`` uses that
+    to know when the triangles of the nearest samples are enough."""
 
     def __init__(self, vertices: np.ndarray, faces: np.ndarray, spacing: float = 0.5):
         from scipy.spatial import cKDTree
@@ -54,31 +55,49 @@ class SurfaceIndex:
         self.tree = cKDTree(samples.numpy())
         self.spacing = spacing
 
-    def closest(self, points: np.ndarray, max_distance: float = np.inf, k: int = 8, chunk: int = 1 << 18
+    def _nearest_among(self, p: torch.Tensor, cand: torch.Tensor, valid: torch.Tensor):
+        """For queries ``p`` (S, 3) and candidate triangles ``cand`` (S, K) where ``valid``: the closest point,
+        its triangle and its distance."""
+        t = self.tri[cand]
+        q = closest_point_on_triangle(p[:, None, :], t[..., 0, :], t[..., 1, :], t[..., 2, :])
+        d = (q - p[:, None, :]).norm(dim=-1).masked_fill(~valid, float("inf"))
+        best, arg = d.min(1)
+        rows = torch.arange(len(arg))
+        return q[rows, arg], cand[rows, arg], best
+
+    def closest(self, points: np.ndarray, max_distance: float = np.inf, k: int = 16, budget: int = 1 << 22
                 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Closest points (M, 3), their triangles (M,) and distances (M,); beyond ``max_distance`` the distance is
-        ``inf`` and the triangle -1."""
+        ``inf`` and the triangle -1.
+
+        A query looks at the triangles of its ``k`` nearest samples. A triangle closer than the best one found has
+        a sample within that distance plus ``spacing``, so when the ``k``-th sample is farther than that the
+        answer is exact; the queries for which it is not are asked again with four times as many samples."""
         points = np.asarray(points, dtype=np.float64)
-        bound = max_distance + 2 * self.spacing if np.isfinite(max_distance) else np.inf
-        _, near = self.tree.query(points, k=k, distance_upper_bound=bound, workers=-1)
-        near = torch.as_tensor(near.reshape(len(points), k))
-        found = near < len(self.owner)
-        cand = self.owner[near.clamp(max=len(self.owner) - 1)]
+        bound = max_distance + self.spacing if np.isfinite(max_distance) else np.inf
         out = torch.zeros(len(points), 3, dtype=torch.float64)
         face = torch.full((len(points),), -1, dtype=torch.long)
         dist = torch.full((len(points),), float("inf"), dtype=torch.float64)
         p_all = torch.as_tensor(points)
-        for s in range(0, len(points), chunk):
-            p, c = p_all[s:s + chunk, None, :], cand[s:s + chunk]
-            t = self.tri[c]
-            q = closest_point_on_triangle(p, t[..., 0, :], t[..., 1, :], t[..., 2, :])
-            d = (q - p).norm(dim=-1).masked_fill(~found[s:s + chunk], float("inf"))
-            best, arg = d.min(1)
-            rows = torch.arange(len(arg))
-            ok = best <= max_distance
-            out[s:s + chunk] = q[rows, arg]
-            face[s:s + chunk] = torch.where(ok, c[rows, arg], torch.full_like(arg, -1))
-            dist[s:s + chunk] = torch.where(ok, best, torch.full_like(best, float("inf")))
+        rows = np.arange(len(points))
+        while len(rows):
+            k = min(k, len(self.owner))
+            sample_dist, near = self.tree.query(points[rows], k=k, distance_upper_bound=bound, workers=-1)
+            sample_dist = torch.as_tensor(sample_dist.reshape(len(rows), k))
+            near = torch.as_tensor(near.reshape(len(rows), k))
+            found = torch.isfinite(sample_dist)
+            cand = self.owner[near.clamp(max=len(self.owner) - 1)]
+            step = max(1, budget // k)
+            for s in range(0, len(rows), step):
+                r = torch.as_tensor(rows[s:s + step])
+                out[r], face[r], dist[r] = self._nearest_among(p_all[r], cand[s:s + step], found[s:s + step])
+            # still open: the k-th sample is close enough to hide a closer triangle
+            open_ = found[:, -1] & (sample_dist[:, -1] <= dist[torch.as_tensor(rows)] + self.spacing)
+            if k >= len(self.owner):
+                break
+            rows, k = rows[open_.numpy()], k * 4
+        far = ~(dist <= max_distance)
+        face[far], dist[far] = -1, float("inf")
         return out.numpy(), face.numpy(), dist.numpy()
 
     def signed_distance(self, points: np.ndarray, max_distance: float) -> np.ndarray:

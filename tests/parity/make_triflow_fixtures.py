@@ -106,16 +106,18 @@ def reference(output: str, precision: str) -> None:
     import pyfqmr_triflow
     import trimesh
     from accelerate import Accelerator
-    from hydra import compose, initialize
+    from hydra import compose, initialize_config_dir
     from hydra.utils import instantiate
 
     sys.path.insert(0, os.getcwd())
     from triflow.utils.nvv import filter_nvv_geodesic_fast, get_target_point_priority_watershed
+    from direct3d_s2.modules.sparse import SparseTensor as D3SparseTensor
     from triflow.utils.sampling import FlowEulerSampler
+    from triflow.utils.sparse_voxel import find_coords_indices
 
     with open(os.path.join(output, "inputs.json")) as f:
         inputs = json.load(f)
-    with initialize(version_base=None, config_path="configs"):
+    with initialize_config_dir(version_base=None, config_dir=os.path.abspath("configs")):  # the clone's, not this file's
         cfg = compose(config_name="trellis_slatflow_latent_512")
     models = {}
     for key, file in (("model", "flow_model"), ("sdf_vae", "sdf_vae"), ("nvv_vae", "nvv_vae")):
@@ -156,9 +158,12 @@ def reference(output: str, precision: str) -> None:
         # the networks, on the prepared inputs, as inference.py runs them
         occ_fine = torch.cat([torch.zeros(len(inp["occ_fine"]), 1, dtype=torch.int32), inp["occ_fine"]], 1).to(device)
         occ_coarse = torch.cat([torch.zeros(len(inp["occ_coarse"]), 1, dtype=torch.int32), inp["occ_coarse"]], 1).to(device)
-        data = {"occ_fine": occ_fine, "nvv_fine": torch.zeros(len(occ_fine), 3, dtype=torch.float16, device=device),
+        data = {"occ_fine": occ_fine, "nvv_fine": torch.zeros(len(occ_fine), 3, dtype=torch.float16 if precision == "fp16" else torch.float32, device=device),
                 "res_fine": torch.tensor([512], device=device), "occ_coarse": occ_coarse,
-                "sdf_coarse2fine": inp["sdf_coarse2fine"].to(device), "res_coarse": torch.tensor([64], device=device),
+                # half precision as the original stores it; without autocast the float32 layers need float32 values,
+                # which hold the same numbers (the scaling by 128 is exact either way)
+                "sdf_coarse2fine": inp["sdf_coarse2fine"].to(device, torch.float16 if precision == "fp16" else torch.float32),
+                "res_coarse": torch.tensor([64], device=device),
                 "face_count": torch.tensor([info["face_count"]], device=device),
                 "quad_ratio": torch.tensor([info["quad_ratio"]], device=device)}
         torch.manual_seed(SEED + case)
@@ -181,6 +186,10 @@ def reference(output: str, precision: str) -> None:
         recon = post_process(data, x)
         coords, nvv = recon["occ_fine"][:, 1:].cpu().numpy(), recon["nvv_fine"].cpu().numpy()
         out.update(field_coords=t(coords, torch.int32), field=t(nvv, torch.float64))
+        # the decoder's own output, before the direction is normalised: comparable without that amplification
+        with torch.no_grad(), accelerator.autocast():
+            raw = models["nvv_vae"].decoder(D3SparseTensor(coords=x.coords, feats=x.feats), fine_coords=data["occ_fine"])
+        out["field_raw"] = t(raw.feats[find_coords_indices(data["occ_fine"], raw.coords)], torch.float32)
 
         # topology_flow2mesh_QEM, step by step; the projection by trimesh in place of MeshLib's
         dense = trimesh.Trimesh(inp["dense_vertices"].numpy(), inp["dense_faces"].numpy(), process=False)
@@ -211,7 +220,7 @@ def reference(output: str, precision: str) -> None:
         info["precision"] = precision
     with open(os.path.join(output, "cases.json"), "w") as f:
         json.dump(inputs, f, indent=2)
-    print("wrote", output)
+    print("wrote", output, "- peak VRAM", torch.cuda.max_memory_allocated() // 2**20, "MiB")
 
 
 def main() -> None:

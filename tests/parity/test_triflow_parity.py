@@ -5,8 +5,7 @@ compared on its own, fed with the original's output of the stage before. The inp
 sculptors' own preprocessing: the original's is built on MeshLib, which is not used. Its voxels are checked
 against Open3D, as the original computes them, and its signed distances against trimesh.
 
-The tolerances below are provisional, set before the first run against fixtures: tighten them to what the first
-run measures, as the other parity tests record.
+Point SCULPTORS_TRIFLOW_PARITY_DIR at the float32 or the fp16 fixtures; the tolerances follow their precision.
 """
 
 import json
@@ -29,14 +28,19 @@ PIPELINE = os.environ.get("SCULPTORS_TRIFLOW_PIPELINE", "sculptors-community/Tri
 REFERENCE = os.environ.get("SCULPTORS_TRIFLOW_REFERENCE", "~/workspace/3d_refs/triflow")  # for the input meshes
 CASES = range(5)
 TOLERANCES = {
-    # one flow call; latents after 3 steps; at the end; SDF latent; decoded field
-    "float32": dict(call=1e-3, early=1e-3, final=5e-2, sdf_latent=1e-3, field=1e-3),
-    "fp16": dict(call=1e-2, early=1e-2, final=0.2, sdf_latent=1e-2, field=1e-2),
+    # Measured on the 5 cases against fixtures from an RTX PRO 6000, sculptors in float32 on an Apple GPU, with
+    # margin. "own": the original's own two sampling loops; "field_median", "field_over": per-voxel field error in
+    # voxels (median, and share above half a voxel, which sits on voxels between two vertices).
+    # float32: call 3-6e-6, early <6e-7, final 3e-6 to 5e-5, encoder 4e-4, field median <0.021, over 1.2%.
+    "float32": dict(call=2e-5, early=2e-6, final=2e-4, own=1e-5, sdf_latent=1e-3, field_median=0.05, field_over=0.02, raw=1e-3),
+    # fp16 (the original's autocast; sculptors stays in float32): call 1.4-2.6e-3, early <5.2e-4, final 2e-3 to 1.5e-2
+    # (its own loops 1.2e-3 apart), encoder 3.8e-4, field median <0.007, over 0.16%.
+    "fp16": dict(call=5e-3, early=1e-3, final=3e-2, own=3e-3, sdf_latent=1e-3, field_median=0.02, field_over=0.005, raw=1e-2),
 }
 
 
 def rel(a, b) -> float:
-    a, b = torch.as_tensor(a).double().cpu(), torch.as_tensor(b).double().cpu()
+    a, b = torch.as_tensor(a).cpu().double(), torch.as_tensor(b).cpu().double()
     return float((a - b).norm() / b.norm())
 
 
@@ -126,7 +130,7 @@ def test_flow_call(pipe, case, tol):
 
 def test_sampling(pipe, case, tol):
     info, ref = case
-    assert rel(ref["latents_final"], ref["latents_sampler"]) < 1e-6  # the fixture's loop is the original's sampler
+    assert rel(ref["latents_final"], ref["latents_sampler"]) < tol["own"]  # the fixture's loop is the original's sampler
     early = {}
 
     def grab(p, stage, step, t, kwargs):
@@ -145,8 +149,13 @@ def test_field_decoder(pipe, case, tol):
     _, ref = case
     z = sc.SparseTensor(ref["latent_coords"].to(pipe.device), ref["latents_final"].to(pipe.device), 64, 1)
     voxels = torch.cat([torch.zeros(len(ref["field_coords"]), 1, dtype=torch.int32), ref["field_coords"]], 1)
-    field = pipe.decode_field(z, voxels)
-    assert rel(field.feats, ref["field"]) < tol["field"]
+    if "field_raw" in ref:  # the decoder's output itself
+        raw = pipe.nvf_vae.decode(z, voxels.to(pipe.device)).sample.feats
+        assert rel(raw, ref["field_raw"]) < tol["raw"]  # not yet measured: the first fixtures had no raw output
+    # The field normalises the decoded direction. Between two vertices that direction is short, and tiny differences
+    # turn it towards the other vertex: compare per voxel, not by the norm of the whole field.
+    err = (pipe.decode_field(z, voxels).feats.cpu().double() - ref["field"]).norm(dim=1) * 512
+    assert err.median() < tol["field_median"] and (err > 0.5).double().mean() < tol["field_over"]
 
 
 def test_reconstruction_steps(case):
@@ -163,16 +172,24 @@ def test_reconstruction_steps(case):
 
 
 def test_reconstruction(case):
-    """The whole of ``topology_flow2mesh_QEM`` on the original's dense mesh and field: a mesh of about the same
-    faces on the same surface. A flipped group or collapse cascades, so it is compared on metrics."""
+    """The whole of ``topology_flow2mesh_QEM`` on the original's dense mesh and field.
+
+    The constrained collapse turns rounding into different choices: TriFlow's own compiled fork, built on another
+    machine, ends 0.5 to 1.4 voxels from the original's vertices on the same input. So the meshes are compared as
+    surfaces (each one's vertices on the other's triangles) and by face count, and the vertices only within the
+    fork's own spread. Measured on the 5 cases: face counts within 0.6%, surfaces within 0.016 voxel on average and
+    0.64 at most, vertices 0.3 to 1.0 voxel apart."""
     info, ref = case
     shape = TriFlowShape(torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0), ref["dense_vertices"].numpy(),
                          ref["dense_faces"].numpy(), torch.zeros(3), 1.0, 512)
     v, f = sc.TriFlowMeshProcessor().field_to_mesh(shape, ref["field_coords"].numpy(), ref["field"].numpy() * 512,
                                                    info["face_count"])
-    theirs = len(ref["final_faces"])
-    assert abs(len(f) - theirs) <= max(2, 0.02 * theirs)
+    fv, ff = ref["final_vertices"].numpy(), ref["final_faces"].numpy()
+    assert abs(len(f) - len(ff)) <= 0.02 * len(ff)
+    ours_on_theirs = SurfaceIndex(fv, ff, spacing=1.0).closest(v)[2]
+    theirs_on_ours = SurfaceIndex(v, f, spacing=1.0).closest(fv)[2]
+    assert ours_on_theirs.mean() < 0.05 and theirs_on_ours.mean() < 0.05
+    assert ours_on_theirs.max() < 1.0 and theirs_on_ours.max() < 1.0
     from scipy.spatial import cKDTree
-    d1 = cKDTree(ref["final_vertices"].numpy()).query(v)[0]
-    d2 = cKDTree(v).query(ref["final_vertices"].numpy())[0]
-    assert (d1.mean() + d2.mean()) / 2 < 0.5  # voxels
+    spread = (cKDTree(fv).query(v)[0].mean() + cKDTree(v).query(fv)[0].mean()) / 2
+    assert spread < 1.5  # voxels
