@@ -19,6 +19,8 @@ from .models import (
     TransformerOutput,
     UpsamplerOutput,
     Direct3DS2SparseVAE,
+    Hunyuan3DShapeVAE,
+    Hunyuan3DTransformer,
     NAFUpsampler,
     BiRefNet,
     Trellis2FlowTransformer,
@@ -32,6 +34,9 @@ from .models import (
     TripoSGVAE,
 )
 from .pipelines import (
+    Hunyuan3DImageProcessor,
+    Hunyuan3DMeshProcessor,
+    Hunyuan3DPipeline,
     ImageTo3DOutput,
     ImageTo3DPipeline,
     MeshTexturingPipeline,

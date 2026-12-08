@@ -1,0 +1,227 @@
+"""Hunyuan3D 2.1 shape: one image -> a mesh (no texture).
+
+Port of ``Hunyuan3DDiTFlowMatchingPipeline`` from https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 (``hy3dshape``).
+A DiT with mixture-of-experts layers denoises 4096 latent tokens conditioned on DINOv2-large image tokens; the
+shape VAE decodes the tokens to an occupancy field, which is sampled near its surface and turned into a mesh.
+
+The network, the scheduler and the preprocessing follow the original. Surface extraction is the library's own
+(``sample_field`` + surface nets): the original runs marching cubes on a dense 385^3 grid, so meshes agree in shape,
+not vertex for vertex. The weights are under the Tencent Hunyuan 3D 2.1 community licence, which does not apply in
+the European Union, the United Kingdom and South Korea.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, List, Optional, Sequence, Union
+
+import numpy as np
+import torch
+
+from ...geom.field import sample_field
+from ...utils.sdf import SDFGrid
+from ...utils.torch_utils import randn_tensor
+from ..outputs import ImageTo3DOutput
+from ..pipeline_utils import ImageTo3DPipeline, Pipeline, per_stage
+from .mesh_processor import Hunyuan3DMeshProcessor
+
+Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
+
+
+@dataclass
+class Hunyuan3DOutput(ImageTo3DOutput):
+    """
+    Output of [`Hunyuan3DPipeline`].
+
+    Args:
+        meshes (`List[Mesh]`, *optional*):
+            With `output_type="mesh"`: one [`Mesh`] per image, inside `[-1, 1]^3`, without texture.
+        latents (`torch.Tensor`, *optional*):
+            With `output_type="latent"`: the denoised latent tokens, of shape `(batch_size, 4096, 64)`.
+        sdfs (`List[SDFGrid]`, *optional*):
+            With `output_type="sdf"`: one sparse grid per image of the negated occupancy logits (negative inside),
+            holding the cells near the surface.
+    """
+
+    sdfs: Optional[List[SDFGrid]] = None
+
+
+class Hunyuan3DPipeline(ImageTo3DPipeline):
+    """
+    Pipeline for image-to-3D generation with the shape model of Hunyuan3D 2.1. It generates geometry, without
+    texture.
+
+    This pipeline inherits from [`ImageTo3DPipeline`]. Check [`Pipeline`] for the methods shared by all pipelines
+    (loading, saving, moving between devices).
+
+    Args:
+        image_processor ([`Hunyuan3DImageProcessor`]):
+            Recentres the object on white and prepares the image encoder's input.
+        image_encoder (`transformers.Dinov2Model`):
+            DINOv2-large. Its tokens, the class token included, condition the transformer.
+        transformer ([`Hunyuan3DTransformer`]):
+            The flow transformer that denoises the latent tokens.
+        vae ([`Hunyuan3DShapeVAE`]):
+            Decodes latent tokens to an occupancy field that can be queried at any point.
+        scheduler ([`FlowMatchEulerScheduler`]):
+            Kept for the pipeline layout; the sampling follows the original's schedule exactly (see `__call__`).
+        background_remover ([`BackgroundRemoverMixin`], *optional*):
+            Gives images without an alpha channel their object mask, for example [`BiRefNet`].
+    """
+
+    _optional_components = ("background_remover",)
+    output_types = ("mesh", "sdf", "latent")
+    stages = ("shape",)
+
+    def __init__(self, image_processor, image_encoder, transformer, vae, scheduler, background_remover=None):
+        super().__init__()
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
+                              scheduler=scheduler, background_remover=background_remover)
+        self.mesh_processor = Hunyuan3DMeshProcessor()
+
+    def remove_background(self, images: list) -> list:
+        """One mask per image from `background_remover` for images without a usable alpha channel, else `None`."""
+        masks = [None] * len(images)
+        if self.background_remover is None:
+            return masks
+        tensors = [self.image_processor.to_tensor(im) for im in images]
+        todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
+        if todo:
+            with self.on_device(self.background_remover) as remover:
+                for i, m in zip(todo, remover.predict_masks([tensors[i][0] for i in todo])):
+                    masks[i] = m
+        return masks
+
+    @torch.no_grad()
+    def encode_image(self, image) -> torch.Tensor:
+        """
+        The image tokens of one image or a batch: background removal, the processor, then DINOv2.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, 1370, 1024)`: DINOv2's `last_hidden_state`, class token first.
+        """
+        images = self.image_processor.as_list(image)
+        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        with self.on_device(self.image_encoder) as enc:
+            pixels = self.image_processor.encoder_input(inputs.pixel_values.to(self.device), enc.dtype)
+            out = enc(pixels)
+        return getattr(out, "last_hidden_state", out)
+
+    @torch.no_grad()
+    def decode_latents(self, latents: torch.Tensor, resolution: int = 384, bounds: Union[float, Sequence[float]] = 1.01,
+                       coarse_resolution: int = 48, query_chunk_size: int = 8000) -> List[SDFGrid]:
+        """
+        Decode latent tokens to grids of negated occupancy logits, sampled near the surface on the lattice of the
+        original's dense grid (`resolution + 1` points per axis over `bounds`).
+
+        Returns:
+            `List[SDFGrid]`: One sparse grid per shape, negative inside.
+        """
+        grids = []
+        with self.on_device(self.vae) as vae:
+            for b in range(latents.shape[0]):
+                tokens = vae.decode_latents(latents[b:b + 1].to(vae.device, vae.dtype))
+
+                def field(points: torch.Tensor) -> torch.Tensor:
+                    return -vae.query(tokens, points[None].to(vae.device), query_chunk_size)[0]
+
+                device = vae.device if vae.device.type == "cuda" else "cpu"
+                grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=device))
+        return grids
+
+    @torch.no_grad()
+    def __call__(
+        self,
+        image,
+        *,
+        num_inference_steps=50,
+        guidance_scale=5.0,
+        generator=None,
+        latents: Optional[torch.Tensor] = None,
+        resolution: int = 384,
+        bounds: Union[float, Sequence[float]] = 1.01,
+        output_type: str = "mesh",
+        face_count: Optional[int] = None,
+        return_dict: bool = True,
+        callback_on_step_end: Optional[Callback] = None,
+    ):
+        """
+        Generate a mesh from an image.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images of the object. A list is generated as one batch. The alpha channel of an RGBA
+                image is the object mask; other images get one from `background_remover` when the pipeline has one.
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
+                The number of transformer calls. As in the original, the schedule is `linspace(0, 1, steps)` with a
+                final 1 appended, so the last call takes no step.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 5.0):
+                The classifier-free guidance scale: `uncond + scale * (cond - uncond)`, with an all-zero image
+                embedding as the unconditional input. The original applies it for any scale of 0 or more; here, as
+                in the other pipelines, guidance is off at 1 and below.
+            generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
+                The source of the starting noise.
+            latents (`torch.Tensor`, *optional*):
+                Starting noise of shape `(batch_size, 4096, 64)`, used in place of `generator`.
+            resolution (`int`, *optional*, defaults to 384):
+                The cells per axis of the lattice the field is sampled on, the original's `octree_resolution`.
+            bounds (`float` or `Sequence[float]`, *optional*, defaults to 1.01):
+                The half extent of the sampled cube, the original's `box_v`.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                `"mesh"`, `"sdf"` (the grids before extraction) or `"latent"`.
+            face_count (`int`, *optional*):
+                Simplify each mesh to this many triangles. `None` keeps the extracted mesh.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return a [`~pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DOutput`] or a tuple.
+            callback_on_step_end (`Callable`, *optional*):
+                Called after every step as `callback_on_step_end(pipe, "shape", step, timestep, {"latents": ...})`;
+                it may return a dict with `latents` to replace them.
+
+        Returns:
+            [`~pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DOutput`] or `tuple`: With `return_dict=False`, the
+            tuple `(meshes, latents, sdfs)`.
+        """
+        if output_type not in self.output_types:
+            raise ValueError(f"unknown output_type {output_type!r}")
+        steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("shape", 50)
+        guidance_scale = per_stage(guidance_scale, self.stages, "guidance_scale").get("shape", 5.0)
+        if isinstance(latents, dict):
+            latents = per_stage(latents, self.stages, "latents").get("shape")
+        cond = self.encode_image(image)
+        batch, device = cond.shape[0], self.device
+        dtype = self.transformer.dtype
+        cond = cond.to(device, dtype)
+        guided = guidance_scale > 1
+        if guided:  # conditional first, then the all-zero unconditional embedding, as the original batches them
+            cond = torch.cat([cond, torch.zeros_like(cond)])
+        if latents is None:
+            latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
+        latents = latents.to(device, dtype)
+
+        # The original's schedule: sigmas = linspace(0, 1, steps) in float32, timesteps = sigmas * 1000, and a final
+        # sigma of 1 (noise at 0, data at 1). The model takes timestep / 1000 cast to the latents' dtype.
+        sigmas = torch.from_numpy(np.linspace(0, 1, steps)).to(torch.float32)
+        timesteps = sigmas * 1000
+        sigmas = torch.cat([sigmas, torch.ones(1)]).to(device)
+        with self.on_device(self.transformer) as model:
+            for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
+                x = torch.cat([latents] * 2) if guided else latents
+                timestep = torch.full((x.shape[0],), t, dtype=torch.float32, device=device).to(latents.dtype) / 1000
+                pred = model(x, timestep, cond, return_dict=False)[0]
+                if guided:
+                    cond_pred, uncond_pred = pred.chunk(2)
+                    pred = uncond_pred + guidance_scale * (cond_pred - uncond_pred)
+                latents = (latents.float() + (sigmas[i + 1] - sigmas[i]) * pred).to(pred.dtype)
+                if callback_on_step_end is not None:
+                    out = callback_on_step_end(self, "shape", i, torch.tensor(t), {"latents": latents}) or {}
+                    latents = out.get("latents", latents)
+        if output_type == "latent":
+            return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)
+
+        grids = self.decode_latents(latents, resolution, bounds)
+        results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
+        if output_type == "sdf":
+            return Hunyuan3DOutput(sdfs=results) if return_dict else (None, None, results)
+        for m in results:
+            m.metadata = self.provenance(resolution=resolution)
+        return Hunyuan3DOutput(meshes=results) if return_dict else (results, None, None)
