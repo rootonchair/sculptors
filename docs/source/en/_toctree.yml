@@ -58,6 +58,8 @@
       title: Pixal3D
     - local: api/pipelines/trellis
       title: TRELLIS
+    - local: api/pipelines/triflow
+      title: TriFlow
     title: Pipelines
   - sections:
     - local: api/models/overview
@@ -74,6 +76,10 @@
       title: TRELLIS flow transformers
     - local: api/models/trellis_mesh_decoder
       title: TrellisMeshDecoder
+    - local: api/models/triflow_transformer
+      title: TriFlowTransformer
+    - local: api/models/direct3d_s2_vae
+      title: Direct3DS2SparseVAE
     - local: api/models/naf_upsampler
       title: NAFUpsampler
     - local: api/models/birefnet

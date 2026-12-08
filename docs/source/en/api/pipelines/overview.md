@@ -15,6 +15,7 @@ Each pipeline also belongs to a task through one of the task classes below. A ta
 | [`Trellis2Pipeline`](trellis2) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
 | [`Pixal3DPipeline`](pixal3d) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
 | [`TrellisTextTo3DPipeline`](trellis) | `text-to-3d` | `structure`, `latent` | `"mesh"`, `"raw"`, `"latent"` | a list of prompts, one after another |
+| [`TriFlowPipeline`](triflow) | `mesh-to-mesh` | `field` | `"mesh"`, `"field"`, `"latent"` | a list of meshes, one after another |
 
 For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image-to-3D](../../using/image_to_3d).
 

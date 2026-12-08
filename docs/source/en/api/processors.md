@@ -134,6 +134,13 @@ crop = pipe.image_processor.prepare(image)   # a PIL image: the object on black
 
 [[autodoc]] TrellisMeshProcessor
 
+## TriFlowMeshProcessor
+
+[[autodoc]] TriFlowMeshProcessor
+    - preprocess
+    - postprocess
+    - field_to_mesh
+
 ## BatchFeature
 
 [[autodoc]] BatchFeature

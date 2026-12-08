@@ -14,6 +14,8 @@ All models inherit from [`ModelMixin`] and [`ConfigMixin`]. [`ModelMixin`] loads
 | [`TrellisStructureFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a dense latent grid |
 | [`TrellisLatentFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a latent on voxels, between pooling convolution blocks |
 | [`TrellisMeshDecoder`](trellis_mesh_decoder) | TRELLIS | A latent on voxels to FlexiCubes features on a four times finer grid |
+| [`TriFlowTransformer`](triflow_transformer) | TriFlow | Flow transformer over a latent on voxels, conditioned on a shape latent on voxels |
+| [`Direct3DS2SparseVAE`](direct3d_s2_vae) | TriFlow | Features on a fine voxel grid to and from a latent eight times coarser |
 | [`NAFUpsampler`](naf_upsampler) | Pixal3D | Image-guided upsampling of patch features |
 | [`BiRefNet`](birefnet) | any image-to-3D pipeline | Background removal |
 

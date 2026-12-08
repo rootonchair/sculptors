@@ -47,3 +47,7 @@ print(sc.geom.topology_report(low))
 [[autodoc]] geom.split_features
 
 [[autodoc]] geom.sample_field
+
+## Voxelization
+
+[[autodoc]] geom.voxelize_surface
