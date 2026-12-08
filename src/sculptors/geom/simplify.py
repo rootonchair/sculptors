@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import heapq
 import warnings
-from typing import Optional
+from typing import List, Optional, Sequence
 
 import numpy as np
 import torch
@@ -272,3 +272,13 @@ def decimate(mesh: Mesh, face_count: int, hard_budget: bool = False, backend: Op
             f"NumPy QEM stopped at {out.num_faces} faces (budget {face_count}); a hard budget needs meshoptimizer.", stacklevel=2
         )
     return out
+
+
+def build_lods(mesh: Mesh, ratios: Sequence[float] = (1.0, 0.5, 0.25, 0.125), hard_budget: bool = False) -> List[Mesh]:
+    """Level-of-detail chain: one mesh per ratio of the original face count, each decimated from the previous one."""
+    lods, current = [], mesh
+    for ratio in ratios:
+        target = max(4, int(round(mesh.num_faces * ratio)))
+        current = decimate(current, target, hard_budget=hard_budget) if target < current.num_faces else current
+        lods.append(current)
+    return lods

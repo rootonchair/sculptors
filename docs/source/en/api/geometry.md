@@ -16,6 +16,8 @@ print(sc.geom.topology_report(low))
 
 [[autodoc]] geom.cluster_decimate
 
+[[autodoc]] geom.build_lods
+
 ## Repair and inspection
 
 [[autodoc]] geom.watertight

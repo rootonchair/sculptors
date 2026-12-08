@@ -2,7 +2,7 @@
 
 __version__ = "0.1.0.dev0"
 
-from . import eval, geom, raster, sparse, stages  # noqa: A004
+from . import eval, geom, raster, sparse  # noqa: A004
 from .pipelines.pipeline_utils import Pipeline
 from .utils.outputs import BaseOutput
 from .sparse import SparseTensor

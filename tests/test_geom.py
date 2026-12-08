@@ -200,7 +200,7 @@ def test_evaluate_mesh(sphere):
 
 
 def test_build_lods(sphere):
-    lods = sc.stages.build_lods(sphere, (1.0, 0.5, 0.25))
+    lods = sc.geom.build_lods(sphere, (1.0, 0.5, 0.25))
     assert lods[0] is sphere
     assert [m.num_faces for m in lods] == sorted((m.num_faces for m in lods), reverse=True)
     assert lods[2].num_faces <= sphere.num_faces * 0.26
