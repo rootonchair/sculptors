@@ -36,7 +36,7 @@ Each pipeline's page reports its own results. In summary:
 | TripoSG | Single calls of the transformer and the VAE identical; final shapes 99.7–100% the same | Within the GPU's own noise; final shapes 99.7–99.9% the same |
 | TRELLIS.2 | Flow models and all samplings identical; float16 decoders within their rounding | Within the GPU's own noise |
 | Pixal3D | Conditioning, flow models and all samplings identical | Within the GPU's own noise |
-| TRELLIS (text) | Text tokens, the structure model, its sampling and the voxels identical; latent model and decoder within their rounding (0.07% and 0.26%); mesh extraction identical | not run: the original does not use it |
+| TRELLIS (text) | Text tokens, the structure model, its sampling and the voxels identical; latent model and decoder within their rounding (0.07% and 0.26%); mesh extraction identical | Within the GPU's own noise; decoder within 2e-4, mesh extraction identical |
 | BiRefNet | not run | Network within 1e-5; every mask pixel equal (CPU and Apple GPU) |
 
 ## What is deliberately different

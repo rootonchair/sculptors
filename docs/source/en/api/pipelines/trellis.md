@@ -66,27 +66,27 @@ The export step simplifies the mesh, drops small floating pieces, unwraps it and
 
 Measured on an RTX PRO 6000 with the default 25 steps per stage, the models kept on the GPU:
 
-| Generation (`output_type="raw"`) | Export | Peak GPU memory |
-|---|---|---|
-| 6 s for a shape of 9,000 voxels, 13 s for one of 27,000 | 4–9 s | 7–11 GB |
-
-These are in the default precision, the one the weights were released for.
+| Precision | Generation (`output_type="raw"`) | Export | Peak GPU memory |
+|---|---|---|---|
+| `dtype="auto"` | 6 s for a shape of 9,000 voxels, 13 s for one of 27,000 | 4–9 s | 7–11 GB |
+| `torch.float32` | 27–61 s | 4–9 s | 11–17 GB |
 
 The raw mesh has 300,000 to 1,000,000 triangles, depending on the shape.
 
 ## Checked against the original
 
-The port was compared with the original code on three prompts, stage by stage, on CUDA, in the precision the weights were released for (`tests/parity/test_trellis_text_parity.py`):
+The port was compared with the original code on three prompts, stage by stage, on CUDA (`tests/parity/test_trellis_text_parity.py`):
 
-- The text tokens, the structure model, its whole sampling and the occupied voxels equal the original's exactly. The latent model differs by 0.07% per call, where two calls of the original differ by 0.05%, and the mesh decoder by 0.26%.
+- In the released precision, the text tokens, the structure model, its whole sampling and the occupied voxels equal the original's exactly. The latent model differs by 0.07% per call, where two calls of the original differ by 0.05%, and the mesh decoder by 0.26%.
 - The mesh extraction returns the original's faces in the original's order, with the same vertices.
 - From a prompt and the same noise, the raw mesh has the original's face count to within 0.02%.
+- In float32 the GPU itself is not repeatable (2% between two identical calls of a flow model), and the port is within that noise; the decoder matches to 2e-4.
 
 The export step has no counterpart to compare with, since the original's bakes its texture another way.
 
 ## Precision
 
-The weights were released to run the blocks of the three sculptors models in float16, with the layers around them and the text encoder in float32. That is what the default `dtype="auto"` loads, and the precision the port was checked in. Pass `dtype=torch.float32` for a CPU; that path is not compared with the original, which does not run in float32.
+The weights were released to run the blocks of the three sculptors models in float16, with the layers around them and the text encoder in float32. That is what the default `dtype="auto"` loads. Pass `dtype=torch.float32` for a CPU.
 
 ## TrellisTextTo3DPipeline
 
