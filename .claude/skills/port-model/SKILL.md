@@ -18,6 +18,9 @@ Rules for every port of a new model. They come from the TriFlow port (December 2
 - A model's licence does not block a port: re-implement in sculptors' style (as diffusers does) and state the
   weights' licence in the docs and the README table.
 
+- Look for what already exists before building anything: downloaded weights, sources, a built reference environment,
+  stubs and launch scripts from earlier work on the same model, on the GPU machine as well as here. Reuse them.
+
 ## Writing the port
 - Keep the original parameter names and layouts so the checkpoints load strictly; check every name and shape against
   the checkpoint header before anything else.
@@ -42,6 +45,8 @@ Rules for every port of a new model. They come from the TriFlow port (December 2
 ## Where to run what
 - Unit tests run locally. Parity runs on the cluster GPU the fixtures were made on (CUDA), never on the Mac:
   Apple-GPU rounding and backend bugs would mix into the numbers being judged.
+- Dry-run the reference fixture script on one input (one precision, a few steps) before the full job: imports,
+  config paths, submodules, backend variables and dtypes fail in the first minute, not after a 20-minute queue.
 - To find a failure, run the one failing test or a short script on the stored fixtures, not the whole suite.
 - Run a GPU job only when the numbers can change.
 
