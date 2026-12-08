@@ -11,7 +11,7 @@ Every pipeline belongs to a task. A task fixes three things: what goes in, what 
 | `mesh-to-mesh` | [`MeshToMeshPipeline`] | one or several meshes | one mesh per input, with other faces |
 | `mesh-texturing` | [`MeshTexturingPipeline`] | meshes and reference images | the same meshes with a material |
 
-`image-to-3d` and `text-to-3d` have supported models today; [`TrellisTextTo3DPipeline`] is the one `text-to-3d` pipeline. `mesh-to-mesh` and `mesh-texturing` are exercised by dummy pipelines in the test suite. Reducing a mesh without a learned model is not a task but post-processing: see [`MeshProcessor.postprocess`].
+`image-to-3d` and `text-to-3d` have supported models today; [`TrellisTextTo3DPipeline`] is the one `text-to-3d` pipeline. `mesh-to-mesh` and `mesh-texturing` are exercised by dummy pipelines in the test suite. Reducing a mesh without a learned model is not a task but post-processing: see `sculptors.geom.decimate` and [Working with meshes](../using/mesh_processing).
 
 Each task class defines the call of its task in its `__call__`: the inputs, the shared arguments with their defaults, and the output. It holds no logic. A pipeline subclasses the class of its task and overrides `__call__` with its own, and the contract test compares the two signatures. `pipe.task` tells a tool what a pipeline does:
 

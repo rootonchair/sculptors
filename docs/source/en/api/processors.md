@@ -25,7 +25,7 @@ What a mesh processor has to do depends on what the model's decoder outputs, so 
 
 A pipeline runs its decoder networks and hands their output to `pipe.mesh_processor.postprocess` with the `output_type` of the call. A model with another kind of output, such as the nearest-vertex vector field of TriFlow, gets a mesh processor of that kind.
 
-The base classes [`ImageProcessor`] and [`MeshProcessor`] hold the generic steps; [`MeshProcessor`] works on any mesh on its own: `preprocess` turns a mesh into a sparse signed distance band, and `postprocess` closes a mesh and reduces it to a face budget.
+[`ImageProcessor`] holds the generic image steps. [`MeshProcessor`] is an interface and does no work: how a mesh is extracted, repaired and reduced to a face budget depends on the kind of output, so each class above owns those steps and declares its own `face_count`. Only [`SDFMeshProcessor`] has a `preprocess`, which turns a mesh into a sparse signed distance band; the models of the others take no mesh as input. To repair or simplify a mesh of your own, use `sculptors.geom.watertight` and `sculptors.geom.decimate`.
 
 ## The object mask
 
@@ -100,6 +100,7 @@ crop = pipe.processor.prepare(image)   # a PIL image: the object on black
 ## SDFMeshProcessor
 
 [[autodoc]] SDFMeshProcessor
+    - preprocess
     - postprocess
 
 ## TripoSGMeshProcessor

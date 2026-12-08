@@ -118,16 +118,16 @@ classDiagram
     Trellis2ImageProcessor <|-- Pixal3DImageProcessor
 ```
 
-The mesh processors are grouped by what the model's decoder outputs. The work is in the class of the output type, and a model's own class is a thin subclass of it:
+The mesh processors are grouped by what the model's decoder outputs. [`MeshProcessor`] is only their interface: extraction, repair and face reduction differ per kind of output, so the work, `face_count` included, is in the class of the output type, and a model's own class is a thin subclass of it:
 
 ```mermaid
 classDiagram
     direction TB
     class MeshProcessor {
-        preprocess(): mesh to SDF band
-        postprocess(): close, simplify
+        postprocess(): the interface, no work
     }
     class SDFMeshProcessor {
+        preprocess(): mesh to SDF band
         postprocess(): field to surface, simplify
     }
     class DualGridMeshProcessor {

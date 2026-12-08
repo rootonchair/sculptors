@@ -28,7 +28,7 @@ None of the supported models needs a compiled extension of its original reposito
 |---|---|---|
 | `transformers` | `transformers>=4.56` | Every image-to-3D pipeline, and the text encoder of TRELLIS. The lower bound is the release that added DINOv3, which TRELLIS.2 and Pixal3D use |
 | `mesh` | `xatlas`, `trimesh`, `scikit-image` | UV unwrapping with fewer seams below 50,000 faces; mesh file formats beyond OBJ, PLY, STL and GLB; Marching Cubes as an alternative surface extraction |
-| `fast` | `meshoptimizer`, `xatlas` | A guaranteed face budget in [`MeshProcessor.postprocess`] (`hard_budget=True`). meshoptimizer is published as source only, so installing it compiles C++ |
+| `fast` | `meshoptimizer`, `xatlas` | A guaranteed face budget in `sculptors.geom.decimate` (`hard_budget=True`). meshoptimizer is published as source only, so installing it compiles C++ |
 | `dev` | `pytest`, `xatlas`, `trimesh` | Running the tests |
 
 ```bash

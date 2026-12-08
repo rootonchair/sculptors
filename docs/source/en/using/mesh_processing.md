@@ -29,15 +29,7 @@ mesh = sc.Mesh(vertices=torch.rand(100, 3), faces=torch.randint(0, 100, (50, 3))
 
 ## Post-process a mesh
 
-Finishing a mesh is post-processing, and it lives on a processor, as `VaeImageProcessor.postprocess` does in 🤗 Diffusers. [`MeshProcessor.postprocess`] closes a mesh that is not watertight by rebuilding it through a signed distance field, simplifies it to a face budget, and can report on the result. It has no weights and works on any mesh.
-
-```py
-processor = sc.MeshProcessor()
-low, reports = processor.postprocess(sc.load_mesh("scan.stl"), face_count=5000, return_reports=True)
-reports[0]["face_count"], reports[0]["watertight"], reports[0]["remeshed"]
-```
-
-The generating pipelines have one as `pipe.mesh_processor` and call it for `face_count`. The two lines below give the same kind of result:
+Finishing what a model generates is post-processing, and it lives on a processor, as `VaeImageProcessor.postprocess` does in 🤗 Diffusers. Every generating pipeline has one as `pipe.mesh_processor` and calls it with the `face_count` of the call. The two lines below give the same kind of result:
 
 ```py
 pipe = sc.Pipeline.from_pretrained("VAST-AI/TripoSG").to("cuda")
@@ -46,14 +38,31 @@ low = pipe(image=image, face_count=5000).meshes[0]
 low = pipe.mesh_processor.postprocess(pipe(image=image).meshes[0], face_count=5000)
 ```
 
-Each model has a mesh processor of its own, built on the one for its decoder's output: an [`SDFMeshProcessor`] for TripoSG, which also extracts the surface from the field, and a [`DualGridMeshProcessor`] for TRELLIS.2 and Pixal3D, which also builds the raw mesh, unwraps and bakes the textures; see [Outputs and export](outputs_and_export).
+Each model has a mesh processor of its own, built on the one for its decoder's output, and each kind reduces faces its own way: an [`SDFMeshProcessor`] for TripoSG extracts the surface of the field and collapses edges; a [`DualGridMeshProcessor`] for TRELLIS.2 and Pixal3D rebuilds the raw mesh closed, collapses, unwraps and bakes the textures; a [`FlexiCubesMeshProcessor`] for TRELLIS collapses the extracted mesh, unwraps it and bakes its colours. See [Outputs and export](outputs_and_export). Their base, [`MeshProcessor`], is an interface and does no work.
+
+For a mesh that did not come from a pipeline, such as a scan, use the geometry functions directly. Nothing is repaired unless you ask:
+
+```py
+mesh = sc.load_mesh("scan.stl")
+print(sc.geom.topology_report(mesh))            # open or non-manifold edges stop a collapse short of its budget
+
+closed = sc.geom.watertight(mesh)               # rebuild it closed, through a signed distance field
+low = sc.geom.decimate(closed, face_count=5000)
+```
+
+[`SDFMeshProcessor`] does the same in one call, keeps the scale and position of the input, and can report on the result:
+
+```py
+low, reports = sc.SDFMeshProcessor().postprocess(mesh, face_count=5000, remesh=True, return_reports=True)
+reports[0]["face_count"], reports[0]["watertight"], reports[0]["remeshed"]
+```
 
 > [!WARNING]
-> Simplification changes the faces, so the UVs and the material of a textured mesh do not survive it; [`MeshProcessor.postprocess`] warns when it drops a material. For a textured mesh with fewer faces, set `face_count` on the generating pipeline, which simplifies before it unwraps and bakes.
+> Simplification changes the faces, so the UVs and the material of a textured mesh do not survive it; [`SDFMeshProcessor.postprocess`] warns when it drops a material. For a textured mesh with fewer faces, set `face_count` on the generating pipeline, which simplifies before it unwraps and bakes.
 
 ## Reduce the face count
 
-[`MeshProcessor.postprocess`] does this in one call. The functions it is built on are available directly.
+The mesh processors call these functions; they are available directly.
 
 ```py
 low = sc.geom.decimate(mesh, face_count=10_000)
@@ -108,10 +117,10 @@ Distances are in the units of the meshes, so normalise both to the same cube whe
 
 ## From a mesh to model inputs
 
-[`MeshProcessor`] turns a mesh into the sparse signed distance band that SDF-based models and steps consume, and remembers the normalisation so that a result can be mapped back.
+[`SDFMeshProcessor`] turns a mesh into the sparse signed distance band that SDF-based models and steps consume, and remembers the normalisation so that a result can be mapped back.
 
 ```py
-processor = sc.MeshProcessor(resolution=256)
+processor = sc.SDFMeshProcessor(resolution=256)
 inputs = processor(meshes=mesh)
 
 inputs.sdf            # a SparseTensor with the signed distance

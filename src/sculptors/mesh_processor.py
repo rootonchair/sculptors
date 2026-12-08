@@ -1,8 +1,9 @@
-"""Mesh processors: meshes to model inputs (``preprocess``) and a model's output to finished meshes (``postprocess``).
+"""Mesh processors: a model's output to finished meshes (``postprocess``), and meshes to model inputs (``preprocess``).
 
-One class per kind of output a model decodes to: [`SDFMeshProcessor`] for a signed distance field,
-[`DualGridMeshProcessor`] for a flexible dual grid with attributes on voxels and [`FlexiCubesMeshProcessor`] for
-FlexiCubes features on voxels, all on [`MeshProcessor`].
+One class per kind of output a model decodes to: ``SDFMeshProcessor`` for a signed distance field,
+``DualGridMeshProcessor`` for a flexible dual grid with attributes on voxels and ``FlexiCubesMeshProcessor`` for
+FlexiCubes features on voxels. ``MeshProcessor`` is their interface and does no work: extraction, repair and face
+reduction differ per kind of output, so each class owns its own.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from .geom.flexicubes import sparse_flexicubes_to_mesh, split_features
 from .geom.sdf import closest_point_on_mesh, mesh_to_sdf, normalize_to_unit_cube, watertight
 from .geom.simplify import cluster_decimate, decimate
 from .geom.topology import fill_holes as _fill_holes
-from .geom.topology import is_watertight, remove_small_components, topology_report
+from .geom.topology import remove_small_components, topology_report
 from .geom.uv import uv_unwrap
 from .processing_utils import BatchFeature, ProcessorMixin
 from .raster.bake import bake_reference_attribute, bake_voxels
@@ -31,20 +32,69 @@ from .utils.sdf import SDFGrid
 
 class MeshProcessor(ProcessorMixin):
     """
-    Prepares meshes for a model and finishes the meshes a model returns, as `VaeImageProcessor` does for images
-    in 🤗 Diffusers. It holds a config and no weights.
+    Base class of the mesh processors, which turn what a model's decoder outputs into a finished mesh, as
+    `VaeImageProcessor` turns latents into images in 🤗 Diffusers. A mesh processor holds a config and no weights.
 
-    [`~MeshProcessor.preprocess`] turns raw meshes into the sparse signed distance band an SDF-based model or step
-    consumes. [`~MeshProcessor.postprocess`] closes a mesh that is not watertight and reduces it to a face budget;
-    the pipelines call it for `face_count`, and it works on any mesh.
+    This class defines the interface and does no work of its own, because the work depends on the kind of output:
+    a signed distance field, a flexible dual grid and FlexiCubes features are extracted, repaired and reduced in
+    different ways. There is one subclass per kind of output, [`SDFMeshProcessor`], [`DualGridMeshProcessor`] and
+    [`FlexiCubesMeshProcessor`], and a model's own processor is a thin subclass of the one for its output.
 
-    The steps of `preprocess` are: normalise the mesh into the cube `[-half_extent, half_extent]^3`, leaving `pad_voxels` free
-    on every side; compute the exact unsigned distance inside a band of `band_voxels` around the surface; and
-    give it a sign by flood fill from outside, which also makes an open mesh watertight.
+    A subclass implements [`~MeshProcessor.postprocess`], which takes the decoder's output and the `output_type`
+    of the pipeline's call, and decides for itself how the mesh is reduced to a face budget. A subclass for a
+    model that takes a mesh as input also implements [`~MeshProcessor.preprocess`].
+
+    To repair or simplify a mesh of your own, call the functions the processors are built on:
+    `sculptors.geom.watertight`, `sculptors.geom.fill_holes` and `sculptors.geom.decimate`.
+
+    Class attributes:
+
+    - **output_types** (`Tuple[str, ...]`) -- The values `postprocess` accepts for `output_type`.
+    """
+
+    output_types = ("mesh",)
+
+    @register_to_config
+    def __init__(self):
+        super().__init__()
+
+    def preprocess(self, *args, **kwargs) -> BatchFeature:
+        """
+        Turn meshes into the inputs of a model. Implemented by the processors of models that take a mesh.
+
+        Raises:
+            `NotImplementedError`: If the model of this processor takes no mesh as input.
+        """
+        raise NotImplementedError(f"{type(self).__name__} prepares no input: its model does not take a mesh")
+
+    def postprocess(self, *args, **kwargs):
+        """
+        Turn the output of a model's decoder into a mesh. Implemented by every subclass, with the arguments its
+        kind of output needs.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement postprocess")
+
+
+class SDFMeshProcessor(MeshProcessor):
+    """
+    Mesh processor for models that work on a signed distance field, sampled on a lattice as an `SDFGrid`. It
+    holds a config and no weights.
+
+    [`~SDFMeshProcessor.postprocess`] extracts the zero level set of a field with surface nets and, when a
+    `face_count` is given, reduces the mesh towards it by quadric edge collapse. A pipeline calls it with the
+    `output_type` of its own call. The surface of a field is closed, so nothing has to be repaired.
+
+    [`~SDFMeshProcessor.preprocess`] goes the other way: it turns meshes into the sparse signed distance band a
+    model with a field as input consumes. Its steps are: normalise the mesh into the cube
+    `[-half_extent, half_extent]^3`, leaving `pad_voxels` free on every side; compute the exact unsigned distance
+    inside a band of `band_voxels` around the surface; and give it a sign by flood fill from outside, which also
+    makes an open mesh watertight.
+
+    [`TripoSGMeshProcessor`] is the processor of the supported model of this kind.
 
     Args:
         resolution (`int`, *optional*, defaults to 256):
-            The number of lattice points per axis.
+            The number of lattice points per axis of `preprocess`.
         band_voxels (`float`, *optional*, defaults to 3.0):
             The half width of the band around the surface, in voxels.
         half_extent (`float`, *optional*, defaults to 0.5):
@@ -55,6 +105,8 @@ class MeshProcessor(ProcessorMixin):
             The thickness given to the surface when it is flood filled, in voxels. It closes gaps narrower than
             this.
     """
+
+    output_types = ("mesh", "sdf")
 
     @register_to_config
     def __init__(self, resolution: int = 256, band_voxels: float = 3.0, half_extent: float = 0.5,
@@ -118,103 +170,14 @@ class MeshProcessor(ProcessorMixin):
         sdf = SparseTensor(coords, feats, grids[0].resolution, len(grids))
         return BatchFeature(sdf=sdf, sdf_grids=grids, transform=transforms[0] if single else transforms)
 
-    def postprocess(self, meshes: Union[Mesh, List[Mesh]], face_count: Optional[int] = None, remesh: Union[bool, str] = "auto",
-                    resolution: Optional[int] = None, hard_budget: bool = False, fill_holes: bool = False,
-                    return_reports: bool = False):
-        """
-        Finish one mesh or a batch: close it if needed, and reduce it to a face budget.
-
-        A mesh that is not watertight is rebuilt through a flood-filled signed distance field, then the mesh is
-        simplified towards the budget by quadric edge collapse. No learned model is involved, so this works on
-        any mesh: a generated one, a scan, a CAD export.
-
-        Args:
-            meshes ([`Mesh`] or `List[Mesh]`):
-                The mesh or meshes. Scale and position are kept. The faces change, so a mesh that has UVs and a
-                material loses them, with a warning.
-            face_count (`int`, *optional*):
-                The target number of triangles. It is a target, not a guarantee: the collapse keeps the topology
-                and can stop above it. `None` keeps the density of the input, or of the remeshed surface.
-            remesh (`bool` or `str`, *optional*, defaults to `"auto"`):
-                `"auto"` remeshes only meshes that are not watertight, with a warning. `True` always remeshes and
-                `False` never does.
-            resolution (`int`, *optional*):
-                The grid resolution of the remesh. Defaults to the configured one.
-            hard_budget (`bool`, *optional*, defaults to `False`):
-                Guarantee `faces <= face_count` with a pass that ignores topology when the regular collapse stops
-                short. Needs meshoptimizer.
-            fill_holes (`bool`, *optional*, defaults to `False`):
-                Close boundary loops with triangle fans in place of remeshing. Used only when the mesh is not
-                remeshed.
-            return_reports (`bool`, *optional*, defaults to `False`):
-                Whether to also return a report per mesh.
-
-        Returns:
-            [`Mesh`] or `List[Mesh]`: The finished mesh, or a list when a list was given, on the device of the
-            input. With `return_reports=True`, a tuple of that and a list with one report per mesh: `face_count`
-            (the achieved count), `target_face_count`, `remeshed`, and the topology checks `watertight`,
-            `boundary_edges`, `non_manifold_edges` and `connected_components`.
-
-        Examples:
-
-        ```py
-        >>> import sculptors as sc
-
-        >>> processor = sc.MeshProcessor()
-        >>> low, reports = processor.postprocess(sc.load_mesh("scan.stl"), face_count=6000, return_reports=True)
-        >>> reports[0]["face_count"], reports[0]["watertight"]
-        >>> sc.export_to_glb(low, "scan_low.glb")
-        ```
-        """
-        single = isinstance(meshes, Mesh)
-        results, reports = [], []
-        for m in [meshes] if single else list(meshes):
-            if m.num_faces == 0:
-                raise ValueError("cannot process an empty mesh")
-            if m.material is not None:
-                warnings.warn("post-processing changes the faces: the result has no UVs and no material", stacklevel=2)
-            metadata = dict(m.metadata)
-            device, m = m.device, Mesh(m.vertices.cpu(), m.faces.cpu())
-            closed = is_watertight(m)
-            do_remesh = remesh is True or (remesh == "auto" and not closed and not fill_holes)
-            if do_remesh:
-                if remesh == "auto":
-                    warnings.warn(
-                        "input mesh is not watertight: remeshing it through a flood-filled SDF first "
-                        "(pass remesh=False to skip, or fill_holes=True to only close boundary loops)", stacklevel=2)
-                inputs = self.preprocess(meshes=m, resolution=resolution)
-                m = inputs.transform.undo(extract_surface(inputs.sdf_grids[0]))
-            elif fill_holes and not closed:
-                m = _fill_holes(m)
-            if face_count is not None:
-                m = decimate(m, face_count, hard_budget=hard_budget)
-            m = Mesh(m.vertices, m.faces, metadata={**metadata, "target_face_count": face_count, "remeshed": bool(do_remesh)})
-            results.append(m.to(device))
-            reports.append({"face_count": m.num_faces, "remeshed": bool(do_remesh), "target_face_count": face_count,
-                            **topology_report(m)})
-        out = results[0] if single else results
-        return (out, reports) if return_reports else out
-
-
-class SDFMeshProcessor(MeshProcessor):
-    """
-    Mesh processor for models whose decoder outputs a signed distance field, sampled on a lattice as an
-    `SDFGrid`. It holds a config and no weights.
-
-    [`~SDFMeshProcessor.postprocess`] extracts the zero level set of the field with surface nets and reduces the
-    mesh to a face budget. A pipeline calls it with the `output_type` of its own call. The surface of a field is
-    closed, so nothing is rebuilt.
-
-    [`TripoSGMeshProcessor`] is the processor of the supported model of this kind. The arguments are those of
-    [`MeshProcessor`].
-    """
-
-    output_types = ("mesh", "sdf")
-
     def postprocess(self, sdfs: Union[SDFGrid, Mesh, List[SDFGrid], List[Mesh]], output_type: str = "mesh",
-                    face_count: Optional[int] = None, **kwargs):
+                    face_count: Optional[int] = None, remesh: bool = False, resolution: Optional[int] = None,
+                    hard_budget: bool = False, return_reports: bool = False):
         """
         Turn one field or a batch into meshes.
+
+        Without `face_count` and `remesh` the result is the surface as it is extracted, and a mesh passed in is
+        returned unchanged: nothing is closed or simplified unless asked.
 
         Args:
             sdfs (`SDFGrid`, [`Mesh`] or a `list` of them):
@@ -223,39 +186,70 @@ class SDFMeshProcessor(MeshProcessor):
             output_type (`str`, *optional*, defaults to `"mesh"`):
                 `"mesh"` extracts the surface. `"sdf"` returns the fields themselves, on the CPU.
             face_count (`int`, *optional*):
-                The target number of triangles. `None` keeps the mesh as it is extracted, about
-                `6 * resolution^2` triangles.
-            kwargs (keyword arguments, *optional*):
-                The other arguments of [`MeshProcessor.postprocess`]: `remesh`, which defaults to `False` here
-                for an extracted surface, `hard_budget`, `fill_holes` and `return_reports`.
+                The target number of triangles, reached by quadric edge collapse. It is a target, not a
+                guarantee: the collapse keeps the topology and can stop above it, as it does on a mesh with open
+                or non-manifold edges. `None` keeps the mesh as it is extracted, about `6 * resolution^2`
+                triangles.
+            remesh (`bool`, *optional*, defaults to `False`):
+                For a [`Mesh`]: rebuild it first as the surface of its own signed distance field, through
+                [`~SDFMeshProcessor.preprocess`]. This closes a mesh that is not watertight, and thickens thin
+                sheets by about a grid cell. Scale and position are kept.
+            resolution (`int`, *optional*):
+                The grid resolution of the rebuild. Defaults to the configured one.
+            hard_budget (`bool`, *optional*, defaults to `False`):
+                Guarantee `faces <= face_count` with a pass that ignores topology when the regular collapse stops
+                short. Needs meshoptimizer.
+            return_reports (`bool`, *optional*, defaults to `False`):
+                Whether to also return a report per mesh.
 
         Returns:
-            [`Mesh`], `SDFGrid` or a `list` of them: One result per input, on the CPU, as a list when a list was
-            given. With `return_reports=True`, a tuple of the meshes and one report per mesh.
+            [`Mesh`], `SDFGrid` or a `list` of them: One result per input, as a list when a list was given. A
+            mesh from a field is on the CPU; a mesh from a mesh is on the device of the input. With
+            `return_reports=True`, a tuple of that and a list with one report per mesh: `face_count` (the
+            achieved count), `target_face_count`, `remeshed`, and the topology checks `watertight`,
+            `boundary_edges`, `non_manifold_edges` and `connected_components`.
 
         Examples:
 
         ```py
         >>> grids = pipe.decode_latents(latents, resolution=512)
         >>> meshes = pipe.mesh_processor.postprocess(grids, face_count=50_000)
+
+        >>> # a mesh of your own, rebuilt closed and reduced
+        >>> low = sc.SDFMeshProcessor().postprocess(sc.load_mesh("scan.stl"), face_count=6000, remesh=True)
         ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}; available: {self.output_types}")
         single = isinstance(sdfs, (SDFGrid, Mesh))
         items = [sdfs] if single else list(sdfs)
-        fields = [isinstance(item, SDFGrid) for item in items]
         if output_type == "sdf":
-            if not all(fields):
+            if not all(isinstance(item, SDFGrid) for item in items):
                 raise ValueError('output_type="sdf" takes fields, not meshes')
             grids = [g.to("cpu") for g in items]
             return grids[0] if single else grids
-        meshes = [extract_surface(item).to("cpu") if field else item for item, field in zip(items, fields)]
-        if face_count is None and not kwargs:
-            return meshes[0] if single else meshes
-        if all(fields):
-            kwargs.setdefault("remesh", False)  # the surface of a field is closed
-        return super().postprocess(meshes[0] if single else meshes, face_count=face_count, **kwargs)
+        results, reports = [], []
+        for item in items:
+            is_field = isinstance(item, SDFGrid)
+            m = extract_surface(item).to("cpu") if is_field else item
+            rebuild = remesh and not is_field
+            if rebuild or face_count is not None:
+                if m.num_faces == 0:
+                    raise ValueError("cannot process an empty mesh")
+                if m.material is not None:
+                    warnings.warn("post-processing changes the faces: the result has no UVs and no material", stacklevel=2)
+                metadata, device, m = dict(m.metadata), m.device, Mesh(m.vertices.cpu(), m.faces.cpu())
+                if rebuild:
+                    inputs = self.preprocess(meshes=m, resolution=resolution)
+                    m = inputs.transform.undo(extract_surface(inputs.sdf_grids[0]))
+                if face_count is not None:
+                    m = decimate(m, face_count, hard_budget=hard_budget)
+                m = Mesh(m.vertices, m.faces, metadata={**metadata, "target_face_count": face_count, "remeshed": bool(rebuild)}).to(device)
+            results.append(m)
+            if return_reports:
+                reports.append({"face_count": m.num_faces, "remeshed": bool(rebuild), "target_face_count": face_count, **topology_report(m)})
+        out = results[0] if single else results
+        return (out, reports) if return_reports else out
 
 
 PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
@@ -285,18 +279,14 @@ class DualGridMeshProcessor(MeshProcessor):
             The default fraction of the way the vertices move back to the raw surface.
         voxel_margin (`float`, *optional*, defaults to 0.5):
             How far outside its voxel a dual vertex may sit, in voxels.
-        resolution, band_voxels, half_extent, pad_voxels, shell_voxels:
-            The settings of `preprocess`, as in [`MeshProcessor`].
     """
 
     output_types = ("mesh", "raw")
 
     @register_to_config
     def __init__(self, face_count: int = 200_000, texture_size: int = 2048, remesh_resolution: int = 512, project: float = 0.5,
-                 voxel_margin: float = 0.5, resolution: int = 256, band_voxels: float = 3.0, half_extent: float = 0.5,
-                 pad_voxels: float = 4.0, shell_voxels: float = 0.87):
-        super().__init__(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent, pad_voxels=pad_voxels,
-                         shell_voxels=shell_voxels)
+                 voxel_margin: float = 0.5):
+        super().__init__()
 
     def dual_grid_to_mesh(self, decoded: SparseTensor, voxel_resolution: int) -> Mesh:
         """
@@ -460,17 +450,13 @@ class FlexiCubesMeshProcessor(MeshProcessor):
             The default number of triangles of a finished mesh.
         texture_size (`int`, *optional*, defaults to 1024):
             The default side of the baked texture in pixels.
-        resolution, band_voxels, half_extent, pad_voxels, shell_voxels:
-            The settings of `preprocess`, as in [`MeshProcessor`].
     """
 
     output_types = ("mesh", "raw")
 
     @register_to_config
-    def __init__(self, face_count: int = 50_000, texture_size: int = 1024, resolution: int = 256, band_voxels: float = 3.0,
-                 half_extent: float = 0.5, pad_voxels: float = 4.0, shell_voxels: float = 0.87):
-        super().__init__(resolution=resolution, band_voxels=band_voxels, half_extent=half_extent, pad_voxels=pad_voxels,
-                         shell_voxels=shell_voxels)
+    def __init__(self, face_count: int = 50_000, texture_size: int = 1024):
+        super().__init__()
 
     def flexicubes_to_mesh(self, decoded: SparseTensor) -> Mesh:
         """

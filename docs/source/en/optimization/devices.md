@@ -35,7 +35,7 @@ For TRELLIS.2, only the structure stage has been run and compared on an Apple GP
 
 ## CPU
 
-[`MeshProcessor`] and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU with `dtype=torch.float32` (the default precision is half, for a GPU), but that has not been timed; expect it to be much slower than an Apple GPU.
+The mesh processors and the functions of `sculptors.geom` run on the CPU and need no accelerator. The generators are plain PyTorch and will run on the CPU with `dtype=torch.float32` (the default precision is half, for a GPU), but that has not been timed; expect it to be much slower than an Apple GPU.
 
 A pipeline returns its meshes on the CPU whatever device it ran on. Move a mesh with [`Mesh.to`] for GPU work such as baking.
 

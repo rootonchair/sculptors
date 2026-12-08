@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as repo:
     tex_pipe = SparseFlowTexturePipeline.from_pretrained(repo, image_encoder=shape_pipe.image_encoder)
     g = torch.Generator("cpu").manual_seed(0)
     shape = shape_pipe(image=image, num_inference_steps=8, generator=g).meshes[0]
-    clean = sc.MeshProcessor().postprocess(shape, face_count=1000, remesh=True, resolution=96)
+    clean = sc.SDFMeshProcessor(resolution=96).postprocess(shape, face_count=1000, remesh=True)
     mesh = tex_pipe(mesh=clean, image=image, num_inference_steps=8, generator=g, texture_size=256).meshes[0]
     print("combined by hand:", mesh)
     print("wrote", sc.export_to_glb(mesh, "sparseflow_random.glb"))

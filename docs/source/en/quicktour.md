@@ -78,7 +78,7 @@ Every image-to-3D pipeline takes `face_count`, the triangle budget of the result
 mesh = pipe(image=image, generator=generator, face_count=5000).meshes[0]
 ```
 
-To reduce a mesh you already have, a generated one or any other, use the pipeline's mesh processor. [`MeshProcessor.postprocess`] closes a mesh that is not watertight, simplifies it to the budget, and can report on the result.
+To reduce a mesh the pipeline already returned, use the pipeline's mesh processor. For TripoSG that is an [`SDFMeshProcessor`], whose `postprocess` simplifies the mesh to the budget and can report on the result.
 
 ```py
 low, reports = pipe.mesh_processor.postprocess(mesh, face_count=5000, return_reports=True)
@@ -87,7 +87,7 @@ print(reports[0]["face_count"], reports[0]["watertight"])
 sc.export_to_glb(low, "object_low.glb")
 ```
 
-Simplification changes the faces, so the result has no UVs and no material. `sc.MeshProcessor()` gives the same processor without a pipeline.
+Simplification changes the faces, so the result has no UVs and no material. For a mesh that did not come from a pipeline, call `sc.geom.decimate(mesh, face_count=5000)`; see [Working with meshes](using/mesh_processing).
 
 ## The one-liner
 

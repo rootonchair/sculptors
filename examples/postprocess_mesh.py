@@ -1,6 +1,9 @@
-"""Reduce any mesh towards a face budget with the mesh processor, and report how close the result stays.
+"""Reduce any mesh towards a face budget with the geometry functions, and report how close the result stays.
 
     python examples/postprocess_mesh.py scan.stl --faces 6000 --out scan_low.glb
+
+A mesh with open or non-manifold edges cannot always be collapsed down to the budget: ``--remesh`` rebuilds it
+closed first, which also thickens thin sheets by about a grid cell.
 """
 
 import argparse
@@ -12,14 +15,16 @@ p = argparse.ArgumentParser()
 p.add_argument("mesh")
 p.add_argument("--faces", type=int, default=6000)
 p.add_argument("--out", default="retopo.glb")
-p.add_argument("--remesh", action="store_true", help="always remesh through an SDF first")
+p.add_argument("--remesh", action="store_true", help="rebuild the mesh closed through a signed distance field first")
 p.add_argument("--hard-budget", action="store_true")
 args = p.parse_args()
 
 mesh = sc.load_mesh(args.mesh)
-clean, reports = sc.MeshProcessor().postprocess(mesh, face_count=args.faces, remesh=True if args.remesh else "auto",
-                                                hard_budget=args.hard_budget, return_reports=True)
-print(f"{mesh.num_faces} -> {reports[0]['face_count']} faces (target {args.faces})")
+print("input:", sc.geom.topology_report(mesh))
+clean = sc.geom.watertight(mesh) if args.remesh else mesh
+clean = sc.geom.decimate(clean, args.faces, hard_budget=args.hard_budget)
+print(f"{mesh.num_faces} -> {clean.num_faces} faces (target {args.faces})")
+print("result:", sc.geom.topology_report(clean))
 
 # Metrics in unit-cube units, so they compare across meshes.
 normalized, tf = sc.geom.normalize_to_unit_cube(mesh)

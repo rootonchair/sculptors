@@ -104,7 +104,7 @@ def test_processors_share_a_base_class(sphere):
         assert own & {"preprocess", "postprocess"}, "a processor prepares inputs, finishes outputs, or both"
     with pytest.raises(NotImplementedError):
         sc.ProcessorMixin()()
-    proc = sc.MeshProcessor(resolution=16)
+    proc = sc.SDFMeshProcessor(resolution=16)
     called, direct = proc(meshes=sphere), proc.preprocess(meshes=sphere)
     assert isinstance(called, sc.BatchFeature) and torch.equal(called.sdf.feats, direct.sdf.feats)
 
@@ -149,8 +149,28 @@ def test_mesh_processors_follow_the_output_type_of_the_model(sphere):
         proc.postprocess(grid, output_type="raw")
     with pytest.raises(ValueError, match="fields"):
         proc.postprocess(mesh, output_type="sdf")
-    # the processors still prepare meshes, as every MeshProcessor does
-    assert sc.Trellis2MeshProcessor().preprocess(meshes=sphere, resolution=16).sdf.feats.shape[1] == 1
+    # only the processor of a field prepares meshes: the others' models take none
+    assert proc.preprocess(meshes=sphere, resolution=16).sdf.feats.shape[1] == 1
+    for cls in (sc.Trellis2MeshProcessor, sc.Pixal3DMeshProcessor, sc.TrellisMeshProcessor):
+        with pytest.raises(NotImplementedError, match="does not take a mesh"):
+            cls().preprocess(meshes=sphere)
+        assert "resolution" not in cls().config and "band_voxels" not in cls().config
+
+
+def test_the_base_mesh_processor_is_an_interface(sphere):
+    """It does no work: extraction, repair and face reduction belong to the class of each kind of output."""
+    base = sc.MeshProcessor()
+    assert dict(base.config) == {} and base.output_types == ("mesh",)
+    with pytest.raises(NotImplementedError):
+        base.postprocess(sphere)
+    with pytest.raises(NotImplementedError):
+        base.preprocess(meshes=sphere)
+    assert set(inspect.signature(sc.MeshProcessor.postprocess).parameters) == {"self", "args", "kwargs"}  # no shared arguments
+    for cls in (sc.SDFMeshProcessor, sc.DualGridMeshProcessor, sc.FlexiCubesMeshProcessor):  # each declares face_count itself
+        assert "postprocess" in vars(cls) and inspect.signature(cls.postprocess).parameters["face_count"].default is None
+    # nothing is closed or simplified unless asked
+    half = sc.Mesh(sphere.vertices, sphere.faces[sphere.vertices[sphere.faces][:, :, 0].mean(1) > 0]).compact()
+    assert sc.SDFMeshProcessor().postprocess(half) is half
 
 
 def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
@@ -223,4 +243,4 @@ def test_processors_register_their_config_with_the_decorator(tmp_path):
     proc.save_pretrained(tmp_path)
     assert sc.AutoProcessor.from_pretrained(tmp_path).config == proc.config and type(sc.AutoProcessor.from_pretrained(tmp_path)) is type(proc)
     dual = sc.Trellis2MeshProcessor(face_count=1000)
-    assert dual.config.face_count == 1000 and dual.config.resolution == 256  # its own settings and those of preprocess
+    assert dual.config.face_count == 1000 and dual.config.remesh_resolution == 512  # its own settings only

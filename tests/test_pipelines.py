@@ -74,7 +74,7 @@ def test_image_processor_alpha_crop():
 
 
 def test_mesh_processor(sphere):
-    proc = sc.MeshProcessor(resolution=48)
+    proc = sc.SDFMeshProcessor(resolution=48)
     moved = sphere.transformed(10.0, [5.0, 0.0, 0.0])
     inputs = proc(meshes=moved, return_tensors="pt")
     assert isinstance(inputs.sdf, sc.SparseTensor) and inputs.sdf.feats.shape[1] == 1 and inputs.sdf.resolution == 48
@@ -86,9 +86,9 @@ def test_mesh_processor(sphere):
 
 def test_auto_processor(tiny_repo, tmp_path):
     assert isinstance(sc.AutoProcessor.from_pretrained(tiny_repo), sc.ImageProcessor)
-    sc.MeshProcessor(resolution=64).save_pretrained(str(tmp_path))
+    sc.SDFMeshProcessor(resolution=64).save_pretrained(str(tmp_path))
     proc = sc.AutoProcessor.from_pretrained(str(tmp_path))
-    assert isinstance(proc, sc.MeshProcessor) and proc.config["resolution"] == 64
+    assert isinstance(proc, sc.SDFMeshProcessor) and proc.config["resolution"] == 64
 
 
 # -- models ---------------------------------------------------------------------
@@ -106,7 +106,7 @@ def test_model_save_load_variant_dtype(tmp_path):
 
 
 def test_sdf_vae_roundtrip_shapes(sphere):
-    inputs = sc.MeshProcessor(resolution=32)(meshes=sphere)
+    inputs = sc.SDFMeshProcessor(resolution=32)(meshes=sphere)
     vae = st.SparseSDFVAE(latent_channels=4, channels=16, num_levels=2).eval()
     latent, logvar = vae.encode(inputs.sdf)
     assert latent.resolution == 8 and latent.feats.shape[1] == 4 and logvar.feats.shape == latent.feats.shape
@@ -203,19 +203,21 @@ def test_dtype_and_offload(tiny_repo, image):
     assert pipe._offload_device is None
 
 
-def test_mesh_processor_finishes_any_mesh(sphere):
-    proc = sc.MeshProcessor(resolution=64)
+def test_sdf_mesh_processor_reduces_and_rebuilds_a_mesh_only_when_asked(sphere):
+    proc = sc.SDFMeshProcessor(resolution=64)
     moved = sphere.transformed(4.0, [1.0, 2.0, 3.0])
     low, reports = proc.postprocess(moved, face_count=600, return_reports=True)
     assert isinstance(low, Mesh) and reports[0]["face_count"] == low.num_faces <= 612
     assert not reports[0]["remeshed"] and reports[0]["watertight"]
     assert torch.allclose(low.bounds, moved.bounds, atol=0.05)  # scale and position kept
     half = Mesh(sphere.vertices, sphere.faces[sphere.vertices[sphere.faces][:, :, 0].mean(1) > 0]).compact()
-    with pytest.warns(UserWarning, match="not watertight"):
-        _, reports = proc.postprocess(half, face_count=600, return_reports=True)
+    same, reports = proc.postprocess(half, return_reports=True)  # an open mesh is left open: nothing was asked for
+    assert same is half and not reports[0]["remeshed"] and not reports[0]["watertight"]
+    _, reports = proc.postprocess(half, face_count=600, return_reports=True)
+    assert not reports[0]["remeshed"] and not reports[0]["watertight"]
+    _, reports = proc.postprocess(half, face_count=600, remesh=True, return_reports=True)
     assert reports[0]["remeshed"] and reports[0]["watertight"]
-    _, reports = proc.postprocess(half, fill_holes=True, return_reports=True)
-    assert reports[0]["watertight"] and not reports[0]["remeshed"]
+    assert sc.geom.is_watertight(sc.geom.fill_holes(half))  # closing boundary loops is a geometry function
     textured = Mesh(sphere.vertices, sphere.faces, material=sc.Material(base_color=torch.rand(4, 4, 3)), metadata={"from": "test"})
     with pytest.warns(UserWarning, match="no material"):
         both = proc.postprocess([textured, sphere], face_count=600)  # a list in, a list out

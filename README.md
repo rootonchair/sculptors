@@ -237,12 +237,12 @@ The text-conditioned model of the first TRELLIS, and the library's `text-to-3d` 
 import sculptors as sc
 
 mesh = sc.load_mesh("scan.stl")
-low, reports = sc.MeshProcessor().postprocess(mesh, face_count=6000, return_reports=True)   # scale and position kept
-print(reports[0])                                # achieved face count, topology report
+print(sc.geom.topology_report(mesh))             # open or non-manifold edges stop a collapse short of its budget
+low = sc.geom.decimate(sc.geom.watertight(mesh), face_count=6000)   # rebuild closed, then collapse edges
 sc.export_to_glb(low, "scan_low.glb")
 ```
 
-`face_count` is a target; `hard_budget=True` guarantees it. Meshes that are not watertight are remeshed through a flood-filled SDF first, with a warning. The faces change, so a material on the input is dropped, with a warning.
+Nothing is repaired unless you ask: leave `watertight` out to keep the surface as it is. `face_count` is a target; `hard_budget=True` guarantees it. `sc.SDFMeshProcessor().postprocess(mesh, face_count=6000, remesh=True, return_reports=True)` does the same in one call, keeps scale and position, and reports on the result. The mesh processors of the models (`pipe.mesh_processor`) each reduce faces their own way; their base class, `MeshProcessor`, is only an interface.
 
 ## Pipelines and tasks
 
@@ -291,7 +291,7 @@ To try the API without weights, `examples/sparseflow_random_weights.py` builds a
 proc   = sc.AutoProcessor.from_pretrained(repo)
 inputs = proc(images=image, return_tensors="pt")             # crop to the mask, resize, normalize; masks= takes your own
 
-inputs = sc.MeshProcessor(resolution=256)(meshes=mesh)       # watertight, unit cube, sparse SDF band
+inputs = sc.SDFMeshProcessor(resolution=256)(meshes=mesh)    # watertight, unit cube, sparse SDF band
 inputs.sdf, inputs.transform                                  # SparseTensor; transform.undo(mesh) maps results back
 
 mesh   = sc.pipeline("image-to-3d", "VAST-AI/TripoSG")("cutout.png")   # an alpha channel in the file is kept as the mask

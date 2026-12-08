@@ -1,6 +1,6 @@
 """SparseFlow VAEs: sparse-conv autoencoders between voxel fields and SparseTensor latents.
 
-``SparseSDFVAE`` compresses a sparse SDF band (as produced by ``MeshProcessor``)
+``SparseSDFVAE`` compresses a sparse SDF band (as produced by ``SDFMeshProcessor.preprocess``)
 ``2 ** num_levels`` times per axis and decodes latents back to SDF values on a
 subdivided grid. ``SparsePBRDecoder`` decodes texture latents to per-voxel
 base colour, metallic and roughness. Self-contained: one file for the family.
