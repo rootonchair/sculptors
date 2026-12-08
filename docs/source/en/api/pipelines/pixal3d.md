@@ -14,7 +14,7 @@ Pixal3D generates a mesh with PBR textures whose shape lines up with the input i
 
 It is [TRELLIS.2](trellis2) with one change to the conditioning. In TRELLIS.2 every voxel token attends to the image tokens. In Pixal3D every voxel token also receives the image features found at the pixel the voxel projects to, for a pinhole camera in front of the object. From the shape stage on, these are DINOv3 patch features concatenated with the same features upsampled by NAF.
 
-The decoders are the same files as TRELLIS.2's, and [`Pixal3DPipeline`] is a subclass of [`Trellis2Pipeline`]. Only the single-view model is ported.
+The decoders are the same files as TRELLIS.2's. [`Pixal3DPipeline`] is a pipeline of its own, with the stage methods of [`Trellis2Pipeline`] copied into it, as 🤗 Diffusers does between related pipelines. Only the single-view model is ported.
 
 | | |
 |---|---|

@@ -129,8 +129,7 @@ def test_every_model_has_its_own_processors(model):
     image, mesh, pipeline = (getattr(sc, f"{model}{kind}") for kind in ("ImageProcessor", "MeshProcessor", "Pipeline"))
     assert issubclass(image, sc.ImageProcessor) and issubclass(mesh, sc.ProcessorMixin)
     assert "postprocess" in {name for klass in mesh.__mro__ for name in vars(klass)}
-    if hasattr(pipeline, "_mesh_processor"):  # what the pipeline builds in __init__
-        assert type(pipeline._mesh_processor()) is mesh
+    assert f"self.mesh_processor = {mesh.__name__}(" in inspect.getsource(pipeline.__init__)  # built in __init__
 
 
 def test_mesh_processors_follow_the_output_type_of_the_model(sphere):
@@ -200,8 +199,19 @@ def test_a_pipeline_is_a_config_mixin_whose_config_names_its_components(tiny_pip
         tiny_pipe.scheduler = before
     with pytest.raises(TypeError, match="from_pretrained"):
         type(tiny_pipe).from_config(tiny_pipe.config)
-    # a pipeline that extends another registers its parent's components through super().__init__
-    assert "super().__init__(" in inspect.getsource(sc.Pixal3DPipeline.__init__)
+
+
+def test_no_pipeline_inherits_from_another_pipeline():
+    """As in diffusers: a pipeline derives from its task class and mixins, and copies what it shares with another."""
+    pipelines = [cls for cls in exported(sc.Pipeline) if cls.__module__ != "sculptors.pipelines.pipeline_utils" and "__call__" in vars(cls)]  # not the task classes
+    assert sc.Pixal3DPipeline in pipelines and sc.Trellis2Pipeline in pipelines
+    for cls in pipelines:
+        parents = [base for base in cls.__mro__[1:] if base in pipelines]
+        assert not parents, f"{cls.__name__} inherits from {[p.__name__ for p in parents]}"
+    from sculptors.pipelines.pixal3d.pipeline_pixal3d import Pixal3DOutput
+    from sculptors.pipelines.trellis2.pipeline_trellis2 import Trellis2Output
+
+    assert not issubclass(Pixal3DOutput, Trellis2Output)
 
 
 def test_processors_register_their_config_with_the_decorator(tmp_path):

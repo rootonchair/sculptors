@@ -147,8 +147,7 @@ class Pipeline(ConfigMixin):
     def register_modules(self, **kwargs) -> None:
         """
         Store components of the pipeline as attributes and record the library and the class of each in `config`.
-        Called by the `__init__` of every pipeline, after `super().__init__()`. A pipeline that extends another
-        one calls it again for the components it adds.
+        Called by the `__init__` of every pipeline, after `super().__init__()`.
 
         Args:
             kwargs (keyword arguments):

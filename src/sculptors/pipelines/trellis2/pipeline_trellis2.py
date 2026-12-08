@@ -77,7 +77,7 @@ def guided_velocity(model: Callable, sample: torch.Tensor, sigma: float, cond: U
 @dataclass
 class Trellis2Output(ImageTo3DOutput):
     """
-    Output of [`Trellis2Pipeline`] and [`Pixal3DPipeline`].
+    Output of [`Trellis2Pipeline`].
 
     Args:
         meshes (`List[Mesh]`, *optional*):
@@ -162,12 +162,8 @@ class Trellis2Pipeline(ImageConditionMixin, ImageTo3DPipeline):
             shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
             scheduler=scheduler, background_remover=background_remover)
-        self.mesh_processor = self._mesh_processor()
-
-    @staticmethod
-    def _mesh_processor() -> Trellis2MeshProcessor:
-        """The processor that finishes the decoders' output. Built here, not loaded, as diffusers builds its image processor."""
-        return Trellis2MeshProcessor()
+        # decoders' output to finished mesh; built here, not loaded, as diffusers builds its image processor
+        self.mesh_processor = Trellis2MeshProcessor()
 
     @torch.no_grad()
     def encode_image(self, image, size: int = 512, masks: Optional[list] = None) -> torch.Tensor:

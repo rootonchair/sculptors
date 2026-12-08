@@ -81,10 +81,10 @@ classDiagram
     Pipeline <|-- MeshTexturingPipeline
     ImageTo3DPipeline <|-- TripoSGPipeline
     ImageTo3DPipeline <|-- Trellis2Pipeline
-    Trellis2Pipeline <|-- Pixal3DPipeline
+    ImageTo3DPipeline <|-- Pixal3DPipeline
 ```
 
-`TripoSGPipeline` and `Trellis2Pipeline` also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
+No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The three pipelines also inherit `ImageConditionMixin`, left out of the diagram: it holds the two helpers the image-conditioned pipelines share, background removal and image encoding, and has no part in the call. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
 
 ## Models, schedulers and processors
 
@@ -178,7 +178,7 @@ classDiagram
     BaseOutput <|-- MeshOutput
     ImageTo3DOutput <|-- TripoSGOutput
     ImageTo3DOutput <|-- Trellis2Output
-    Trellis2Output <|-- Pixal3DOutput
+    ImageTo3DOutput <|-- Pixal3DOutput
 ```
 
 The outputs of the models and of the schedulers:
