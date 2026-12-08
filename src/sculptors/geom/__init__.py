@@ -2,6 +2,7 @@
 
 from .extract import extract_surface, surface_nets
 from .field import sample_field
+from .flexicubes import flexicubes, sparse_flexicubes_to_mesh
 from .sdf import (
     NormalizationTransform,
     closest_point_on_mesh,

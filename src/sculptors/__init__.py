@@ -23,6 +23,9 @@ from .models import (
     Trellis2FlowTransformer,
     Trellis2SparseDecoder,
     Trellis2StructureDecoder,
+    TrellisLatentFlowTransformer,
+    TrellisMeshDecoder,
+    TrellisStructureFlowTransformer,
     TripoSGTransformer,
     TripoSGVAE,
 )
