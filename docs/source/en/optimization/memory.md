@@ -13,6 +13,8 @@ The image-to-3D models are large: TRELLIS.2 has several flow transformers of 30 
 | TRELLIS.2 | offloading, `"1024"` | 15 GB on the one shape measured |
 | Pixal3D | `dtype="auto"`, offloading, `"1024_cascade"` | 6–8 GB |
 | Pixal3D | `dtype="auto"`, offloading, `"1536_cascade"` | 11 GB |
+| TRELLIS (text) | `dtype="auto"`, no offloading | 7–11 GB, depending on the shape |
+| TRELLIS (text) | float32, no offloading | 11–17 GB |
 
 ## Model offloading
 

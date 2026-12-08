@@ -4,7 +4,7 @@ One diffusers-style API for open 3D generation models, from `from_pretrained` to
 None of the models needs a compiled extension of its original repo: every sparse op and almost every mesh op has a pure PyTorch / NumPy / SciPy implementation. The exception is mesh simplification, done by `pyfqmr`, a base dependency with prebuilt wheels.
 The ported models load their image encoder through `transformers` (an extra).
 
-This is version 0.1: the library foundation and three ported generators: TripoSG, TRELLIS.2 and Pixal3D, plus BiRefNet for background removal.
+This is version 0.1: the library foundation and four ported generators: TripoSG, TRELLIS.2, Pixal3D and the text-to-3D model of the first TRELLIS, plus BiRefNet for background removal.
 The spec's working name was Forma; the code uses the name it chose, `sculptors`.
 
 Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quickstart](docs/source/en/quicktour.md); there are guides for each task, conceptual pages on the design and on how models are verified, and an API reference generated from the docstrings.
@@ -18,8 +18,8 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | Geometry | Surface nets on dense and sparse SDFs, near-surface sampling of point-query fields (`sample_field`), Marching Cubes via scikit-image, mesh → SDF with flood-fill watertighting, QEM decimation, hole filling, UV unwrap, lathe rebuild, LOD chain | Dual contouring with normals, quad remeshers |
 | Raster | Tile-based rasterizer, UV-space texture baking with seam dilation | Camera rendering, projection of a reference image |
 | Loading | `Pipeline.from_pretrained` with `sculptors_index.json`, per-pipeline component loading, shared components, components from `transformers` / `diffusers` (`[library, class]` index entries), `ModelMixin` with `subfolder` / `dtype` / `variant`, one `ConfigMixin` under models, schedulers and processors (`model.config`), `enable_model_cpu_offload`, components loaded from another repo (a third index item), converters for original checkpoints (TripoSG, TRELLIS.2, Pixal3D) | LoRA, converted weights on the Hub |
-| Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
-| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 146 tests plus 85 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
+| Pipelines | **`TripoSGPipeline`** (image → mesh), **`Trellis2Pipeline`** and **`Pixal3DPipeline`** (image → mesh with PBR textures), **`TrellisTextTo3DPipeline`** (text → mesh with a base-colour texture), all from the original weights; `sculptors.pipeline(task)`; mesh post-processing on the processors (`MeshProcessor.postprocess`, `Trellis2MeshProcessor.postprocess`); one call contract per task, checked by a contract test | Ports of TriFlow, Direct3D-S2, Hunyuan3D 2.1 (see `TODO.md`) |
+| Around it | Processors, flow-matching Euler and Heun schedulers, `sculptors.eval` metrics, `sculptors serve`, 181 tests plus 112 parity tests (`pytest -m parity`; they need fixtures made with each original repo, and are skipped without them) | Training examples, benchmark splits, render-based FID, quad-pairable ratio, ComfyUI pack |
 
 ## Models
 
@@ -29,6 +29,7 @@ Documentation: [`docs/source/en`](docs/source/en/index.md). Start with the [quic
 | BiRefNet | image → foreground mask (the `background_remover` component) | MIT | `ZhengPeng7/BiRefNet`, original weight file loaded as it is | Network and image-to-mask on 5 inputs, CPU and Apple GPU |
 | TRELLIS.2 | image → mesh + PBR attributes on voxels, baked to a textured GLB | MIT; its DINOv3 encoder is gated with its own licence | `microsoft/TRELLIS.2-4B`, converted on first load | All three stages on 5 inputs: structure on an Apple GPU, shape and texture on CUDA, in float32 and in the released half-precision mix |
 | Pixal3D | image → mesh + PBR attributes on voxels, aligned with the image | MIT; DINOv3 as above; the NAF upsampler is Apache-2.0 | `TencentARC/Pixal3D` (single-view files), converted on first load | Conditioning, the four flow models and their samplings on 5 inputs, on CUDA in float32 and in the released half-precision mix. Decoders are TRELLIS.2's files |
+| TRELLIS (text) | text → mesh with vertex colours, baked to a textured GLB | MIT; FlexiCubes extraction is Apache-2.0; CLIP text encoder MIT | `microsoft/TRELLIS-text-xlarge`, converted on first load | Text tokens, both flow models and their samplings, the mesh decoder and the mesh extraction on 3 prompts, on CUDA in float32 and in the released half precision. Not ported: the Gaussian and radiance-field decoders and the original's texture bake |
 
 A model counts as supported only with a parity test against its reference repo. `sculptors.testing` holds dummy pipelines with random weights (SparseFlow) for the tests; they are not models.
 
@@ -215,6 +216,20 @@ Measured against the original on an RTX PRO 6000, on 5 images, each step fed wit
 | Latents after each full sampling; structure voxels | equal; identical | 0.3–18%; 95–99% overlap |
 
 The float32 differences are the size of that GPU's own run-to-run differences in float32, as for TRELLIS.2.
+
+## TRELLIS: text to mesh
+
+```python
+pipe = sc.Pipeline.from_pretrained("microsoft/TRELLIS-text-xlarge").to("cuda")   # 4.5 GB plus the CLIP text encoder, converted on first load
+mesh = pipe(prompt="a chair looking like an avocado", generator=torch.Generator("cpu").manual_seed(1)).meshes[0]
+sc.export_to_glb(mesh, "chair.glb")
+```
+
+The text-conditioned model of the first TRELLIS, and the library's `text-to-3d` pipeline. Two samplings on voxels (structure, then a structured latent), a decoder to FlexiCubes features on a 256^3 grid, and a mesh with a colour per vertex extracted from them. `examples/trellis_text_to_glb.py` is the prompt → GLB script.
+
+- **`guidance_scale`** means what it means elsewhere in the library, 1 being no guidance: the original's `cfg_strength` of 7.5 is 8.5 here. `num_inference_steps`, `guidance_scale` and `latents` take a dict naming the stages `"structure"` and `"latent"`.
+- **`output_type="raw"`** returns the extracted mesh, a few hundred thousand triangles with `vertex_attrs["color"]`; `pipe.mesh_processor.postprocess(raw, face_count=..., texture_size=...)` simplifies it, unwraps it and bakes the colours into a texture.
+- **Not ported:** the Gaussian and radiance-field decoders, and the original's texture bake, which renders the Gaussians (its rasteriser is non-commercial). The texture here has the detail of the 256 grid and is blurrier than the original's. The export also does not remove faces hidden inside the shape, as the original's does.
 
 ## Post-process any mesh
 

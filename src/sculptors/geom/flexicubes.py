@@ -29,8 +29,18 @@ FEATURE_LAYOUT = {"sdf": (8, 1), "deform": (8, 3), "weights": (21,), "color": (8
 
 
 def split_features(feats: torch.Tensor) -> dict:
-    """Cut per-voxel FlexiCubes features (N, 53) or, with colours, (N, 101) into the parts of ``FEATURE_LAYOUT``:
-    ``sdf`` (N, 8, 1), ``deform`` (N, 8, 3), ``weights`` (N, 21) and ``color`` (N, 8, 6)."""
+    """
+    Cut the FlexiCubes features of a decoder into their parts.
+
+    Args:
+        feats (`torch.Tensor` of shape `(num_voxels, 53)` or `(num_voxels, 101)`):
+            The features of each voxel: per corner the signed field and a deformation, the weights of the cube
+            and, in the longer form, per corner a colour and a normal.
+
+    Returns:
+        `dict`: `sdf` of shape `(num_voxels, 8, 1)`, `deform` `(num_voxels, 8, 3)`, `weights`
+        `(num_voxels, 21)` and, in the longer form, `color` `(num_voxels, 8, 6)`.
+    """
     sizes = {name: math.prod(shape) for name, shape in FEATURE_LAYOUT.items()}
     names = list(sizes) if feats.shape[1] == sum(sizes.values()) else [n for n in sizes if n != "color"]
     if feats.shape[1] != sum(sizes[n] for n in names):
@@ -174,17 +184,35 @@ def flexicubes(vertices: torch.Tensor, field: torch.Tensor, cubes: torch.Tensor,
 def sparse_flexicubes_to_mesh(coords: torch.Tensor, sdf: torch.Tensor, deform: torch.Tensor, weights: torch.Tensor,
                               colors: Optional[torch.Tensor] = None, resolution: int = 256
                               ) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
-    """Mesh of FlexiCubes features on sparse voxels, as TRELLIS decodes them.
+    """
+    Extract the mesh of FlexiCubes features on sparse voxels, as TRELLIS decodes them.
 
-    Every voxel of ``coords`` (N, 3), on a ``resolution^3`` grid, carries values for its eight corners, ordered as
-    ``CUBE_CORNERS``: the signed field ``sdf`` (N, 8), negative inside, a deformation ``deform`` (N, 8, 3) before
-    its tanh, and optionally attributes ``colors`` (N, 8, C) before their sigmoid; and the 21 FlexiCubes weights
-    ``weights`` (N, 21) of the cube itself before their activations (12 beta, 8 alpha, 1 gamma). A corner takes
-    the mean of what the voxels around it say. Corners of no voxel are outside (field 1), not deformed, with
-    attributes 0.5.
+    Every voxel carries values for its eight corners, ordered as `sculptors.geom.flexicubes.CUBE_CORNERS`, and the
+    weights of its cube. A corner takes the mean of what the voxels around it say. A corner of no voxel is
+    outside (field 1), not deformed, with attributes 0.5.
 
-    Returns the vertices (V, 3) inside ``[-0.5, 0.5]^3``, the triangles (F, 3) and the attributes (V, C) in
-    ``[0, 1]`` or None."""
+    The original fills a dense grid and extracts from that. This works on the cubes the surface crosses alone
+    and returns the same vertices and faces, in the same order.
+
+    Args:
+        coords (`torch.Tensor` of shape `(num_voxels, 3)`):
+            The integer coordinates of the voxels on a `resolution^3` grid, in any order.
+        sdf (`torch.Tensor` of shape `(num_voxels, 8)`):
+            The signed field at the corners of each voxel, negative inside.
+        deform (`torch.Tensor` of shape `(num_voxels, 8, 3)`):
+            How far each corner moves from its place in the grid, before its tanh: at most half a cell.
+        weights (`torch.Tensor` of shape `(num_voxels, 21)`):
+            The FlexiCubes weights of each cube before their activations: 12 for its edges, 8 for its corners,
+            and one that chooses how a quad is split.
+        colors (`torch.Tensor` of shape `(num_voxels, 8, channels)`, *optional*):
+            Attributes of the corners before their sigmoid, carried to the vertices of the mesh.
+        resolution (`int`, *optional*, defaults to 256):
+            The side of the voxel grid.
+
+    Returns:
+        `tuple`: The vertices `(num_vertices, 3)` inside `[-0.5, 0.5]^3`, the triangles `(num_faces, 3)`, and
+        the attributes `(num_vertices, channels)` in `[0, 1]`, or `None` without `colors`.
+    """
     device, r = coords.device, resolution
     corners = torch.tensor(CUBE_CORNERS, dtype=torch.long, device=device)
     coords = coords.long()

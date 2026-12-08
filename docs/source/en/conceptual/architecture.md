@@ -82,9 +82,10 @@ classDiagram
     ImageTo3DPipeline <|-- TripoSGPipeline
     ImageTo3DPipeline <|-- Trellis2Pipeline
     ImageTo3DPipeline <|-- Pixal3DPipeline
+    TextTo3DPipeline <|-- TrellisTextTo3DPipeline
 ```
 
-No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The same holds for small helpers: `remove_background` is written in `TripoSGPipeline` and copied into the other two. No supported model implements `text-to-3d`, `mesh-to-mesh` or `mesh-texturing` yet; the last two are exercised by dummy pipelines in `sculptors.testing`.
+No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The same holds for small helpers: `remove_background` is written in `TripoSGPipeline` and copied into the other two. No supported model implements `mesh-to-mesh` or `mesh-texturing` yet; they are exercised by dummy pipelines in `sculptors.testing`.
 
 ## Models, schedulers and processors
 
@@ -132,12 +133,17 @@ classDiagram
     class DualGridMeshProcessor {
         postprocess(): dual grid to mesh, rebuild, simplify, unwrap, bake
     }
+    class FlexiCubesMeshProcessor {
+        postprocess(): FlexiCubes to mesh, simplify, unwrap, bake
+    }
     ProcessorMixin <|-- MeshProcessor
     MeshProcessor <|-- SDFMeshProcessor
     MeshProcessor <|-- DualGridMeshProcessor
+    MeshProcessor <|-- FlexiCubesMeshProcessor
     SDFMeshProcessor <|-- TripoSGMeshProcessor
     DualGridMeshProcessor <|-- Trellis2MeshProcessor
     Trellis2MeshProcessor <|-- Pixal3DMeshProcessor
+    FlexiCubesMeshProcessor <|-- TrellisMeshProcessor
 ```
 
 The image encoders, DINOv2 and DINOv3, are 🤗 Transformers models and are not in these diagrams.

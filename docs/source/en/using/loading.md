@@ -33,6 +33,7 @@ pipe.to("cuda")
 |---|---|
 | TripoSG | float16 for every model, the image encoder included |
 | TRELLIS.2, Pixal3D | the blocks of the flow transformers in bfloat16 and of the decoders in float16, the layers around them and the image encoder in float32 |
+| TRELLIS (text) | the blocks of the two flow transformers and of the mesh decoder in float16, the layers around them and the text encoder in float32 |
 
 > [!WARNING]
 > The default is half precision, which is meant for a GPU. On a CPU, pass `dtype=torch.float32`. This differs from 🤗 Diffusers, where the default is float32.
@@ -54,6 +55,7 @@ When [`~Pipeline.from_pretrained`] is given such an id, it:
 | `VAST-AI/TripoSG` | `sculptors.convert.triposg.convert_triposg` | The repository is already in a 🤗 Diffusers layout; folders are renamed |
 | `microsoft/TRELLIS.2-4B` | `sculptors.convert.trellis2.convert_trellis2` | Also fetches the DINOv3 encoder the original names |
 | `TencentARC/Pixal3D` | `sculptors.convert.pixal3d.convert_pixal3d` | Also fetches DINOv3, and the NAF checkpoint from its GitHub release |
+| `microsoft/TRELLIS-text-xlarge` | `sculptors.convert.trellis.convert_trellis_text` | Also fetches the decoders from `microsoft/TRELLIS-image-large` and the CLIP text encoder; needs `transformers` |
 
 Set `SCULPTORS_CACHE` to change where converted folders are written.
 

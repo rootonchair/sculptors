@@ -26,7 +26,7 @@ None of the supported models needs a compiled extension of its original reposito
 
 | Extra | Installs | Needed for |
 |---|---|---|
-| `transformers` | `transformers>=4.56` | Every image-to-3D pipeline. The lower bound is the release that added DINOv3, which TRELLIS.2 and Pixal3D use |
+| `transformers` | `transformers>=4.56` | Every image-to-3D pipeline, and the text encoder of TRELLIS. The lower bound is the release that added DINOv3, which TRELLIS.2 and Pixal3D use |
 | `mesh` | `xatlas`, `trimesh`, `scikit-image` | UV unwrapping with fewer seams below 50,000 faces; mesh file formats beyond OBJ, PLY, STL and GLB; Marching Cubes as an alternative surface extraction |
 | `fast` | `meshoptimizer`, `xatlas` | A guaranteed face budget in [`MeshProcessor.postprocess`] (`hard_budget=True`). meshoptimizer is published as source only, so installing it compiles C++ |
 | `dev` | `pytest`, `xatlas`, `trimesh` | Running the tests |
@@ -54,6 +54,7 @@ The original weights are downloaded into the 🤗 Hub cache and converted into `
 | TripoSG | 8 GB |
 | TRELLIS.2 | 15 GB, plus DINOv3 |
 | Pixal3D | 24 GB, plus DINOv3 and the NAF upsampler |
+| TRELLIS (text) | 4.5 GB, plus the CLIP text encoder (1.7 GB downloaded, 0.5 GB kept) |
 | BiRefNet | 0.4 GB |
 
 Conversion rewrites the configs and links the weight files into the converted folder. When the two caches are on the same filesystem the weights are hard-linked and take no extra space; across filesystems they are copied.

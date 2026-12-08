@@ -42,4 +42,8 @@ print(sc.geom.topology_report(low))
 
 [[autodoc]] geom.extract_surface
 
+[[autodoc]] geom.sparse_flexicubes_to_mesh
+
+[[autodoc]] geom.split_features
+
 [[autodoc]] geom.sample_field

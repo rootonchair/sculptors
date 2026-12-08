@@ -11,6 +11,9 @@ All models inherit from [`ModelMixin`] and [`ConfigMixin`]. [`ModelMixin`] loads
 | [`Trellis2FlowTransformer`](trellis2_flow_transformer) | TRELLIS.2, Pixal3D | Flow transformer over voxel tokens; one class for every stage |
 | [`Trellis2StructureDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | Structure latent to occupancy |
 | [`Trellis2SparseDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | A latent on voxels to a flexible dual grid, or to PBR attributes |
+| [`TrellisStructureFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a dense latent grid |
+| [`TrellisLatentFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a latent on voxels, between pooling convolution blocks |
+| [`TrellisMeshDecoder`](trellis_mesh_decoder) | TRELLIS | A latent on voxels to FlexiCubes features on a four times finer grid |
 | [`NAFUpsampler`](naf_upsampler) | Pixal3D | Image-guided upsampling of patch features |
 | [`BiRefNet`](birefnet) | any image-to-3D pipeline | Background removal |
 
@@ -43,10 +46,10 @@ prediction = transformer(latents, timestep, image_tokens, return_dict=False)[0]
 
 | Model | Call | Output |
 |---|---|---|
-| [`TripoSGTransformer`], [`Trellis2FlowTransformer`] | `forward` | [`TransformerOutput`]: `sample` |
+| [`TripoSGTransformer`], [`Trellis2FlowTransformer`], [`TrellisStructureFlowTransformer`], [`TrellisLatentFlowTransformer`] | `forward` | [`TransformerOutput`]: `sample` |
 | [`TripoSGVAE`] | `encode` | [`EncoderOutput`]: `latents` |
 | [`TripoSGVAE`] | `decode` | [`DecoderOutput`]: `sample` |
-| [`Trellis2StructureDecoder`] | `forward` | [`DecoderOutput`]: `sample` |
+| [`Trellis2StructureDecoder`], [`TrellisMeshDecoder`] | `forward` | [`DecoderOutput`]: `sample` |
 | [`Trellis2SparseDecoder`] | `forward` | [`SparseDecoderOutput`]: `sample`, `subdivisions` |
 | [`NAFUpsampler`] | `forward` | [`UpsamplerOutput`]: `sample` |
 | [`BiRefNet`] | `forward` | [`SegmentationOutput`]: `logits` |
@@ -59,6 +62,7 @@ Several original models run their blocks in half precision and keep the layers a
 |---|---|
 | [`Trellis2FlowTransformer`] | bfloat16 |
 | [`Trellis2StructureDecoder`], [`Trellis2SparseDecoder`] | float16 |
+| [`TrellisStructureFlowTransformer`], [`TrellisLatentFlowTransformer`], [`TrellisMeshDecoder`] | float16 |
 | [`TripoSGTransformer`], [`TripoSGVAE`] | float16, the whole model |
 | [`NAFUpsampler`], [`BiRefNet`] | none recorded: float32 unless a `dtype` is given |
 

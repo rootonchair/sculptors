@@ -26,6 +26,7 @@ A model with an intermediate result of its own subclasses the task's output and 
 | [`~pipelines.triposg.pipeline_triposg.TripoSGOutput`] | `sdfs` | `output_type="sdf"` |
 | [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`] | `raw_meshes`, `voxel_coords`, `voxel_attrs`, `resolutions` | `output_type="raw"` |
 | [`~pipelines.pixal3d.pipeline_pixal3d.Pixal3DOutput`] | the same fields as `Trellis2Output` | `output_type="raw"` |
+| [`~pipelines.trellis.pipeline_trellis_text_to_3d.TrellisOutput`] | `raw_meshes` | `output_type="raw"` |
 
 See [Outputs and export](../using/outputs_and_export) for how to use each.
 

@@ -36,6 +36,7 @@ Each pipeline's page reports its own results. In summary:
 | TripoSG | Single calls of the transformer and the VAE identical; final shapes 99.7–100% the same | Within the GPU's own noise; final shapes 99.7–99.9% the same |
 | TRELLIS.2 | Flow models and all samplings identical; float16 decoders within their rounding | Within the GPU's own noise |
 | Pixal3D | Conditioning, flow models and all samplings identical | Within the GPU's own noise |
+| TRELLIS (text) | Text tokens, the structure model, its sampling and the voxels identical; latent model and decoder within their rounding (0.07% and 0.26%); mesh extraction identical | Within the GPU's own noise; decoder within 2e-4, mesh extraction identical |
 | BiRefNet | not run | Network within 1e-5; every mask pixel equal (CPU and Apple GPU) |
 
 ## What is deliberately different
@@ -73,6 +74,7 @@ pytest -m parity
 | TripoSG | `SCULPTORS_PARITY_DIR` |
 | TRELLIS.2 | `SCULPTORS_TRELLIS2_PARITY_DIR` |
 | Pixal3D | `SCULPTORS_PIXAL3D_PARITY_DIR` |
+| TRELLIS (text) | `SCULPTORS_TRELLIS_TEXT_PARITY_DIR` |
 | BiRefNet | `SCULPTORS_BIREFNET_PARITY_DIR` |
 
 3. **Run.** A test whose fixtures or weights are absent is skipped, so a run with nothing skipped is a full comparison.

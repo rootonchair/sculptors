@@ -188,6 +188,10 @@ class _SparseConv3d(nn.Module):
         nn.init.normal_(self.conv.weight, std=(kernel_size ** 3 * in_channels) ** -0.5)
 
     def forward(self, x: SparseTensor) -> SparseTensor:
+        if self.kernel_size == 1:
+            # spconv applies a 1^3 kernel as a matrix product with the weight's memory read as (in, out), not
+            # (out, in) transposed. The released weights were trained through that reading, so it is kept.
+            return x.replace(x.feats @ self.conv.weight.reshape(-1, self.conv.weight.shape[0]) + self.conv.bias)
         weight = self.conv.weight.reshape(self.conv.weight.shape[0], self.kernel_size ** 3, -1).permute(1, 2, 0)
         return sparse_ops.sparse_conv3d(x, weight, self.conv.bias, self.kernel_size)
 

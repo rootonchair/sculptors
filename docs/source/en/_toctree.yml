@@ -56,6 +56,8 @@
       title: TRELLIS.2
     - local: api/pipelines/pixal3d
       title: Pixal3D
+    - local: api/pipelines/trellis
+      title: TRELLIS
     title: Pipelines
   - sections:
     - local: api/models/overview
@@ -68,6 +70,10 @@
       title: Trellis2FlowTransformer
     - local: api/models/trellis2_decoders
       title: TRELLIS.2 decoders
+    - local: api/models/trellis_flow_transformers
+      title: TRELLIS flow transformers
+    - local: api/models/trellis_mesh_decoder
+      title: TrellisMeshDecoder
     - local: api/models/naf_upsampler
       title: NAFUpsampler
     - local: api/models/birefnet
