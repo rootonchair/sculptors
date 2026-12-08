@@ -208,15 +208,29 @@ def _sparse_attention_reference(
 
 @register_op("sparse_cross_attention")
 def _sparse_cross_attention_reference(
-    q: torch.Tensor, batch: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_heads: int
+    q: torch.Tensor, batch: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_heads: int,
+    kv_batch: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
-    """Each (N, C) row attends to the dense context (B, L, C) of its own batch item."""
+    """Each (N, C) row attends to the context of its own batch item.
+
+    The context is dense, keys and values (B, L, C), or ragged: (M, C) rows with the batch item ``kv_batch`` (M,)
+    of each, as the voxels of a sparse condition. Every batch item with queries needs at least one context row."""
     c = q.shape[1]
     qp, _, pos = pad_groups(q, batch)
     present = torch.unique(batch)  # batch items that have voxels, in pad order
     g, l, _ = qp.shape
     heads = lambda t: t.reshape(t.shape[0], t.shape[1], num_heads, c // num_heads).transpose(1, 2)
-    out = F.scaled_dot_product_attention(heads(qp), heads(k[present]), heads(v[present]))
+    if kv_batch is None:
+        out = F.scaled_dot_product_attention(heads(qp), heads(k[present]), heads(v[present]))
+    else:
+        kvp, kv_mask, _ = pad_groups(torch.cat([k, v], 1), kv_batch)
+        kv_items = torch.unique(kv_batch)
+        rows = torch.searchsorted(kv_items, present).clamp_(max=kv_items.numel() - 1)
+        if not torch.equal(kv_items[rows], present):
+            raise ValueError("every batch item with queries needs context rows")
+        kvp, kv_mask = kvp[rows], kv_mask[rows]
+        out = F.scaled_dot_product_attention(heads(qp), heads(kvp[..., :c]), heads(kvp[..., c:]),
+                                             attn_mask=kv_mask[:, None, None, :])
     return out.transpose(1, 2).reshape(g * l, c)[pos]
 
 

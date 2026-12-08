@@ -250,12 +250,18 @@ class _SparseAttention(nn.Module):
         """Apply a per-head norm to ``(..., channels)`` and return the same shape."""
         return norm(x.reshape(*x.shape[:-1], self.heads, -1)).reshape(x.shape) if self.qk_rms_norm else x
 
-    def forward(self, feats: torch.Tensor, batch: torch.Tensor, context: Optional[torch.Tensor] = None,
+    def forward(self, feats: torch.Tensor, batch: torch.Tensor, context: Union[torch.Tensor, SparseTensor, None] = None,
                 group: Optional[torch.Tensor] = None) -> torch.Tensor:
         """``feats`` (N, C) with the sample index ``batch`` (N,) of every row. Self-attention runs within
-        ``group`` (N,), the sample by default; cross-attention reads ``context`` (B, L, context_dim)."""
+        ``group`` (N,), the sample by default; cross-attention reads ``context``: tokens (B, L, context_dim), or a
+        sparse tensor whose voxels are the tokens of their sample."""
         if self.is_cross:
             q = self._normalise(getattr(self, "q_rms_norm", None), self.to_q(feats))
+            if isinstance(context, SparseTensor):
+                k, v = self.to_kv(context.feats).chunk(2, -1)
+                k = self._normalise(getattr(self, "k_rms_norm", None), k)
+                out = sparse_ops.sparse_cross_attention(q, batch, k, v, self.heads, kv_batch=context.coords[:, 0].long())
+                return self.to_out(out)
             k, v = self.to_kv(context).reshape(*context.shape[:2], 2, -1).unbind(2)
             out = sparse_ops.sparse_cross_attention(q, batch, self._normalise(getattr(self, "k_rms_norm", None), k), v, self.heads)
         else:
@@ -354,16 +360,18 @@ class TrellisLatentFlowTransformer(ModelMixin):
             self.out_blocks.extend(_SparseResBlock(chs * 2, model_channels, chs) for _ in range(num_io_res_blocks - 1))
         self.out_layer = nn.Linear(levels[0], out_channels)
 
-    def forward(self, hidden_states: SparseTensor, timestep: torch.Tensor, encoder_hidden_states: torch.Tensor,
-                return_dict: bool = True) -> Union[TransformerOutput, Tuple[SparseTensor]]:
+    def forward(self, hidden_states: SparseTensor, timestep: torch.Tensor,
+                encoder_hidden_states: Union[torch.Tensor, SparseTensor], return_dict: bool = True
+                ) -> Union[TransformerOutput, Tuple[SparseTensor]]:
         """
         Args:
             hidden_states ([`SparseTensor`]):
                 The noisy latent on the occupied voxels, with `in_channels` channels.
             timestep (`torch.Tensor`):
                 The timestep in `[0, 1000]`: a scalar, or one value per sample.
-            encoder_hidden_states (`torch.Tensor` of shape `(batch_size, sequence_length, cond_channels)`):
-                The condition tokens.
+            encoder_hidden_states (`torch.Tensor` of shape `(batch_size, sequence_length, cond_channels)` or [`SparseTensor`]):
+                The condition tokens. A [`SparseTensor`] with `cond_channels` channels is a condition on voxels:
+                every voxel of it is a token of its sample, so samples can have different numbers of tokens.
             return_dict (`bool`, *optional*, defaults to `True`):
                 Whether to return a [`TransformerOutput`] instead of a plain tuple.
 
