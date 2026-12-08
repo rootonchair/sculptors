@@ -68,11 +68,11 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
             The tokenizer of the text encoder.
         text_encoder (`transformers.CLIPTextModel`):
             The text encoder. The tokens of its last layer condition both flow transformers.
-        structure_flow ([`TrellisStructureFlowTransformer`]):
+        structure_transformer ([`TrellisStructureFlowTransformer`]):
             The flow transformer of the structure stage, on a dense 16^3 grid.
         structure_decoder ([`Trellis2StructureDecoder`]):
             Decodes the structure latent to occupancy on a 64^3 grid. TRELLIS.2 uses the same decoder.
-        latent_flow ([`TrellisLatentFlowTransformer`]):
+        latent_transformer ([`TrellisLatentFlowTransformer`]):
             The flow transformer of the latent stage, on the occupied voxels.
         mesh_decoder ([`TrellisMeshDecoder`]):
             Decodes the structured latent to FlexiCubes features on a 256^3 grid.
@@ -83,10 +83,10 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
     output_types = ("mesh", "raw", "latent")
     stages = ("structure", "latent")
 
-    def __init__(self, tokenizer, text_encoder, structure_flow, structure_decoder, latent_flow, mesh_decoder, scheduler):
+    def __init__(self, tokenizer, text_encoder, structure_transformer, structure_decoder, latent_transformer, mesh_decoder, scheduler):
         super().__init__()
-        self.register_modules(tokenizer=tokenizer, text_encoder=text_encoder, structure_flow=structure_flow,
-                              structure_decoder=structure_decoder, latent_flow=latent_flow, mesh_decoder=mesh_decoder,
+        self.register_modules(tokenizer=tokenizer, text_encoder=text_encoder, structure_transformer=structure_transformer,
+                              structure_decoder=structure_decoder, latent_transformer=latent_transformer, mesh_decoder=mesh_decoder,
                               scheduler=scheduler)
         # decoder's output to finished mesh; built here, not loaded, as diffusers builds its image processor
         self.mesh_processor = TrellisMeshProcessor()
@@ -178,7 +178,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
             `tuple`: The integer coordinates `(N, 3)` of the occupied voxels on the 64^3 grid, and the structure
             latent of shape `(1, 8, 16, 16, 16)`.
         """
-        flow = self.structure_flow
+        flow = self.structure_transformer
         r, device = flow.resolution, self.device
         if latents is None:
             latents = randn_tensor((1, flow.in_channels, r, r, r), generator, device, torch.float32)
@@ -225,7 +225,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         Returns:
             [`SparseTensor`]: The structured latent on the voxels of `coords`, as the mesh decoder takes it.
         """
-        flow = self.latent_flow
+        flow = self.latent_transformer
         device = self.device
         if coords.shape[0] == 0:
             raise ValueError("the structure stage found no occupied voxel; try another seed or prompt")

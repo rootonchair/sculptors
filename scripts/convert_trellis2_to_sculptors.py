@@ -26,13 +26,13 @@ from sculptors.utils.hub_utils import resolve_repo
 REPO_ID = "microsoft/TRELLIS.2-4B"
 # component -> (key in the original pipeline.json, sculptors class name)
 MODELS = {
-    "structure_flow": ("sparse_structure_flow_model", "Trellis2FlowTransformer"),
+    "structure_transformer": ("sparse_structure_flow_model", "Trellis2FlowTransformer"),
     "structure_decoder": ("sparse_structure_decoder", "Trellis2StructureDecoder"),
-    "shape_flow_512": ("shape_slat_flow_model_512", "Trellis2FlowTransformer"),
-    "shape_flow_1024": ("shape_slat_flow_model_1024", "Trellis2FlowTransformer"),
+    "shape_transformer_512": ("shape_slat_flow_model_512", "Trellis2FlowTransformer"),
+    "shape_transformer_1024": ("shape_slat_flow_model_1024", "Trellis2FlowTransformer"),
     "shape_decoder": ("shape_slat_decoder", "Trellis2SparseDecoder"),
-    "texture_flow_512": ("tex_slat_flow_model_512", "Trellis2FlowTransformer"),
-    "texture_flow_1024": ("tex_slat_flow_model_1024", "Trellis2FlowTransformer"),
+    "texture_transformer_512": ("tex_slat_flow_model_512", "Trellis2FlowTransformer"),
+    "texture_transformer_1024": ("tex_slat_flow_model_1024", "Trellis2FlowTransformer"),
     "texture_decoder": ("tex_slat_decoder", "Trellis2SparseDecoder"),
 }
 _NORMALIZATION = {"shape_decoder": "shape_slat_normalization", "texture_decoder": "tex_slat_normalization"}
@@ -115,9 +115,9 @@ def convert_trellis2(source: str, output_dir: str, link_encoder: bool = False, *
     with open(os.path.join(src, "pipeline.json")) as f:
         args = json.load(f)["args"]
     components = convert_components(args, src, output_dir, MODELS, link_encoder, **hub_kwargs)
-    Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
+    Trellis2ImageProcessor().save_pretrained(os.path.join(output_dir, "image_processor"))
     write_index(output_dir, "Trellis2Pipeline", REPO_ID,
-                {"processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None})
+                {"image_processor": ["sculptors", "Trellis2ImageProcessor"], **components, "background_remover": None})
     return output_dir
 
 

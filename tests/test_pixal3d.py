@@ -108,12 +108,12 @@ def test_stages_run_with_tiny_models():
         resolution=r, in_channels=cin, out_channels=cout, model_channels=48, cond_channels=24, num_blocks=1, num_heads=4,
         mlp_ratio=2.0, proj_channels=proj).eval()
     pipe = Pixal3DPipeline(
-        processor=sc.Pixal3DImageProcessor(size=32),
+        image_processor=sc.Pixal3DImageProcessor(size=32),
         image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
-        structure_flow=flow(8, 8, 4, 24),
+        structure_transformer=flow(8, 8, 4, 24),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1).eval(),
-        shape_flow_512=flow(4, 4, 32, 48), shape_flow_1024=flow(4, 4, 64, 48), shape_decoder=tiny_decoder(out_channels=7),
-        texture_flow_1024=flow(8, 4, 64, 48), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
+        shape_transformer_512=flow(4, 4, 32, 48), shape_transformer_1024=flow(4, 4, 64, 48), shape_decoder=tiny_decoder(out_channels=7),
+        texture_transformer_1024=flow(8, 4, 64, 48), texture_decoder=tiny_decoder(out_channels=6, pred_subdiv=False),
         scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0),
         feature_upsampler=NAFUpsampler(dim=32, kernel_size=3, img_layers=1).eval(),
     )

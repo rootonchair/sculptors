@@ -89,7 +89,7 @@ def test_text_tokens(pipe, case, meta):
 def test_structure_flow_call(pipe, case, meta, tol):
     _, ref = case
     device = pipe.device
-    out = pipe.structure_flow(ref["structure_noise"].to(device), torch.tensor(meta["timestep"], device=device), ref["cond"].to(device)).sample
+    out = pipe.structure_transformer(ref["structure_noise"].to(device), torch.tensor(meta["timestep"], device=device), ref["cond"].to(device)).sample
     assert rel(out, ref["structure_flow_out"]) < tol["call"]
 
 
@@ -121,7 +121,7 @@ def test_latent_flow_call(pipe, case, meta, tol):
     _, ref = case
     device = pipe.device
     x = sc.SparseTensor(ref["coords"].to(device), ref["latent_noise"].to(device), 64, 1)
-    out = pipe.latent_flow(x, torch.tensor(meta["timestep"], device=device), ref["cond"].to(device)).sample
+    out = pipe.latent_transformer(x, torch.tensor(meta["timestep"], device=device), ref["cond"].to(device)).sample
     assert torch.equal(out.coords.cpu(), ref["coords"])
     assert rel(out.feats, ref["latent_flow_out"]) < tol["call"]
 

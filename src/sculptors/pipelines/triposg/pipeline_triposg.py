@@ -58,7 +58,7 @@ class TripoSGPipeline(ImageTo3DPipeline):
     (loading, saving, moving between devices).
 
     Args:
-        processor ([`TripoSGImageProcessor`]):
+        image_processor ([`TripoSGImageProcessor`]):
             Crops the image to the object, puts it on white and normalises it for the image encoder.
         image_encoder (`transformers.Dinov2Model`):
             The image encoder. Its tokens condition the transformer through cross-attention.
@@ -77,9 +77,9 @@ class TripoSGPipeline(ImageTo3DPipeline):
     output_types = ("mesh", "sdf", "latent")
     stages = ("shape",)
 
-    def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
+    def __init__(self, image_processor, image_encoder, transformer, vae, scheduler, background_remover=None):
         super().__init__()
-        self.register_modules(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                  scheduler=scheduler, background_remover=background_remover)
         self.mesh_processor = TripoSGMeshProcessor()  # field to finished mesh; built here, not loaded
 
@@ -97,9 +97,9 @@ class TripoSGPipeline(ImageTo3DPipeline):
             about the object, so such an image gets a mask too.
         """
         masks = [None] * len(images)
-        if self.background_remover is None or self.processor.config.get("background") == "none":
+        if self.background_remover is None or self.image_processor.config.get("background") == "none":
             return masks
-        tensors = [self.processor.to_tensor(im) for im in images]
+        tensors = [self.image_processor.to_tensor(im) for im in images]
         todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
@@ -121,8 +121,8 @@ class TripoSGPipeline(ImageTo3DPipeline):
             `torch.Tensor` of shape `(batch_size, sequence_length, hidden_size)`: The tokens of the image encoder
             (its `last_hidden_state` when it is a 🤗 Transformers model).
         """
-        images = self.processor.as_list(image)
-        inputs = self.processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        images = self.image_processor.as_list(image)
+        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt")
         with self.on_device(self.image_encoder) as enc:
             out = enc(inputs.pixel_values.to(self.device, enc.dtype))
         return getattr(out, "last_hidden_state", out)

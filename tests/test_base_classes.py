@@ -124,7 +124,7 @@ def test_conversion_writes_its_index_last_and_nothing_is_converted_at_load_time(
     write_index(str(tmp_path), "TripoSGPipeline", "VAST-AI/TripoSG", {}, dtype="float16")
     with open(tmp_path / "sculptors_index.json") as f:
         index = json.load(f)
-    assert index["_layout_version"] == LAYOUT_VERSION == 4 and index["_converted_from"] == "VAST-AI/TripoSG" and index["_dtype"] == "float16"
+    assert index["_layout_version"] == LAYOUT_VERSION == 5 and index["_converted_from"] == "VAST-AI/TripoSG" and index["_dtype"] == "float16"
     # the package holds no converter: the scripts are outside it, as in diffusers
     assert not hasattr(sc, "convert") and importlib.util.find_spec("sculptors.convert") is None
     # loading a model's original repository says where the converted one and the script are
@@ -189,7 +189,7 @@ def test_the_base_mesh_processor_is_an_interface(sphere):
 
 def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
     expected, optional = sc.TripoSGPipeline._get_signature_keys()
-    assert expected == ["processor", "image_encoder", "transformer", "vae", "scheduler", "background_remover"]
+    assert expected == ["image_processor", "image_encoder", "transformer", "vae", "scheduler", "background_remover"]
     assert optional == ["background_remover"]
     expected, optional = sc.Pixal3DPipeline._get_signature_keys()
     assert "feature_upsampler" in expected and "feature_upsampler" not in optional and "texture_decoder" in optional
@@ -197,8 +197,8 @@ def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
     assert list(tiny_pipe.components) == type(tiny_pipe)._get_signature_keys()[0]
 
     class Forgetful(sc.ImageTo3DPipeline):
-        def __init__(self, processor):
-            self.register_modules(processor=processor)
+        def __init__(self, image_processor):
+            self.register_modules(image_processor=image_processor)
 
     with pytest.raises(RuntimeError, match="super"):
         Forgetful(sc.ImageProcessor())
@@ -206,12 +206,12 @@ def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
     class Small(sc.ImageTo3DPipeline):
         _optional_components = ("background_remover",)
 
-        def __init__(self, processor, background_remover=None, strength: float = 1.0):  # strength is a setting, not a component
+        def __init__(self, image_processor, background_remover=None, strength: float = 1.0):  # strength is a setting, not a component
             super().__init__()
-            self.register_modules(processor=processor, background_remover=background_remover)
+            self.register_modules(image_processor=image_processor, background_remover=background_remover)
 
-    assert Small._get_signature_keys() == (["processor", "background_remover"], ["background_remover"])
-    assert list(Small(sc.ImageProcessor()).components) == ["processor", "background_remover"]
+    assert Small._get_signature_keys() == (["image_processor", "background_remover"], ["background_remover"])
+    assert list(Small(sc.ImageProcessor()).components) == ["image_processor", "background_remover"]
     with pytest.raises(ValueError, match="needs the component"):
         Small(None)
 

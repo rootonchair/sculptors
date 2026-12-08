@@ -118,25 +118,25 @@ class Trellis2Pipeline(ImageTo3DPipeline):
     (loading, saving, moving between devices).
 
     Args:
-        processor ([`Trellis2ImageProcessor`]):
+        image_processor ([`Trellis2ImageProcessor`]):
             Crops the image to the object, puts it on black and normalises it for the image encoder.
         image_encoder (`transformers.DINOv3ViTModel`):
             The image encoder. The image is encoded at 512 pixels and, for all types but `"512"`, at 1024.
-        structure_flow ([`Trellis2FlowTransformer`]):
+        structure_transformer ([`Trellis2FlowTransformer`]):
             The flow transformer of the structure stage, on a dense 16^3 grid.
         structure_decoder ([`Trellis2StructureDecoder`]):
             Decodes the structure latent to occupancy on a 64^3 grid.
         scheduler ([`FlowMatchEulerScheduler`]):
             The scheduler used with every flow transformer.
-        shape_flow_512 ([`Trellis2FlowTransformer`], *optional*):
+        shape_transformer_512 ([`Trellis2FlowTransformer`], *optional*):
             The flow transformer of the shape stage at 512.
-        shape_flow_1024 ([`Trellis2FlowTransformer`], *optional*):
+        shape_transformer_1024 ([`Trellis2FlowTransformer`], *optional*):
             The flow transformer of the shape stage at 1024 and above.
         shape_decoder ([`Trellis2SparseDecoder`], *optional*):
             Decodes the shape latent to a flexible dual grid, which becomes the raw mesh.
-        texture_flow_512 ([`Trellis2FlowTransformer`], *optional*):
+        texture_transformer_512 ([`Trellis2FlowTransformer`], *optional*):
             The flow transformer of the texture stage at 512.
-        texture_flow_1024 ([`Trellis2FlowTransformer`], *optional*):
+        texture_transformer_1024 ([`Trellis2FlowTransformer`], *optional*):
             The flow transformer of the texture stage at 1024 and above.
         texture_decoder ([`Trellis2SparseDecoder`], *optional*):
             Decodes the texture latent to PBR attributes on the surface voxels.
@@ -147,19 +147,19 @@ class Trellis2Pipeline(ImageTo3DPipeline):
     methods.
     """
 
-    _optional_components = ("shape_flow_512", "shape_flow_1024", "shape_decoder", "texture_flow_512", "texture_flow_1024",
+    _optional_components = ("shape_transformer_512", "shape_transformer_1024", "shape_decoder", "texture_transformer_512", "texture_transformer_1024",
                            "texture_decoder", "background_remover")
     output_types = ("mesh", "raw", "latent")
     stages = ("structure", "shape", "shape_hr", "texture")  # shape_hr: the second sampling of the cascade types
 
-    def __init__(self, processor, image_encoder, structure_flow, structure_decoder, scheduler, shape_flow_512=None,
-                 shape_flow_1024=None, shape_decoder=None, texture_flow_512=None, texture_flow_1024=None, texture_decoder=None,
+    def __init__(self, image_processor, image_encoder, structure_transformer, structure_decoder, scheduler, shape_transformer_512=None,
+                 shape_transformer_1024=None, shape_decoder=None, texture_transformer_512=None, texture_transformer_1024=None, texture_decoder=None,
                  background_remover=None):
         super().__init__()
         self.register_modules(
-            processor=processor, image_encoder=image_encoder, structure_flow=structure_flow, structure_decoder=structure_decoder,
-            shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
-            texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
+            image_processor=image_processor, image_encoder=image_encoder, structure_transformer=structure_transformer, structure_decoder=structure_decoder,
+            shape_transformer_512=shape_transformer_512, shape_transformer_1024=shape_transformer_1024, shape_decoder=shape_decoder,
+            texture_transformer_512=texture_transformer_512, texture_transformer_1024=texture_transformer_1024, texture_decoder=texture_decoder,
             scheduler=scheduler, background_remover=background_remover)
         # decoders' output to finished mesh; built here, not loaded, as diffusers builds its image processor
         self.mesh_processor = Trellis2MeshProcessor()
@@ -179,9 +179,9 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             about the object, so such an image gets a mask too.
         """
         masks = [None] * len(images)
-        if self.background_remover is None or self.processor.config.get("background") == "none":
+        if self.background_remover is None or self.image_processor.config.get("background") == "none":
             return masks
-        tensors = [self.processor.to_tensor(im) for im in images]
+        tensors = [self.image_processor.to_tensor(im) for im in images]
         todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
@@ -210,8 +210,8 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         Returns:
             `torch.Tensor`: The conditioning tokens, of shape `(batch_size, 5 + (size / 16)^2, 1024)`.
         """
-        images = self.processor.as_list(image)
-        inputs = self.processor(images=images, masks=self.remove_background(images) if masks is None else masks, size=size)
+        images = self.image_processor.as_list(image)
+        inputs = self.image_processor(images=images, masks=self.remove_background(images) if masks is None else masks, size=size)
         with self.on_device(self.image_encoder) as enc:
             hidden = enc(inputs.pixel_values.to(self.device, enc.dtype), output_hidden_states=True).hidden_states[-1]
         return F.layer_norm(hidden.float(), hidden.shape[-1:]).to(hidden.dtype)
@@ -283,7 +283,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             `tuple`: The integer coordinates `(N, 3)` of the occupied voxels on a `resolution^3` grid, and the
             structure latent of shape `(1, 8, 16, 16, 16)`.
         """
-        flow = self.structure_flow
+        flow = self.structure_transformer
         r, device = flow.resolution, self.device
         if latents is None:
             latents = randn_tensor((1, flow.in_channels, r, r, r), generator, device, torch.float32)
@@ -373,7 +373,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
                 Called after every step as `callback_on_step_end(pipe, stage, step, timestep, {"latents": ...})`,
                 with the stage `"shape"`, then `"shape_hr"` for the cascade's second sampling.
             flow ([`Trellis2FlowTransformer`], *optional*):
-                The model of a single sampling. Defaults to `shape_flow_512`; pass `shape_flow_1024` with `coords`
+                The model of a single sampling. Defaults to `shape_transformer_512`; pass `shape_transformer_1024` with `coords`
                 on a 64^3 grid for the `"1024"` type. Ignored with `cond_hr`.
             num_inference_steps_hr (`int`, *optional*):
                 The number of steps of the cascade's second sampling. Defaults to `num_inference_steps`.
@@ -387,7 +387,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         sampling = dict(num_inference_steps=num_inference_steps, guidance_scale=guidance_scale, guidance_rescale=guidance_rescale,
                         guidance_interval=guidance_interval, shift=shift)
         decoder = self.shape_decoder
-        flow = self.shape_flow_512 if flow is None or cond_hr is not None else flow
+        flow = self.shape_transformer_512 if flow is None or cond_hr is not None else flow
         channels = flow.in_channels
         low = self._sample_latent(flow, coords, cond, channels, None, generator, latents, callback_on_step_end, "shape", **sampling)
         lr_resolution = flow.resolution * 16
@@ -408,7 +408,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             sampling["num_inference_steps"] = num_inference_steps_hr
         if guidance_scale_hr is not None:
             sampling["guidance_scale"] = guidance_scale_hr
-        high = self._sample_latent(self.shape_flow_1024, hr_coords, cond_hr, channels, None, generator, latents_hr,
+        high = self._sample_latent(self.shape_transformer_1024, hr_coords, cond_hr, channels, None, generator, latents_hr,
                                    callback_on_step_end, "shape_hr", **sampling)
         batch = torch.zeros(hr_coords.shape[0], 1, dtype=torch.int32, device=self.device)
         return SparseTensor(torch.cat([batch, hr_coords.int()], 1), decoder.denormalize(high), resolution // 16), resolution
@@ -448,7 +448,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             shape_slat ([`SparseTensor`]):
                 The shape latent from [`~Trellis2Pipeline.sample_shape`].
             flow ([`Trellis2FlowTransformer`], *optional*):
-                The texture model. Defaults to `texture_flow_1024`; pass `texture_flow_512` for a 512 shape.
+                The texture model. Defaults to `texture_transformer_1024`; pass `texture_transformer_512` for a 512 shape.
             num_inference_steps (`int`, *optional*, defaults to 12):
                 The number of denoising steps.
             guidance_scale (`float`, *optional*, defaults to 1.0):
@@ -469,7 +469,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         Returns:
             [`SparseTensor`]: The texture latent on the voxels of `shape_slat`.
         """
-        flow = flow or self.texture_flow_1024
+        flow = flow or self.texture_transformer_1024
         shape = self.shape_decoder.normalize(shape_slat.feats)
         tex = self._sample_latent(
             flow, shape_slat.coords[:, 1:], cond, flow.in_channels - shape.shape[1], shape, generator, latents, callback_on_step_end,
@@ -625,7 +625,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
         structure, shape, tex = self._stage_arguments(pipeline_type, output_type, num_inference_steps, guidance_scale, latents,
                                                       callback_on_step_end)
-        images = self.processor.as_list(image)
+        images = self.image_processor.as_list(image)
         if latents is not None and len(images) != 1:
             raise ValueError("latents are the noise of one shape: pass a single image with them")
         out = Trellis2Output(raw_meshes=[], voxel_coords=[], voxel_attrs=[], resolutions=[], latents=[])
@@ -636,14 +636,14 @@ class Trellis2Pipeline(ImageTo3DPipeline):
             coords, _ = self.sample_structure(cond, 64 if pipeline_type == "1024" else 32, generator=generator, **structure)
             if pipeline_type == "512":
                 slat, resolution = self.sample_shape(cond, coords, generator=generator, **shape)
-                tex_flow, tex_cond = self.texture_flow_512, cond
+                tex_flow, tex_cond = self.texture_transformer_512, cond
             elif pipeline_type == "1024":
-                slat, resolution = self.sample_shape(cond_hr, coords, generator=generator, flow=self.shape_flow_1024, **shape)
-                tex_flow, tex_cond = self.texture_flow_1024, cond_hr
+                slat, resolution = self.sample_shape(cond_hr, coords, generator=generator, flow=self.shape_transformer_1024, **shape)
+                tex_flow, tex_cond = self.texture_transformer_1024, cond_hr
             else:
                 target = 1024 if pipeline_type == "1024_cascade" else 1536
                 slat, resolution = self.sample_shape(cond, coords, cond_hr, target, max_num_tokens, generator=generator, **shape)
-                tex_flow, tex_cond = self.texture_flow_1024, cond_hr
+                tex_flow, tex_cond = self.texture_transformer_1024, cond_hr
             tex_slat = self.sample_texture(tex_cond, slat, tex_flow, generator=generator, **tex) if texture else None
             self._decode(out, slat, tex_slat, resolution, output_type)
         return self._finish(out, output_type, face_count, texture_size, return_dict)

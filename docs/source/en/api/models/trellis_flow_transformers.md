@@ -4,8 +4,8 @@ The two flow transformers introduced in [Structured 3D Latents for Scalable and 
 
 | Class | Component | Works on | Released model |
 |---|---|---|---|
-| [`TrellisStructureFlowTransformer`] | `structure_flow` | every cell of a dense 16^3 latent grid, 8 channels | 28 blocks of 1280 channels, 16 heads |
-| [`TrellisLatentFlowTransformer`] | `latent_flow` | the occupied voxels of a 64^3 grid, 8 channels | the same transformer, between convolution blocks that pool the voxels down by two and back |
+| [`TrellisStructureFlowTransformer`] | `structure_transformer` | every cell of a dense 16^3 latent grid, 8 channels | 28 blocks of 1280 channels, 16 heads |
+| [`TrellisLatentFlowTransformer`] | `latent_transformer` | the occupied voxels of a 64^3 grid, 8 channels | the same transformer, between convolution blocks that pool the voxels down by two and back |
 
 Both add absolute sinusoidal position embeddings to their tokens and attend to the condition tokens, which for the text models are the 77 CLIP tokens of the prompt. Every block has its own timestep modulation.
 
@@ -17,7 +17,7 @@ The models are ports of `SparseStructureFlowModel` and `SLatFlowModel` from [mic
 import torch
 import sculptors as sc
 
-flow = sc.TrellisLatentFlowTransformer.from_pretrained(folder, subfolder="latent_flow").to("cuda")
+flow = sc.TrellisLatentFlowTransformer.from_pretrained(folder, subfolder="latent_transformer").to("cuda")
 
 coords = torch.unique(torch.randint(0, 64, (5000, 3), device="cuda"), dim=0)        # the occupied voxels
 coords = torch.cat([torch.zeros_like(coords[:, :1]), coords], 1)                     # with the index of the sample

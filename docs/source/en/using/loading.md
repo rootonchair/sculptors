@@ -89,15 +89,15 @@ A converted or saved pipeline looks like this:
 ```
 TRELLIS.2-4B/
 ├── sculptors_index.json
-├── processor/preprocessor_config.json
+├── image_processor/preprocessor_config.json
 ├── image_encoder/            # a transformers model, in its own format
-├── structure_flow/           # config.json + model.safetensors
+├── structure_transformer/           # config.json + model.safetensors
 ├── structure_decoder/
-├── shape_flow_512/
-├── shape_flow_1024/
+├── shape_transformer_512/
+├── shape_transformer_1024/
 ├── shape_decoder/
-├── texture_flow_512/
-├── texture_flow_1024/
+├── texture_transformer_512/
+├── texture_transformer_1024/
 ├── texture_decoder/
 └── scheduler/scheduler_config.json
 ```
@@ -109,9 +109,9 @@ TRELLIS.2-4B/
   "_class_name": "Trellis2Pipeline",
   "_sculptors_version": "0.1.0.dev0",
   "components": {
-    "processor": ["sculptors", "Trellis2ImageProcessor"],
+    "image_processor": ["sculptors", "Trellis2ImageProcessor"],
     "image_encoder": ["transformers", "DINOv3ViTModel"],
-    "structure_flow": ["sculptors", "Trellis2FlowTransformer"],
+    "structure_transformer": ["sculptors", "Trellis2FlowTransformer"],
     "scheduler": ["sculptors", "FlowMatchEulerScheduler"],
     "background_remover": null
   }
@@ -147,7 +147,7 @@ pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
 Called on a specific pipeline class, [`~Pipeline.from_pretrained`] loads only the components that class declares. For a single model, use the model class with `subfolder`:
 
 ```py
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_transformer_1024")
 decoder = sc.Trellis2SparseDecoder.from_pretrained(folder, subfolder="shape_decoder")
 ```
 

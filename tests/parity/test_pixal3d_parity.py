@@ -77,12 +77,12 @@ def measure(pipe, meta: dict, i: int) -> dict:
     r["distance_abs_diff"] = abs(camera_distance(camera["fov"]) - camera["distance"])
     import numpy as np
 
-    prepared = np.asarray(pipe.processor.prepare(image)).astype(int)
+    prepared = np.asarray(pipe.image_processor.prepare(image)).astype(int)
     reference = np.asarray(PIL.Image.open(os.path.join(FIXTURES, f"prepared_{i}.png")).convert("RGB")).astype(int)
     r["prepared_max_abs_diff"] = int(np.abs(prepared - reference).max()) if prepared.shape == reference.shape else -1
 
     # -- structure --
-    flow = pipe.structure_flow
+    flow = pipe.structure_transformer
     g = torch.arange(flow.resolution)
     grid = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
     enc = pipe.encode_image(image, 512, upsample=512)
@@ -114,7 +114,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     r["proj_512_rel"] = rel(ours[1][0], fx["proj_512"])
     r["proj_512_upsampled_half_rel"] = rel(ours[1][0][:, 1024:], fx["proj_512"][:, 1024:])
     ref = (fx["global_512"].to(device), fx["proj_512"][None].to(device))
-    with pipe.on_device(pipe.shape_flow_512) as m:
+    with pipe.on_device(pipe.shape_transformer_512) as m:
         out = m(fx["noise_lr"][None].to(device), t700, ref[0], coords32.to(device), ref[1]).sample[0]
     r["flow_512_call_rel"] = rel(out, fx["flow_out_lr"])
     shape_sampling = sampling("shape_sampler")
@@ -129,10 +129,10 @@ def measure(pipe, meta: dict, i: int) -> dict:
     ours = pipe.project_features(enc, coords_hr, resolution // 16, **camera)
     r["global_1024_rel"], r["proj_1024_rel"] = rel(ours[0], fx["global_1024"]), rel(ours[1][0], fx["proj_1024"])
     ref = (fx["global_1024"].to(device), fx["proj_1024"][None].to(device))
-    with pipe.on_device(pipe.shape_flow_1024) as m:
+    with pipe.on_device(pipe.shape_transformer_1024) as m:
         out = m(fx["noise_hr"][None].to(device), t700, ref[0], coords_hr.to(device), ref[1]).sample[0]
     r["flow_1024_call_rel"] = rel(out, fx["flow_out_hr"])
-    high = pipe._sample_latent(pipe.shape_flow_1024, coords_hr, ref, 32, None, None, fx["noise_hr"], grab, **shape_sampling)
+    high = pipe._sample_latent(pipe.shape_transformer_1024, coords_hr, ref, 32, None, None, fx["noise_hr"], grab, **shape_sampling)
     r["slat_hr_early_rel"] = rel(early["x"][0], fx["slat_hr_early"])
     r["slat_hr_rel"] = rel(pipe.shape_decoder.denormalize(high), fx["slat_hr"])
 
@@ -145,7 +145,7 @@ def measure(pipe, meta: dict, i: int) -> dict:
     batch = torch.zeros(coords_hr.shape[0], 1, dtype=torch.int32)
     shape_slat = SparseTensor(torch.cat([batch, coords_hr.int()], 1).to(device), fx["slat_hr"].to(device), resolution // 16)
     shape_cond = pipe.shape_decoder.normalize(shape_slat.feats)
-    with pipe.on_device(pipe.texture_flow_1024) as m:
+    with pipe.on_device(pipe.texture_transformer_1024) as m:
         out = m(torch.cat([fx["noise_tex"].to(device), shape_cond], -1)[None], t700, ref[0], coords_hr.to(device), ref[1]).sample[0]
     r["flow_tex_call_rel"] = rel(out, fx["flow_out_tex"])
     tex = pipe.sample_texture(ref, shape_slat, latents=fx["noise_tex"], callback_on_step_end=grab, **sampling("texture_sampler"))

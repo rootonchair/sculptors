@@ -91,7 +91,7 @@ def case(request):
 
 def test_preprocessing(pipe, case):
     i, _ = case
-    ours = pipe.processor.prepare(PIL.Image.open(os.path.join(FIXTURES, f"input_{i}.png")))
+    ours = pipe.image_processor.prepare(PIL.Image.open(os.path.join(FIXTURES, f"input_{i}.png")))
     assert ours.tobytes() == PIL.Image.open(os.path.join(FIXTURES, f"prepared_{i}.png")).tobytes()
 
 
@@ -104,10 +104,10 @@ def test_image_tokens(pipe, case):
 @torch.no_grad()
 def test_structure_flow_call(pipe, case, meta, tol):
     _, ref = case
-    r = pipe.structure_flow.resolution
+    r = pipe.structure_transformer.resolution
     g = torch.arange(r)
     coords = torch.stack(torch.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3)
-    out = pipe.structure_flow(ref["noise"].flatten(2).transpose(1, 2).to(pipe.device), torch.tensor(meta["timestep"]),
+    out = pipe.structure_transformer(ref["noise"].flatten(2).transpose(1, 2).to(pipe.device), torch.tensor(meta["timestep"]),
                               ref["cond_512"].to(pipe.device), coords).sample
     assert rel(out.transpose(1, 2).reshape(ref["flow_out"].shape), ref["flow_out"]) < tol[0]
 
@@ -190,8 +190,8 @@ def test_shape_latents(full, shape_case, meta, tol):
     _, st, sh = shape_case
     device = meta["device"]
     for flow, coords, cond, noise, early_ref in (
-            (full.shape_flow_512, st["coords_32"][:, 1:], st["cond_512"], sh["noise_lr"], sh["slat_lr_early"]),
-            (full.shape_flow_1024, sh["coords_hr"][:, 1:], sh["cond_1024"], sh["noise_hr"], sh["slat_hr_early"])):
+            (full.shape_transformer_512, st["coords_32"][:, 1:], st["cond_512"], sh["noise_lr"], sh["slat_lr_early"]),
+            (full.shape_transformer_1024, sh["coords_hr"][:, 1:], sh["cond_1024"], sh["noise_hr"], sh["slat_hr_early"])):
         early = {}
 
         def grab(p, stage, step, t, kwargs):

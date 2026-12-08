@@ -54,9 +54,9 @@ def convert_pixal3d(source: str, output_dir: str, naf_checkpoint: Optional[str] 
     models = {name: entry for name, entry in MODELS.items() if entry[0] in args["models"]}
     components = convert_components(args, src, output_dir, models, link_encoder, **hub_kwargs)
     convert_naf(os.path.join(output_dir, "feature_upsampler"), naf_checkpoint)
-    Pixal3DImageProcessor().save_pretrained(os.path.join(output_dir, "processor"))
+    Pixal3DImageProcessor().save_pretrained(os.path.join(output_dir, "image_processor"))
     write_index(output_dir, "Pixal3DPipeline", REPO_ID,
-                {"processor": ["sculptors", "Pixal3DImageProcessor"], **components,
+                {"image_processor": ["sculptors", "Pixal3DImageProcessor"], **components,
                  "feature_upsampler": ["sculptors", "NAFUpsampler"], "background_remover": None})
     return output_dir
 

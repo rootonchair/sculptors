@@ -61,9 +61,9 @@ class _SparseFlowBase(Pipeline):
             about the object, so such an image gets a mask too.
         """
         masks = [None] * len(images)
-        if self.background_remover is None or self.processor.config.get("background") == "none":
+        if self.background_remover is None or self.image_processor.config.get("background") == "none":
             return masks
-        tensors = [self.processor.to_tensor(im) for im in images]
+        tensors = [self.image_processor.to_tensor(im) for im in images]
         todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
@@ -86,8 +86,8 @@ class _SparseFlowBase(Pipeline):
             `torch.Tensor` of shape `(batch_size, sequence_length, hidden_size)`: The tokens of the image encoder
             (its `last_hidden_state` when it is a 🤗 Transformers model).
         """
-        images = self.processor.as_list(image)
-        inputs = self.processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        images = self.image_processor.as_list(image)
+        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt")
         with self.on_device(self.image_encoder) as enc:
             out = enc(inputs.pixel_values.to(self.device, enc.dtype))
         return getattr(out, "last_hidden_state", out)
@@ -123,10 +123,10 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
     output_types = ("mesh", "sdf", "latent")
     stages = ("structure", "shape")
 
-    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, scheduler, background_remover=None):
+    def __init__(self, image_processor, image_encoder, structure_transformer, latent_transformer, shape_vae, scheduler, background_remover=None):
         super().__init__()
-        self.register_modules(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
-                                 latent_flow=latent_flow, shape_vae=shape_vae, scheduler=scheduler,
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, structure_transformer=structure_transformer,
+                                 latent_transformer=latent_transformer, shape_vae=shape_vae, scheduler=scheduler,
                                  background_remover=background_remover)
 
     @torch.no_grad()
@@ -162,11 +162,11 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
         batch, dtype, device = cond.shape[0], cond.dtype, self.device
 
         # Stage 1: occupancy on a dense low-resolution grid.
-        r = self.structure_flow.resolution
+        r = self.structure_transformer.resolution
         x = noise.get("structure")
         if x is None:
-            x = randn_tensor((batch, self.structure_flow.in_channels, r, r, r), generator, device, dtype)
-        x = self.denoise(self.structure_flow, x.to(device, dtype), cond, steps["structure"], guidance["structure"],
+            x = randn_tensor((batch, self.structure_transformer.in_channels, r, r, r), generator, device, dtype)
+        x = self.denoise(self.structure_transformer, x.to(device, dtype), cond, steps["structure"], guidance["structure"],
                          callback_on_step_end, "structure")
         occupancy = x[:, 0] > 0
         for b in range(batch):
@@ -179,9 +179,9 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
         feats = noise.get("shape")
         if feats is None:
             shared = generator[0] if isinstance(generator, (list, tuple)) else generator  # the voxels are not per image
-            feats = randn_tensor((coords.shape[0], self.latent_flow.in_channels), shared, device, dtype)
+            feats = randn_tensor((coords.shape[0], self.latent_transformer.in_channels), shared, device, dtype)
         slat = SparseTensor(coords, feats.to(device, dtype), r, batch)
-        slat = self.denoise(self.latent_flow, slat, cond, steps["shape"], guidance["shape"], callback_on_step_end, "shape")
+        slat = self.denoise(self.latent_transformer, slat, cond, steps["shape"], guidance["shape"], callback_on_step_end, "shape")
         if output_type == "latent":
             return SparseFlowShapeOutput(latents=slat) if return_dict else (None, slat, None)
 
@@ -209,9 +209,9 @@ class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
     output_types = ("mesh", "latent")
     stages = ("texture",)
 
-    def __init__(self, processor, image_encoder, texture_flow, texture_decoder, scheduler, background_remover=None):
+    def __init__(self, image_processor, image_encoder, texture_transformer, texture_decoder, scheduler, background_remover=None):
         super().__init__()
-        self.register_modules(processor=processor, image_encoder=image_encoder, texture_flow=texture_flow,
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, texture_transformer=texture_transformer,
                                  texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     @staticmethod
@@ -268,9 +268,9 @@ class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
             latents = per_stage(latents, self.stages, "latents").get("texture")
         if latents is None:
             shared = generator[0] if isinstance(generator, (list, tuple)) else generator
-            latents = randn_tensor((coords.shape[0], self.texture_flow.in_channels), shared, device, dtype)
+            latents = randn_tensor((coords.shape[0], self.texture_transformer.in_channels), shared, device, dtype)
         slat = SparseTensor(coords, latents.to(device, dtype), resolution, len(meshes))
-        slat = self.denoise(self.texture_flow, slat, cond, steps, guidance, callback_on_step_end, "texture")
+        slat = self.denoise(self.texture_transformer, slat, cond, steps, guidance, callback_on_step_end, "texture")
         if output_type == "latent":
             return SparseFlowTextureOutput(latents=slat) if return_dict else (None, None, slat)
 
@@ -300,11 +300,11 @@ class SparseFlowPipeline(_SparseFlowBase, ImageTo3DPipeline):
     output_types = ("mesh", "latent")
     stages = ("structure", "shape", "texture")
 
-    def __init__(self, processor, image_encoder, structure_flow, latent_flow, shape_vae, texture_flow, texture_decoder, scheduler,
+    def __init__(self, image_processor, image_encoder, structure_transformer, latent_transformer, shape_vae, texture_transformer, texture_decoder, scheduler,
                  background_remover=None):
         super().__init__()
-        self.register_modules(processor=processor, image_encoder=image_encoder, structure_flow=structure_flow,
-                                 latent_flow=latent_flow, shape_vae=shape_vae, texture_flow=texture_flow,
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, structure_transformer=structure_transformer,
+                                 latent_transformer=latent_transformer, shape_vae=shape_vae, texture_transformer=texture_transformer,
                                  texture_decoder=texture_decoder, scheduler=scheduler, background_remover=background_remover)
 
     # The two stages as stand-alone pipelines sharing this pipeline's components.

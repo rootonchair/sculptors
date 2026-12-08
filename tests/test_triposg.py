@@ -21,7 +21,7 @@ from sculptors.pipelines.triposg.pipeline_triposg import TripoSGOutput
 def tiny_triposg():
     torch.manual_seed(0)
     pipe = sc.TripoSGPipeline(
-        processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36),
+        image_processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36),
         image_encoder=sculptors.testing.PatchImageEncoder(image_size=32, patch_size=8, dim=24, depth=1, num_heads=4),
         transformer=sc.TripoSGTransformer(num_attention_heads=4, width=32, in_channels=8, num_layers=5, cross_attention_dim=24),
         vae=sc.TripoSGVAE(latent_channels=8, num_attention_heads=4, width_encoder=32, width_decoder=32,
@@ -169,7 +169,7 @@ def test_pipeline_is_reproducible_and_roundtrips(pipe, cutout, tmp_path):
         index = json.load(f)
     assert index["_class_name"] == "TripoSGPipeline" and index["components"]["background_remover"] is None
     loaded = sc.Pipeline.from_pretrained(str(tmp_path))
-    assert isinstance(loaded, sc.TripoSGPipeline) and isinstance(loaded.processor, sc.TripoSGImageProcessor)
+    assert isinstance(loaded, sc.TripoSGPipeline) and isinstance(loaded.image_processor, sc.TripoSGImageProcessor)
     assert loaded.scheduler.config["prediction"] == "data_minus_noise"
     b = loaded(generator=torch.Generator("cpu").manual_seed(3), **kwargs).latents
     assert torch.allclose(a, b, atol=1e-6)
@@ -190,7 +190,7 @@ def test_auto_is_the_default_dtype_and_is_the_recorded_precision(tmp_path):
     encoder = transformers.Dinov2Model(transformers.Dinov2Config(hidden_size=24, num_hidden_layers=1, num_attention_heads=4,
                                                                  image_size=32, patch_size=8))
     pipe = sc.TripoSGPipeline(
-        processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36), image_encoder=encoder,
+        image_processor=sc.TripoSGImageProcessor(size=32, resize_shortest_edge=36), image_encoder=encoder,
         transformer=sc.TripoSGTransformer(num_attention_heads=4, width=32, in_channels=8, num_layers=5, cross_attention_dim=24,
                                           torso_dtype="float16"),
         vae=sc.TripoSGVAE(latent_channels=8, num_attention_heads=4, width_encoder=32, width_decoder=32, num_layers_encoder=1,

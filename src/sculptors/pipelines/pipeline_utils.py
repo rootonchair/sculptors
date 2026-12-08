@@ -121,9 +121,9 @@ class Pipeline(ConfigMixin):
     class MyPipeline(ImageTo3DPipeline):
         _optional_components = ("background_remover",)
 
-        def __init__(self, processor, image_encoder, transformer, vae, scheduler, background_remover=None):
+        def __init__(self, image_processor, image_encoder, transformer, vae, scheduler, background_remover=None):
             super().__init__()
-            self.register_modules(processor=processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
+            self.register_modules(image_processor=image_processor, image_encoder=image_encoder, transformer=transformer, vae=vae,
                                   scheduler=scheduler, background_remover=background_remover)
     ```
     """

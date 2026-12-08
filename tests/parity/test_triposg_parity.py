@@ -64,7 +64,7 @@ def case(request):
 
 def test_preprocessing(pipe, case):
     i, ref = case
-    pixels = pipe.processor(images=PIL.Image.open(os.path.join(FIXTURES, f"input_{i}.png"))).pixel_values
+    pixels = pipe.image_processor(images=PIL.Image.open(os.path.join(FIXTURES, f"input_{i}.png"))).pixel_values
     diff = (pixels - ref["pixel_values"]).abs()
     # One 8-bit level at most, on a few pixels: the original composites in float on the GPU before truncating.
     assert diff.max() < 1.01 / 255 / 0.224 and (diff > 1e-4).float().mean() < 0.01

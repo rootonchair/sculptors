@@ -69,7 +69,7 @@ def main() -> None:
         image = PIL.Image.open(os.path.join(args.fixtures, f"input_{i}.png"))
         r = {"case": i}
         with torch.no_grad():
-            pixels = pipe.processor(images=image).pixel_values
+            pixels = pipe.image_processor(images=image).pixel_values
             r["pixels_max_diff_levels"] = float((pixels - ref["pixel_values"]).abs().max() * 255 * 0.224)
             tokens = pipe.image_encoder(ref["pixel_values"].to(device, dtype)).last_hidden_state
             r["image_tokens_rel"] = rel(tokens, ref["image_embeds"])

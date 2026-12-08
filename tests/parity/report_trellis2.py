@@ -77,7 +77,7 @@ def main() -> None:
         r = {"case": i, "resolution": resolution, "tokens_lr": coords32.shape[0], "tokens_hr": coords_hr.shape[0]}
         cond, cond_hr = st["cond_512"].to(device), sh["cond_1024"].to(device)
         with torch.no_grad():
-            with pipe.on_device(pipe.shape_flow_512) as m:
+            with pipe.on_device(pipe.shape_transformer_512) as m:
                 out = m(sh["noise_lr"][None].to(device), t700, cond, coords32.to(device)).sample[0]
                 r["flow_512_call_rel"] = rel(out, sh["flow_out_lr"])
                 # the same call again: how much this device's float32 differs from itself
@@ -88,7 +88,7 @@ def main() -> None:
                     m.float()
                     r["flow_512_float32_vs_float64_rel"] = rel(out, out64)
                     r["flow_512_reference_vs_our_float64_rel"] = rel(sh["flow_out_lr"], out64)
-            with pipe.on_device(pipe.shape_flow_1024) as m:
+            with pipe.on_device(pipe.shape_transformer_1024) as m:
                 r["flow_1024_call_rel"] = rel(m(sh["noise_hr"][None].to(device), t700, cond_hr, coords_hr.to(device)).sample[0], sh["flow_out_hr"])
 
             # the two samplings, from stored noise
@@ -113,7 +113,7 @@ def main() -> None:
             # the second sampling, on the original's voxels from the original's noise
             p = meta["shape_sampler"]
             high = pipe._sample_latent(
-                pipe.shape_flow_1024, coords_hr, cond_hr, sh["noise_hr"].shape[1], None, None, sh["noise_hr"], grab,
+                pipe.shape_transformer_1024, coords_hr, cond_hr, sh["noise_hr"].shape[1], None, None, sh["noise_hr"], grab,
                 num_inference_steps=p["steps"], guidance_scale=p["guidance_strength"], guidance_rescale=p["guidance_rescale"],
                 guidance_interval=p["guidance_interval"], shift=p["rescale_t"])
             r["slat_hr_early_rel"] = rel(early["x"], sh["slat_hr_early"])
@@ -157,7 +157,7 @@ def main() -> None:
             if os.path.isfile(path) and pipe.texture_decoder is not None:
                 tx = load_file(path)
                 shape_cond = pipe.shape_decoder.normalize(sh["slat_hr"].to(device))
-                with pipe.on_device(pipe.texture_flow_1024) as m:
+                with pipe.on_device(pipe.texture_transformer_1024) as m:
                     out = m(torch.cat([tx["noise"].to(device), shape_cond], -1)[None], t700, cond_hr, coords_hr.to(device)).sample[0]
                 r["texture_flow_call_rel"] = rel(out, tx["flow_out"])
                 tex = pipe.sample_texture(cond_hr, ref_slat, latents=tx["noise"], callback_on_step_end=grab)

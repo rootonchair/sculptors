@@ -84,7 +84,7 @@ A good input has the whole object in frame, lit evenly, seen slightly from above
 To see what the model is given, run the processor yourself:
 
 ```py
-inputs = pipe.processor(images=image)
+inputs = pipe.image_processor(images=image)
 inputs.pixel_values.shape   # the normalised crop
 inputs.masks.shape          # the object mask after the crop
 ```

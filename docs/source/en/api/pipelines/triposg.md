@@ -17,7 +17,7 @@ A rectified-flow transformer denoises a set of 2048 latent tokens conditioned on
 | | |
 |---|---|
 | Task | `image-to-3d` |
-| Components | `processor` ([`TripoSGImageProcessor`]), `image_encoder` (`transformers.Dinov2Model`), `transformer` ([`TripoSGTransformer`]), `vae` ([`TripoSGVAE`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
+| Components | `image_processor` ([`TripoSGImageProcessor`]), `image_encoder` (`transformers.Dinov2Model`), `transformer` ([`TripoSGTransformer`]), `vae` ([`TripoSGVAE`]), `scheduler` ([`FlowMatchEulerScheduler`]), `background_remover` (optional) |
 | Stages | `shape`: 50 steps, guidance scale 7.0 |
 | `output_type` | `"mesh"`, `"sdf"`, `"latent"` |
 | Download | 8 GB |

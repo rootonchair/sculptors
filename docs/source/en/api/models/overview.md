@@ -27,7 +27,7 @@ A model loads from a pipeline folder with `subfolder`, or from a folder of its o
 import sculptors as sc
 
 transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer")
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_transformer_1024")
 ```
 
 Here `folder` is a pipeline folder in the sculptors layout, such as the one a first [`Pipeline.from_pretrained`] writes under `~/.cache/sculptors`. See [Loading pipelines](../../using/loading).

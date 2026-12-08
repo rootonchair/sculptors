@@ -28,9 +28,9 @@ from sculptors.utils.hub_utils import resolve_repo
 REPO_ID = "microsoft/TRELLIS-text-xlarge"
 # component -> (key in the original pipeline.json, sculptors class name)
 _MODELS = {
-    "structure_flow": ("sparse_structure_flow_model", "TrellisStructureFlowTransformer"),
+    "structure_transformer": ("sparse_structure_flow_model", "TrellisStructureFlowTransformer"),
     "structure_decoder": ("sparse_structure_decoder", "Trellis2StructureDecoder"),
-    "latent_flow": ("slat_flow_model", "TrellisLatentFlowTransformer"),
+    "latent_transformer": ("slat_flow_model", "TrellisLatentFlowTransformer"),
     "mesh_decoder": ("slat_decoder_mesh", "TrellisMeshDecoder"),
 }
 # What the pipeline's stage methods default to. A repo with other values would be sampled wrongly by default.

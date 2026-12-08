@@ -177,7 +177,7 @@ def test_pipeline_call(pipe, tmp_path):
 
 
 def test_pipeline_noise_guidance_and_callback(pipe):
-    r, channels = pipe.structure_flow.resolution, pipe.structure_flow.in_channels
+    r, channels = pipe.structure_transformer.resolution, pipe.structure_transformer.in_channels
     noise = torch.randn(1, channels, r, r, r, generator=torch.Generator().manual_seed(3))
     a = pipe(prompt="x", latents=noise, generator=torch.Generator().manual_seed(1), output_type="latent", **STEPS).latents[0]
     b = pipe(prompt="x", latents={"structure": noise}, generator=torch.Generator().manual_seed(2), output_type="latent", **STEPS).latents[0]
@@ -193,7 +193,7 @@ def test_pipeline_noise_guidance_and_callback(pipe):
 
     # guidance: two model calls per step inside the interval, one outside it or with a scale of 1
     calls = []
-    hook = pipe.structure_flow.register_forward_hook(lambda *args: calls.append(1))
+    hook = pipe.structure_transformer.register_forward_hook(lambda *args: calls.append(1))
     try:
         cond, negative = pipe.encode_prompt("x"), pipe.encode_prompt("")
         assert cond.shape == negative.shape == (1, 8, 16)

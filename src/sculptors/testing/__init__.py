@@ -32,12 +32,12 @@ def tiny_sparseflow_pipeline(seed: int = 0, background_remover: bool = False):
     torch.manual_seed(seed)
     dim = 48
     pipe = SparseFlowPipeline(
-        processor=ImageProcessor(size=32),
+        image_processor=ImageProcessor(size=32),
         image_encoder=PatchImageEncoder(image_size=32, patch_size=8, dim=dim, depth=1, num_heads=4),
-        structure_flow=StructureFlowTransformer(resolution=6, dim=dim, context_dim=dim, depth=1, num_heads=4),
-        latent_flow=SparseFlowTransformer(in_channels=4, dim=dim, context_dim=dim, depth=1, num_heads=4),
+        structure_transformer=StructureFlowTransformer(resolution=6, dim=dim, context_dim=dim, depth=1, num_heads=4),
+        latent_transformer=SparseFlowTransformer(in_channels=4, dim=dim, context_dim=dim, depth=1, num_heads=4),
         shape_vae=SparseSDFVAE(latent_channels=4, channels=16, num_levels=2),
-        texture_flow=SparseFlowTransformer(in_channels=4, dim=dim, context_dim=dim, depth=1, num_heads=4,
+        texture_transformer=SparseFlowTransformer(in_channels=4, dim=dim, context_dim=dim, depth=1, num_heads=4,
                                            attn_mode="windowed", window_size=4),
         texture_decoder=SparsePBRDecoder(latent_channels=4, channels=16, num_blocks=1),
         scheduler=FlowMatchEulerScheduler(),
@@ -62,9 +62,9 @@ def tiny_trellis_text_pipeline(seed: int = 0):
     pipe = TrellisTextTo3DPipeline(
         tokenizer=HashTokenizer(),
         text_encoder=HashTextEncoder(dim=dim),
-        structure_flow=TrellisStructureFlowTransformer(resolution=2, **flow),
+        structure_transformer=TrellisStructureFlowTransformer(resolution=2, **flow),
         structure_decoder=Trellis2StructureDecoder(latent_channels=8, channels=(16, 8, 4), num_res_blocks=1, num_res_blocks_middle=1),
-        latent_flow=TrellisLatentFlowTransformer(resolution=8, io_block_channels=(24,), num_io_res_blocks=2, **flow),
+        latent_transformer=TrellisLatentFlowTransformer(resolution=8, io_block_channels=(24,), num_io_res_blocks=2, **flow),
         mesh_decoder=TrellisMeshDecoder(resolution=8, model_channels=256, num_blocks=2, num_heads=4, window_size=4,
                                         latent_mean=[0.1] * 8, latent_std=[2.0] * 8),
         scheduler=FlowMatchEulerScheduler(timestep_scale=1000.0),

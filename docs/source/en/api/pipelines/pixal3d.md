@@ -19,7 +19,7 @@ The decoders are the same files as TRELLIS.2's. [`Pixal3DPipeline`] is a pipelin
 | | |
 |---|---|
 | Task | `image-to-3d` |
-| Components | Those of [`Trellis2Pipeline`] without `texture_flow_512`, with a [`Pixal3DImageProcessor`] as `processor`, plus `feature_upsampler` ([`NAFUpsampler`]). The `mesh_processor` is a [`Pixal3DMeshProcessor`] |
+| Components | Those of [`Trellis2Pipeline`] without `texture_transformer_512`, with a [`Pixal3DImageProcessor`] as `image_processor`, plus `feature_upsampler` ([`NAFUpsampler`]). The `mesh_processor` is a [`Pixal3DMeshProcessor`] |
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
 | Download | 22 GB, the NAF upsampler included, plus the DINOv3 encoder from its own gated repository |

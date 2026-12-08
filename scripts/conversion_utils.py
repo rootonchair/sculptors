@@ -21,7 +21,8 @@ from sculptors.utils.hub_utils import INDEX_NAME, library_version
 # 2: the scheduler lives in ``scheduler/scheduler_config.json``, and model configs name their class.
 # 3: Pixal3D has an image processor class of its own.
 # 4: TripoSG records the precision its authors run it in, for ``dtype="auto"``.
-LAYOUT_VERSION = 4
+# 5: components have common names: ``image_processor``, and ``<stage>_transformer`` for the flow models.
+LAYOUT_VERSION = 5
 
 
 def place(src: str, dst: str) -> None:

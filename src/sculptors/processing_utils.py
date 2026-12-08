@@ -125,7 +125,7 @@ class AutoProcessor:
             pretrained_model_name_or_path (`str` or `os.PathLike`):
                 A local folder or the id of a Hub repository.
             subfolder (`str`, *optional*):
-                The folder holding the config. By default the root of the repository is tried, then `processor`.
+                The folder holding the config. By default the root of the repository is tried, then `image_processor`.
             kwargs (keyword arguments, *optional*):
                 Hub arguments (`revision`, `cache_dir`, `token`, `local_files_only`, `force_download`), and config
                 values to override.
@@ -143,7 +143,7 @@ class AutoProcessor:
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         name = ProcessorMixin.config_name
         root = resolve_repo(pretrained_model_name_or_path, allow_patterns=[name, f"*/{name}"], **hub_kwargs)
-        candidates = [subfolder] if subfolder is not None else ["", "processor"]
+        candidates = [subfolder] if subfolder is not None else ["", "image_processor"]
         for sub in candidates:
             path = os.path.join(root, sub, name)
             if os.path.isfile(path):

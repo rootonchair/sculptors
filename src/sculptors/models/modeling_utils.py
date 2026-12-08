@@ -119,7 +119,7 @@ class ModelMixin(nn.Module, ConfigMixin):
         >>> import sculptors as sc
 
         >>> transformer = sc.TripoSGTransformer.from_pretrained(folder, subfolder="transformer")
-        >>> flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_1024", dtype="auto")
+        >>> flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_transformer_1024", dtype="auto")
         ```
         """
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}

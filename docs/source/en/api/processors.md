@@ -1,12 +1,12 @@
 # Processors
 
-A processor turns raw inputs into the tensors a model was trained on. It holds a config and no weights, and it is the `processor` component of a pipeline.
+A processor turns raw inputs into the tensors a model was trained on. It holds a config and no weights, and it is the `image_processor` component of a pipeline.
 
 For images that means finding the object, cropping to it, putting it on the background the model expects, resizing and normalising. Each model's processor reproduces its original preprocessing exactly, because small differences there change the result.
 
 Every model has an image processor and a mesh processor of its own, as every model has its image processor in 🤗 Transformers:
 
-| Model | Image processor: the `processor` component | Mesh processor: `pipe.mesh_processor` |
+| Model | Image processor: the `image_processor` component | Mesh processor: `pipe.mesh_processor` |
 |---|---|---|
 | TripoSG | [`TripoSGImageProcessor`]: object on white, padded square crop, bicubic resize to 256, centre crop to 224 | [`TripoSGMeshProcessor`], an [`SDFMeshProcessor`] |
 | TRELLIS.2 | [`Trellis2ImageProcessor`]: object on black, square crop, Lanczos resize to 512 or 1024 | [`Trellis2MeshProcessor`], a [`DualGridMeshProcessor`] |
@@ -55,7 +55,7 @@ All processors inherit from [`ProcessorMixin`], as image processors in 🤗 Tran
 [`Trellis2ImageProcessor`] takes `size` in the call, because TRELLIS.2 is conditioned on the image at two sizes. Its [`~Trellis2ImageProcessor.prepare`] returns the cropped image before the resize, to see what the encoder is given.
 
 ```py
-crop = pipe.processor.prepare(image)   # a PIL image: the object on black
+crop = pipe.image_processor.prepare(image)   # a PIL image: the object on black
 ```
 
 ## AutoProcessor

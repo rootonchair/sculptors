@@ -107,7 +107,7 @@ def test_image_to_3d_behaviour(tiny_pipe, image, tmp_path):
         again = run(generator=torch.Generator().manual_seed(0)).meshes[0]
         assert torch.equal(mesh.vertices, again.vertices) and torch.equal(mesh.faces, again.faces)
         # the same starting noise gives the same shape, whatever the generator
-        r, channels = tiny_pipe.structure_flow.resolution, tiny_pipe.structure_flow.in_channels
+        r, channels = tiny_pipe.structure_transformer.resolution, tiny_pipe.structure_transformer.in_channels
         noise = {"structure": torch.randn(1, channels, r, r, r, generator=torch.Generator().manual_seed(3))}
         a = run(latents=noise, generator=torch.Generator().manual_seed(1), output_type="latent").latents
         b = run(latents=noise, generator=torch.Generator().manual_seed(2), output_type="latent").latents

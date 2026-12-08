@@ -58,10 +58,10 @@ def convert_triposg(source: str, output_dir: str, **hub_kwargs) -> str:
     pre = read_json(os.path.join(src, "feature_extractor_dinov2", "preprocessor_config.json"))
     processor = TripoSGImageProcessor(size=pre["crop_size"]["height"], resize_shortest_edge=pre["size"]["shortest_edge"],
                                       image_mean=pre["image_mean"], image_std=pre["image_std"])
-    processor.save_pretrained(os.path.join(output_dir, "processor"))
+    processor.save_pretrained(os.path.join(output_dir, "image_processor"))
 
     write_index(output_dir, "TripoSGPipeline", REPO_ID, {
-        "processor": ["sculptors", "TripoSGImageProcessor"],
+        "image_processor": ["sculptors", "TripoSGImageProcessor"],
         "image_encoder": ["transformers", "Dinov2Model"],
         "transformer": ["sculptors", "TripoSGTransformer"],
         "vae": ["sculptors", "TripoSGVAE"],

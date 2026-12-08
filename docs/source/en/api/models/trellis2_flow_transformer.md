@@ -6,10 +6,10 @@ It is a transformer over a set of voxel tokens, with rotary position embeddings 
 
 | Component | Tokens | `in_channels` → `out_channels` | Trained at |
 |---|---|---|---|
-| `structure_flow` | every voxel of a dense 16^3 grid | 8 → 8 | 16 |
-| `shape_flow_512` | the occupied voxels | 32 → 32 | 32 |
-| `shape_flow_1024` | the occupied voxels | 32 → 32 | 64 |
-| `texture_flow_512`, `texture_flow_1024` | the same voxels | 64 → 32: the shape latent is appended to the noisy texture latent | 32, 64 |
+| `structure_transformer` | every voxel of a dense 16^3 grid | 8 → 8 | 16 |
+| `shape_transformer_512` | the occupied voxels | 32 → 32 | 32 |
+| `shape_transformer_1024` | the occupied voxels | 32 → 32 | 64 |
+| `texture_transformer_512`, `texture_transformer_1024` | the same voxels | 64 → 32: the shape latent is appended to the noisy texture latent | 32, 64 |
 
 Every released model has 30 blocks of 1536 channels with 12 heads.
 
@@ -19,7 +19,7 @@ The model is a port of `SparseStructureFlowModel` and `SLatFlowModel` from [micr
 import torch
 import sculptors as sc
 
-flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_flow_512").to("cuda")
+flow = sc.Trellis2FlowTransformer.from_pretrained(folder, subfolder="shape_transformer_512").to("cuda")
 
 coords = torch.randint(0, 32, (5000, 3), device="cuda")     # the voxels the tokens sit on
 tokens = torch.randn(1, 5000, 32, device="cuda")

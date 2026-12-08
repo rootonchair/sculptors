@@ -172,7 +172,7 @@ def test_from_pretrained_roundtrip(tiny_pipe, tiny_repo, image):
 def test_stage_pipelines_load_only_their_components(tiny_repo, image, gen, sphere):
     shape = st.SparseFlowShapePipeline.from_pretrained(tiny_repo)
     tex = st.SparseFlowTexturePipeline.from_pretrained(tiny_repo, image_encoder=shape.image_encoder)
-    assert not hasattr(shape, "texture_flow") and not hasattr(tex, "shape_vae")
+    assert not hasattr(shape, "texture_transformer") and not hasattr(tex, "shape_vae")
     assert tex.image_encoder is shape.image_encoder  # shared, not reloaded
     low = sc.geom.decimate(sphere, 500)
     mesh = tex(mesh=low, image=image, generator=gen, texture_size=64, resolution=16, **STEPS).meshes[0]
@@ -186,7 +186,7 @@ def test_stage_pipelines_load_only_their_components(tiny_repo, image, gen, spher
 def test_missing_component_and_bad_repo(tiny_repo, tmp_path):
     shape = st.SparseFlowShapePipeline.from_pretrained(tiny_repo)
     shape.save_pretrained(str(tmp_path / "shape_only"))
-    with pytest.raises(ValueError, match="texture_flow"):
+    with pytest.raises(ValueError, match="texture_transformer"):
         st.SparseFlowTexturePipeline.from_pretrained(str(tmp_path / "shape_only"))
     with pytest.raises(FileNotFoundError):
         sc.Pipeline.from_pretrained(str(tmp_path))
