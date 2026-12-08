@@ -27,10 +27,12 @@ FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_TRIFLOW_PARITY_DIR", "~/
 PIPELINE = os.environ.get("SCULPTORS_TRIFLOW_PIPELINE", "sculptors-community/TriFlow")  # a Hub id or a converted folder
 REFERENCE = os.environ.get("SCULPTORS_TRIFLOW_REFERENCE", "~/workspace/3d_refs/triflow")  # for the input meshes
 CASES = range(5)
-# The final collapse runs on the dense meshes, 1.3M and 2M faces for the sphere and the cylinder: about a minute each
-# with the Python port. Those two run with SCULPTORS_TRIFLOW_PARITY_FULL=1.
+# The geometry is checked on the two small inputs (box and cylinder, two spheres): the others only add size (dense
+# meshes of 0.5 to 2M faces, minutes per step on the CPU). The full 50-step sampling runs on one input, the first
+# steps on all. SCULPTORS_TRIFLOW_PARITY_FULL=1 runs everything on all five.
 FULL = os.environ.get("SCULPTORS_TRIFLOW_PARITY_FULL") == "1"
-LARGE_CASES = (2, 3)
+GEOMETRY_CASES = (0, 1)
+FULL_SAMPLING_CASES = (0,)
 TOLERANCES = {
     # Measured on the 5 cases on the RTX PRO 6000 the fixtures were made on, with margin. Each fixture set is checked
     # with the pipeline in the same precision: float32, or the original's default (float32 weights, fp16 autocast).
@@ -88,11 +90,14 @@ def tol(meta):
     return TOLERANCES[meta[0]["precision"]]
 
 
-@pytest.fixture(scope="module")
-def geometry(meta):
-    """The geometry does not depend on the precision of the networks: checked once, on the float32 fixtures."""
+@pytest.fixture
+def geometry(meta, request):
+    """The geometry does not depend on the precision of the networks: checked once, on the float32 fixtures, and on
+    the small inputs unless the full suite is asked for."""
     if meta[0]["precision"] != "float32":
         pytest.skip("geometry is checked on the float32 fixtures")
+    if not FULL and request.node.callspec.params["case"] not in GEOMETRY_CASES:
+        pytest.skip("geometry is checked on the small inputs; set SCULPTORS_TRIFLOW_PARITY_FULL=1 for all")
 
 
 def test_voxelization(case, geometry):
@@ -141,20 +146,32 @@ def test_flow_call(pipe, case, tol):
     assert rel(out.feats, ref["velocity_t700"]) < tol["call"]
 
 
-def test_sampling(pipe, case, tol):
+class _EnoughSteps(Exception):
+    pass
+
+
+def test_sampling(pipe, case, tol, request):
+    """The first 3 steps of the 50-step schedule on every input; all 50 on one (on all with the full suite)."""
     info, ref = case
     assert rel(ref["latents_final"], ref["latents_sampler"]) < tol["own"]  # the fixture's loop is the original's sampler
+    whole = FULL or request.node.callspec.params["case"] in FULL_SAMPLING_CASES
     early = {}
 
     def grab(p, stage, step, t, kwargs):
         if step == 2:
             early["latents"] = kwargs["latents"].feats.clone()
+            if not whole:
+                raise _EnoughSteps
 
-    z = pipe.sample_field_latent(_shape_latents(ref, pipe.device), ref["occ_fine"], torch.tensor([float(info["face_count"])]),
-                                 torch.tensor([info["quad_ratio"]]), latents=ref["noise"], callback_on_step_end=grab)
-    assert torch.equal(z.coords.cpu(), ref["latent_coords"])
+    try:
+        z = pipe.sample_field_latent(_shape_latents(ref, pipe.device), ref["occ_fine"], torch.tensor([float(info["face_count"])]),
+                                     torch.tensor([info["quad_ratio"]]), latents=ref["noise"], callback_on_step_end=grab)
+    except _EnoughSteps:
+        z = None
     assert rel(early["latents"], ref["latents_early"]) < tol["early"]
-    assert rel(z.feats, ref["latents_final"]) < tol["final"]
+    if z is not None:
+        assert torch.equal(z.coords.cpu(), ref["latent_coords"])
+        assert rel(z.feats, ref["latents_final"]) < tol["final"]
 
 
 @torch.no_grad()
@@ -184,7 +201,7 @@ def test_reconstruction_steps(case, geometry):
     assert (groups == ref["watershed_groups"].numpy()).mean() > 0.999
 
 
-def test_reconstruction(case, geometry, request):
+def test_reconstruction(case, geometry):
     """The whole of ``topology_flow2mesh_QEM`` on the original's dense mesh and field.
 
     The constrained collapse turns rounding into different choices: TriFlow's own compiled fork, built on another
@@ -193,8 +210,6 @@ def test_reconstruction(case, geometry, request):
     fork's own spread. Measured on the 5 cases: face counts within 0.6%, surfaces within 0.016 voxel on average and
     0.64 at most, vertices 0.3 to 1.0 voxel apart."""
     info, ref = case
-    if request.node.callspec.params["case"] in LARGE_CASES and not FULL:
-        pytest.skip("a dense mesh of more than a million faces: set SCULPTORS_TRIFLOW_PARITY_FULL=1")
     shape = TriFlowShape(torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0, 3), torch.zeros(0), ref["dense_vertices"].numpy(),
                          ref["dense_faces"].numpy(), torch.zeros(3), 1.0, 512)
     v, f = sc.TriFlowMeshProcessor().field_to_mesh(shape, ref["field_coords"].numpy(), ref["field"].numpy() * 512,

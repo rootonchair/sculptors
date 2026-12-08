@@ -82,7 +82,7 @@ class SurfaceIndex:
         rows = np.arange(len(points))
         while len(rows):
             k = min(k, len(self.owner))
-            sample_dist, near = self.tree.query(points[rows], k=k, distance_upper_bound=bound, workers=-1)
+            sample_dist, near = self.tree.query(points[rows], k=k, distance_upper_bound=bound, workers=torch.get_num_threads())
             sample_dist = torch.as_tensor(sample_dist.reshape(len(rows), k))
             near = torch.as_tensor(near.reshape(len(rows), k))
             found = torch.isfinite(sample_dist)
@@ -282,10 +282,10 @@ def priority_watershed(vertices: np.ndarray, faces: np.ndarray, coords: np.ndarr
     num = len(vertices)
     centers = coords.astype(float) + 0.5
     voxel_target = centers + offsets
-    _, nearest_voxel = cKDTree(centers).query(vertices, workers=-1)
+    _, nearest_voxel = cKDTree(centers).query(vertices, workers=torch.get_num_threads())
     ideal = voxel_target[nearest_voxel]
     small = np.all(np.abs(offsets) <= root_threshold, axis=1)
-    _, seeds = cKDTree(vertices).query(voxel_target[small], workers=-1)
+    _, seeds = cKDTree(vertices).query(voxel_target[small], workers=torch.get_num_threads())
     seeds = np.unique(seeds)
 
     e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
