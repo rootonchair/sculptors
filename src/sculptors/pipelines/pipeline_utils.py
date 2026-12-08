@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import torch
 
+from ..configuration_utils import ConfigMixin
 from ..utils.outputs import BaseOutput  # noqa: F401
 from ..utils.hub_utils import HUB_KWARGS, INDEX_NAME, library_version, resolve_repo
 
@@ -66,7 +67,14 @@ def _resolve_class(entry):
     return library, cls
 
 
-class Pipeline:
+def _config_entry(component) -> List[Optional[str]]:
+    """``[library, class]`` of a component, as the index stores it; ``[None, None]`` for one that is absent."""
+    if component is None:
+        return [None, None]
+    return [type(component).__module__.split(".")[0], type(component).__name__]
+
+
+class Pipeline(ConfigMixin):
     """
     Base class of every pipeline.
 
@@ -78,6 +86,14 @@ class Pipeline:
     - moving the models between devices and precisions ([`~Pipeline.to`]);
     - keeping the models on the CPU and moving each to the accelerator only while it runs
       ([`~Pipeline.enable_model_cpu_offload`]).
+
+    Like models, schedulers and processors it is a [`ConfigMixin`], as in 🤗 Diffusers. Its `config` names the
+    library and the class of every component, and is what `sculptors_index.json` stores:
+
+    ```py
+    >>> pipe.config.scheduler
+    ['sculptors', 'FlowMatchEulerScheduler']
+    ```
 
     It holds no call logic. Every pipeline writes its own `__call__`, as in 🤗 Diffusers, and belongs to a task
     through one of the task classes: [`ImageTo3DPipeline`], [`TextTo3DPipeline`], [`MeshToMeshPipeline`],
@@ -107,6 +123,7 @@ class Pipeline:
     ```
     """
 
+    config_name = INDEX_NAME
     _optional_components: Tuple[str, ...] = ()
     task: Optional[str] = None  # set by the task classes below
     output_types: Tuple[str, ...] = ()  # the values ``__call__`` accepts for ``output_type``
@@ -115,6 +132,7 @@ class Pipeline:
         self._offload_device: Optional[torch.device] = None
         self._provenance: Dict[str, Any] = {}
         self._released_dtype: Optional[str] = None  # the index's "_dtype": what dtype="auto" casts the image encoder to
+        self.register_to_config()  # filled by register_modules
 
     @classmethod
     def _get_signature_keys(cls) -> Tuple[List[str], List[str]]:
@@ -128,16 +146,16 @@ class Pipeline:
 
     def register_modules(self, **kwargs) -> None:
         """
-        Store the components of the pipeline as attributes. Called by the `__init__` of every pipeline, after
-        `super().__init__()`.
+        Store components of the pipeline as attributes and record the library and the class of each in `config`.
+        Called by the `__init__` of every pipeline, after `super().__init__()`. A pipeline that extends another
+        one calls it again for the components it adds.
 
         Args:
             kwargs (keyword arguments):
-                One value per component of the pipeline. A component named in `_optional_components` may be
-                `None` or left out.
+                Components of the pipeline by name. One named in `_optional_components` may be `None`.
 
         Raises:
-            `ValueError`: If a name is not a component of the pipeline, or a required component is missing.
+            `ValueError`: If a name is not a component of the pipeline, or a required component is `None`.
         """
         if "_offload_device" not in self.__dict__:
             raise RuntimeError(f"{type(self).__name__}.__init__ must call super().__init__() before register_modules")
@@ -145,11 +163,26 @@ class Pipeline:
         unknown = set(kwargs) - set(expected)
         if unknown:
             raise ValueError(f"{type(self).__name__} has no components {sorted(unknown)}")
-        for name in expected:
-            value = kwargs.get(name)
+        for name, value in kwargs.items():
             if value is None and name not in optional:
                 raise ValueError(f"{type(self).__name__} needs the component {name!r}")
-            setattr(self, name, value)
+        self.register_to_config(**{**self.config, **{name: _config_entry(value) for name, value in kwargs.items()}})
+        for name, value in kwargs.items():
+            object.__setattr__(self, name, value)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # Replacing a component (``pipe.scheduler = other``) keeps ``config`` in step, as in diffusers.
+        if name in self.__dict__.get("config", ()):
+            self.register_to_config(**{**self.config, name: _config_entry(value)})
+        object.__setattr__(self, name, value)
+
+    @classmethod
+    def from_config(cls, config: Dict[str, Any], **overrides):
+        """
+        Not available for pipelines: the config of a pipeline names its components and does not hold them. Use
+        [`~Pipeline.from_pretrained`], or pass the components to the class.
+        """
+        raise TypeError(f"{cls.__name__} cannot be built from a config; use from_pretrained, or {cls.__name__}(**components)")
 
     # -- loading and saving ---------------------------------------------------
     @classmethod
@@ -300,7 +333,7 @@ class Pipeline:
             if not hasattr(comp, "save_pretrained"):
                 continue
             comp.save_pretrained(os.path.join(save_directory, name))
-            index["components"][name] = [type(comp).__module__.split(".")[0], type(comp).__name__]
+            index["components"][name] = self.config[name]
         with open(path, "w") as f:
             json.dump(index, f, indent=2)
 

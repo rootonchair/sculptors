@@ -4,7 +4,7 @@ The library has five kinds of objects, and each kind has one base class. The dia
 
 ## The base classes
 
-Everything that can be built from its `__init__` arguments is a [`ConfigMixin`]: models, schedulers and processors. A pipeline is not one. It holds components, and its `sculptors_index.json` names them.
+Everything that can be built from its `__init__` arguments is a [`ConfigMixin`]: models, schedulers and processors. A pipeline is one too, as in 🤗 Diffusers: its `config` names the library and the class of each component it holds, and is stored in `sculptors_index.json`.
 
 ```mermaid
 classDiagram
@@ -42,6 +42,7 @@ classDiagram
     }
     ConfigMixin <|-- ModelMixin
     ConfigMixin <|-- ProcessorMixin
+    ConfigMixin <|-- Pipeline
     ConfigMixin <|-- FlowMatchEulerScheduler
     SchedulerMixin <|-- FlowMatchEulerScheduler
     Pipeline o-- ModelMixin : models

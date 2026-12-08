@@ -183,6 +183,27 @@ def test_a_pipeline_reads_its_components_from_init(tiny_pipe):
         Small(None)
 
 
+def test_a_pipeline_is_a_config_mixin_whose_config_names_its_components(tiny_pipe, tmp_path):
+    assert isinstance(tiny_pipe, sc.ConfigMixin) and sc.Pipeline.config_name == "sculptors_index.json"
+    assert list(tiny_pipe.config) == list(tiny_pipe.components)
+    assert tiny_pipe.config.scheduler == ["sculptors", type(tiny_pipe.scheduler).__name__]
+    assert tiny_pipe.config.background_remover == [None, None]
+    tiny_pipe.save_pretrained(tmp_path)
+    with open(tmp_path / "sculptors_index.json") as f:
+        stored = json.load(f)["components"]
+    assert all(stored[name] == entry for name, entry in tiny_pipe.config.items() if entry[0])
+    before = tiny_pipe.scheduler
+    try:  # replacing a component keeps the config in step
+        tiny_pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(before.config)
+        assert tiny_pipe.config.scheduler == ["sculptors", "FlowMatchHeunScheduler"]
+    finally:
+        tiny_pipe.scheduler = before
+    with pytest.raises(TypeError, match="from_pretrained"):
+        type(tiny_pipe).from_config(tiny_pipe.config)
+    # a pipeline that extends another registers its parent's components through super().__init__
+    assert "super().__init__(" in inspect.getsource(sc.Pixal3DPipeline.__init__)
+
+
 def test_processors_register_their_config_with_the_decorator(tmp_path):
     for cls in exported(sc.ProcessorMixin):
         owner = next(klass for klass in cls.__mro__ if "__init__" in vars(klass))

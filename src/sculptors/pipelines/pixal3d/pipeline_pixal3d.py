@@ -17,7 +17,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
-from ..pipeline_utils import ImageTo3DPipeline, per_image
+from ..pipeline_utils import per_image
 from .mesh_processing_pixal3d import Pixal3DMeshProcessor
 from ..trellis2.pipeline_trellis2 import Trellis2Output, Trellis2Pipeline
 
@@ -94,13 +94,12 @@ class Pixal3DPipeline(Trellis2Pipeline):
     def __init__(self, processor, image_encoder, structure_flow, structure_decoder, scheduler, feature_upsampler, shape_flow_512=None,
                  shape_flow_1024=None, shape_decoder=None, texture_flow_512=None, texture_flow_1024=None, texture_decoder=None,
                  background_remover=None):
-        ImageTo3DPipeline.__init__(self)  # not Trellis2Pipeline's: this pipeline has a component of its own to register
-        self.register_modules(
+        super().__init__(
             processor=processor, image_encoder=image_encoder, structure_flow=structure_flow, structure_decoder=structure_decoder,
-            shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
+            scheduler=scheduler, shape_flow_512=shape_flow_512, shape_flow_1024=shape_flow_1024, shape_decoder=shape_decoder,
             texture_flow_512=texture_flow_512, texture_flow_1024=texture_flow_1024, texture_decoder=texture_decoder,
-            scheduler=scheduler, background_remover=background_remover, feature_upsampler=feature_upsampler)
-        self.mesh_processor = self._mesh_processor()
+            background_remover=background_remover)
+        self.register_modules(feature_upsampler=feature_upsampler)
 
     @staticmethod
     def _mesh_processor() -> Pixal3DMeshProcessor:

@@ -1,13 +1,13 @@
 # Configuration
 
-Models, schedulers and processors are all built from the arguments of their `__init__`. [`ConfigMixin`] is their common base: it records those arguments as the `config` of the object, and saves and loads them as one JSON file. It is what makes a component reproducible from a folder.
+Models, schedulers and processors are all built from the arguments of their `__init__`. [`ConfigMixin`] is their common base: it records those arguments as the `config` of the object, and saves and loads them as one JSON file. It is what makes a component reproducible from a folder. A pipeline is a [`ConfigMixin`] too, as in 🤗 Diffusers: its `config` names the library and the class of each component, recorded by [`~Pipeline.register_modules`].
 
 | Component | Base classes | Config file |
 |---|---|---|
 | Models | [`ModelMixin`], [`ConfigMixin`] | `config.json`, next to `model.safetensors` |
 | Schedulers | [`SchedulerMixin`], [`ConfigMixin`] | `scheduler_config.json` |
 | Processors | [`ProcessorMixin`], [`ConfigMixin`] | `preprocessor_config.json` |
-| Pipelines | [`Pipeline`] | `sculptors_index.json`, which names the components |
+| Pipelines | [`Pipeline`], [`ConfigMixin`] | `sculptors_index.json`, which names the components |
 
 A class records its config by decorating `__init__` with [`register_to_config`], as in 🤗 Diffusers:
 
