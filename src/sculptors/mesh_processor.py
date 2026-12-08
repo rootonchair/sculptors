@@ -274,14 +274,15 @@ class DualGridMeshProcessor(MeshProcessor):
     kind.
 
     Args:
-        face_count (`int`, *optional*, defaults to 200000):
-            The default number of triangles of a finished mesh.
-        texture_size (`int`, *optional*, defaults to 2048):
-            The default side of the baked textures in pixels.
+        face_count (`int`, *optional*, defaults to 1000000):
+            The default number of triangles of a finished mesh: the target of the original's export.
+        texture_size (`int`, *optional*, defaults to 4096):
+            The default side of the baked textures in pixels, as in the original's export.
         remesh_resolution (`int`, *optional*, defaults to 512):
             The default grid resolution of the rebuild.
-        project (`float`, *optional*, defaults to 0.5):
-            The default fraction of the way the vertices move back to the raw surface.
+        project (`float`, *optional*, defaults to 0.0):
+            The default fraction of the way the vertices move back to the raw surface. The original's export
+            does not move them.
         voxel_margin (`float`, *optional*, defaults to 0.5):
             How far outside its voxel a dual vertex may sit, in voxels.
     """
@@ -289,7 +290,7 @@ class DualGridMeshProcessor(MeshProcessor):
     output_types = ("mesh", "raw")
 
     @register_to_config
-    def __init__(self, face_count: int = 200_000, texture_size: int = 2048, remesh_resolution: int = 512, project: float = 0.5,
+    def __init__(self, face_count: int = 1_000_000, texture_size: int = 4096, remesh_resolution: int = 512, project: float = 0.0,
                  voxel_margin: float = 0.5):
         super().__init__()
 
@@ -367,9 +368,9 @@ class DualGridMeshProcessor(MeshProcessor):
                 `"mesh"` returns the finished mesh. `"raw"` returns the raw mesh of the dual grid, in the model's
                 frame, and uses none of the arguments below.
             face_count (`int`, *optional*):
-                The number of triangles of the result. Defaults to the configured one, 200,000.
+                The number of triangles of the result. Defaults to the configured one, 1,000,000.
             texture_size (`int`, *optional*):
-                The side of the baked textures in pixels. Defaults to the configured one, 2048.
+                The side of the baked textures in pixels. Defaults to the configured one, 4096.
             remesh (`int`, *optional*):
                 The grid resolution of the rebuild. Defaults to the configured one, 512. `None` skips it;
                 simplification then cannot get through the open edges and falls back to vertex clustering, which
@@ -399,7 +400,7 @@ class DualGridMeshProcessor(MeshProcessor):
         >>> out = pipe(image=image, generator=generator, output_type="raw")
         >>> raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
         >>> preview = pipe.mesh_processor.postprocess(*raw, face_count=20_000, texture_size=1024, device="cuda")
-        >>> final = pipe.mesh_processor.postprocess(*raw, face_count=200_000, texture_size=4096, device="cuda")
+        >>> final = pipe.mesh_processor.postprocess(*raw, device="cuda")  # the original's settings: 1,000,000 faces, 4096 px
         ```
         """
         cfg = self.config
@@ -457,8 +458,12 @@ class FlexiCubesMeshProcessor(MeshProcessor):
     [`TrellisMeshProcessor`] is the processor of the supported model of this kind.
 
     Args:
-        face_count (`int`, *optional*, defaults to 50000):
-            The default number of triangles of a finished mesh.
+        face_count (`int`, *optional*):
+            A fixed default number of triangles of a finished mesh. By default the number follows from
+            `simplify_ratio`.
+        simplify_ratio (`float`, *optional*, defaults to 0.95):
+            The share of the raw mesh's triangles removed when no `face_count` is given: the original's export
+            removes 95%.
         texture_size (`int`, *optional*, defaults to 1024):
             The default side of the baked texture in pixels.
     """
@@ -466,7 +471,7 @@ class FlexiCubesMeshProcessor(MeshProcessor):
     output_types = ("mesh", "raw")
 
     @register_to_config
-    def __init__(self, face_count: int = 50_000, texture_size: int = 1024):
+    def __init__(self, face_count: Optional[int] = None, simplify_ratio: float = 0.95, texture_size: int = 1024):
         super().__init__()
 
     def flexicubes_to_mesh(self, decoded: SparseTensor) -> Mesh:
@@ -529,7 +534,8 @@ class FlexiCubesMeshProcessor(MeshProcessor):
                 `"mesh"` returns the finished mesh. `"raw"` returns the raw mesh, in the model's frame, and uses
                 none of the arguments below.
             face_count (`int`, *optional*):
-                The number of triangles of the result. Defaults to the configured one, 50,000.
+                The number of triangles of the result. Defaults to the configured one, or without one to the raw
+                mesh's count less the configured `simplify_ratio`: 5% of it, as in the original's export.
             texture (`bool`, *optional*, defaults to `True`):
                 Whether to unwrap the mesh and bake its colours. Without it, or when the raw mesh has no
                 colours, the result has no UVs and no material.
@@ -568,6 +574,8 @@ class FlexiCubesMeshProcessor(MeshProcessor):
             return raw_mesh
         raw = raw_mesh.to(device) if device is not None else raw_mesh
         mesh = Mesh(raw.vertices, raw.faces)
+        if face_count is None:  # the original's export removes a share of the faces, not down to a fixed number
+            face_count = max(4, round(mesh.num_faces * (1.0 - cfg.simplify_ratio)))
         with logging.log_step(logger, "postprocess: simplify") as note:
             if mesh.num_faces > face_count:
                 mesh = decimate(mesh, face_count)

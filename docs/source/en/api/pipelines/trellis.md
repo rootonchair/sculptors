@@ -21,7 +21,7 @@ Two flow-matching stages run on voxels, both conditioned on the CLIP tokens of t
 | Stages | `structure`, `latent`: 25 steps each, guidance scale 8.5 between the noise levels 0.5 and 0.95 |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
 | Download | 5 GB, the CLIP text encoder included |
-| Result | A mesh of 50,000 faces with a 1024 px base-colour texture, y up inside `[-1, 1]^3` |
+| Result | A mesh with 5% of the raw mesh's faces, as the original's export keeps, and a 1024 px base-colour texture, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
 > This port covers the way from a prompt to a mesh. The original also decodes the latent to 3D Gaussians and to a radiance field, and bakes the texture of its exported mesh by rendering the Gaussians from a hundred views. Those decoders and that bake are not ported: the rasteriser they need has a non-commercial licence. The texture here is baked from the colours the mesh decoder predicts on the 256^3 grid, so it is blurrier than the original's.
@@ -60,7 +60,7 @@ preview = pipe.mesh_processor.postprocess(out.raw_meshes[0], face_count=10_000, 
 final = pipe.mesh_processor.postprocess(out.raw_meshes[0], face_count=100_000, texture_size=2048)
 ```
 
-The export step simplifies the mesh, drops small floating pieces, unwraps it and bakes the vertex colours into a texture. Unlike the original's, it does not remove the faces that cannot be seen from outside, and does not fill holes.
+The export step simplifies the mesh to 5% of its faces, the share the original's export keeps, unless `face_count` gives a number; then it drops small floating pieces, unwraps the mesh and bakes the vertex colours into a texture. Unlike the original's, it does not remove the faces that cannot be seen from outside, and does not fill holes.
 
 ## Speed and memory
 
@@ -68,7 +68,7 @@ Measured on an RTX PRO 6000 with the default 25 steps per stage, the models kept
 
 | Precision | Generation (`output_type="raw"`) | Export | Peak GPU memory |
 |---|---|---|---|
-| `dtype="auto"` | 6 s for a shape of 9,000 voxels, 13 s for one of 27,000 | 4–9 s | 7–11 GB |
+| `dtype="auto"` | 6 s for a shape of 9,000 voxels, 13–18 s for one of 27,000 | 3–10 s | 7–11 GB |
 | `torch.float32` | 27–61 s | 4–9 s | 11–17 GB |
 
 The raw mesh has 300,000 to 1,000,000 triangles, depending on the shape.

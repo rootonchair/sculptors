@@ -125,7 +125,8 @@ def test_processor_finishes_a_raw_mesh_and_bakes_its_colours():
                        torch.cat([torch.logit((corners + 0.5).clamp(0.01, 0.99)), torch.zeros(n, 8, 3)], -1).flatten(1)], 1)
     decoded = sc.SparseTensor(torch.cat([torch.zeros(n, 1, dtype=torch.long), coords], 1), feats, 24, 1)
     processor = sc.TrellisMeshProcessor()
-    assert isinstance(processor, sc.FlexiCubesMeshProcessor) and processor.config.face_count == 50_000 and processor.config.texture_size == 1024
+    assert isinstance(processor, sc.FlexiCubesMeshProcessor) and processor.config.texture_size == 1024
+    assert processor.config.face_count is None and processor.config.simplify_ratio == 0.95  # the original removes 95% of the faces
     raw = processor.postprocess(decoded, output_type="raw")
     assert set(raw.vertex_attrs) == {"color", "normal_map"} and (raw.vertices.norm(dim=-1) - 0.3).abs().max() < 0.02
     mesh = processor.postprocess(raw, face_count=800, texture_size=128)
@@ -133,6 +134,9 @@ def test_processor_finishes_a_raw_mesh_and_bakes_its_colours():
     assert float(mesh.vertices.abs().max()) <= 1.0 and abs(float(mesh.vertices.norm(dim=-1).mean()) - 0.6) < 0.03  # scaled by two
     # y up: the raw mesh's +z is the finished mesh's +y
     assert torch.allclose(processor.to_common_frame(torch.tensor([[1.0, 2.0, 3.0]])), torch.tensor([[1.0, 3.0, -2.0]]))
+    by_ratio = processor.postprocess(raw, texture=False)  # no face_count: 5% of the raw mesh's faces
+    assert abs(by_ratio.num_faces - 0.05 * raw.num_faces) < 0.01 * raw.num_faces
+    assert sc.TrellisMeshProcessor(face_count=600).postprocess(raw, texture=False).num_faces <= 620  # a fixed default, when configured
     plain = processor.postprocess(raw, face_count=800, texture=False, common_frame=False)
     assert plain.material is None and plain.uvs is None and float(plain.vertices.abs().max()) < 0.5
     with pytest.raises(ValueError, match="output_type"):

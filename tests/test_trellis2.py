@@ -284,8 +284,8 @@ def test_call_follows_the_image_to_3d_contract(monkeypatch):
     monkeypatch.setattr(type(pipe.mesh_processor), "postprocess", finish)
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert isinstance(out, Trellis2Output) and out.meshes == ["finished"] and out.raw_meshes is None
-    assert calls == [{"output_type": "mesh", "face_count": None, "texture_size": 2048, "device": pipe.device,
-                      "metadata": {"pipeline": "Trellis2Pipeline"}}]  # no face_count: the processor's default, 200,000
+    assert calls == [{"output_type": "mesh", "face_count": None, "texture_size": 4096, "device": pipe.device,
+                      "metadata": {"pipeline": "Trellis2Pipeline"}}]  # no face_count: the processor's default, the original's 1,000,000
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, face_count=500, texture_size=64, return_dict=False)
     assert out[0] == ["finished"] and (calls[-1]["face_count"], calls[-1]["texture_size"]) == (500, 64)
     with pytest.raises(ValueError, match="output_type"):
@@ -331,7 +331,8 @@ def test_postprocess_bakes_the_voxels():
         return torch.cat([p + 0.5, (p + 0.5).flip(1)], 1)
 
     proc = sc.Trellis2MeshProcessor()
-    assert proc.config.face_count == 200_000 and proc.config.texture_size == 2048
+    # the defaults are the settings of the original's export
+    assert proc.config.face_count == 1_000_000 and proc.config.texture_size == 4096 and proc.config.project == 0.0
     raw = (mesh, grid[shell], colour(centre[shell]), r)
     result = proc.postprocess(*raw, face_count=1500, texture_size=128, uv_method="per_triangle", metadata={"pipeline": "Trellis2Pipeline"})
     assert result.num_faces <= 1500 and result.uvs is not None and result.metadata == {"pipeline": "Trellis2Pipeline", "resolution": r}

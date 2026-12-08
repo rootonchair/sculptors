@@ -51,7 +51,7 @@ Three or four samplings of 12 steps each, two decoders, then the export step.
 |---|---|---|
 | Samplings and decoders | 37–60 s for `"1024_cascade"` | `num_inference_steps`, the number of voxels, `pipeline_type` |
 | Decoders alone | about 4 s of 25 s on one shape | the number of voxels |
-| Export step | about 48 s for 200,000 faces and 2048 px textures | the size of the raw mesh, `face_count`, `texture_size` |
+| Export step | 52–55 s at the default 1,000,000 faces and 4096 px textures; 47–48 s at 200,000 faces and 2048 px | the size of the raw mesh, `face_count`, `texture_size` |
 
 Pixal3D takes 31–43 s for `"1024_cascade"` and 73 s for `"1536_cascade"`, before the export.
 

@@ -95,7 +95,7 @@ out = pipe(image=image, generator=generator, output_type="raw")
 raw = out.raw_meshes[0], out.voxel_coords[0], out.voxel_attrs[0], out.resolutions[0]
 
 preview = pipe.mesh_processor.postprocess(*raw, face_count=20_000, texture_size=1024, device="cuda")
-final = pipe.mesh_processor.postprocess(*raw, face_count=200_000, texture_size=4096, device="cuda")
+final = pipe.mesh_processor.postprocess(*raw, device="cuda")  # the original's settings: 1,000,000 faces, 4096 px
 ```
 
 The raw result is also there to use directly:

@@ -25,7 +25,7 @@ An export step then turns the decoders' output into a finished mesh.
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
 | Download | 14 GB, plus the DINOv3 encoder from its own gated repository |
-| Result | A closed mesh of 200,000 faces with 2048 px PBR textures, y up inside `[-1, 1]^3` |
+| Result | A closed mesh of up to 1,000,000 faces with 4096 px PBR textures, the settings of the original's export, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
 > The image encoder is DINOv3, whose repository `facebook/dinov3-vitl16-pretrain-lvd1689m` is gated. Accept its licence on the Hub and run `hf auth login` before the first load.
@@ -88,8 +88,8 @@ mesh = pipe(image=image, texture=False).meshes[0]   # no UVs, no material
 The decoders output a mesh of 3 to 20 million triangles with PBR attributes on voxels. On the test shapes about 5% of that mesh's edges are open and 5% non-manifold. [`Trellis2MeshProcessor.postprocess`], the post-processing of the pipeline's `mesh_processor`, turns it into a finished mesh in five steps:
 
 1. **Rebuild** the mesh as a closed surface on a 512^3 grid. No edge collapse gets through the open edges otherwise. Thin sheets come out as thin solids, about one grid cell thicker.
-2. **Simplify** to `face_count` triangles and drop floating specks.
-3. **Pull back.** Move the vertices half of the way back to the raw surface, which undoes most of the thickening.
+2. **Simplify** to `face_count` triangles, 1,000,000 by default as in the original's export, and drop floating specks.
+3. **Pull back**, only when asked: `project=0.5` moves the vertices half of the way back to the raw surface, which undoes most of the thickening. The original's export does not do this, so the default is 0.
 4. **Unwrap.** Above 50,000 faces a box projection is used. It takes seconds at any size.
 5. **Bake** base colour, metallic and roughness from the voxels, reading each texel at the closest point of the raw mesh, as the original does.
 
@@ -147,7 +147,7 @@ The export was compared on a bust generated with two pipeline types:
 | Generation, `"1024_cascade"` | 37–60 s | 100–170 s |
 | Peak GPU memory with offloading | 3–9 GB | 6–12 GB |
 
-The export of a bust of 19–22 million raw faces to 200,000 faces with 2048 px textures takes 48 s. The original's export takes 31–42 s on the same shape.
+At the default settings, which are those of the original's export (1,000,000 faces, 4096 px textures), the export of two shapes of 12 and 15 million raw faces takes 52–55 s, with 5–5.5 GB of GPU memory and 27–28 GB of RAM at the peak. At 200,000 faces and 2048 px it takes 47–48 s and 4 GB. The original's export takes 31–42 s on a bust of 19–22 million raw faces.
 
 A default call, generation and export together, took 73 s on one image whose raw mesh had 14.7 million faces, with a peak of 8.3 GB.
 

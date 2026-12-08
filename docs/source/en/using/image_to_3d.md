@@ -108,7 +108,7 @@ TripoSG generates a list as one batch, so memory grows with its length. TRELLIS.
 - With TRELLIS.2 and Pixal3D it has `uvs` and a `material` with base colour, metallic and roughness textures.
 - Its `metadata` records the pipeline and the settings.
 
-Set `face_count` for a triangle budget. TripoSG returns one to two million triangles at its default resolution unless you set it; TRELLIS.2 and Pixal3D return 200,000 by default.
+Set `face_count` for a triangle budget. TripoSG returns one to two million triangles at its default resolution unless you set it; TRELLIS.2 and Pixal3D return up to 1,000,000 by default, the target of the original's export; pass a smaller `face_count` for a lighter file and a faster export.
 
 ```py
 mesh = pipe(image=image, face_count=50_000).meshes[0]

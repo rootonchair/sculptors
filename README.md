@@ -110,7 +110,7 @@ On CUDA the lattice is built and queried on the GPU; it gives the same mesh as t
 pipe = sc.Pipeline.from_pretrained("sculptors-community/TRELLIS.2-4B")   # 14 GB, plus DINOv3 from its own gated repository
 pipe.enable_model_cpu_offload("cuda")                                        # one model on the GPU at a time: 3–9 GB
 mesh = pipe(image=PIL.Image.open("object.png"), generator=torch.Generator("cpu").manual_seed(0)).meshes[0]
-sc.export_to_glb(mesh, "object.glb")                     # 200k faces, 2048 PBR textures, y up, inside [-1, 1]^3
+sc.export_to_glb(mesh, "object.glb")                     # up to 1M faces, 4096 PBR textures, y up, inside [-1, 1]^3
 ```
 
 The call returns the finished mesh: the decoders' raw output goes through the export step described below, which adds 40–50 s. To export one generation several times, or to work on the raw output, ask for it:
@@ -167,8 +167,8 @@ Bit-for-bit agreement needs the arithmetic around the models in the original's o
 `Trellis2MeshProcessor.postprocess`, the post-processing of the pipeline's `mesh_processor`, turns the raw mesh and the voxels into a textured `Mesh`, in five steps. `pipe(...)` runs it by default; with `output_type="raw"` you call it yourself:
 
 1. **Rebuild.** The raw mesh has open and non-manifold edges (5% each on the test shapes) that stop every edge-collapse simplifier far above its target. It is rebuilt as a closed surface on a 512³ grid (`geom.watertight`); thin sheets come out as thin solids, about one grid cell thicker. `remesh=None` skips this and simplification falls back to vertex clustering, which breaks thin stems up.
-2. **Simplify** to `face_count` (200,000 by default) and drop floating specks.
-3. **Pull back.** The vertices move half of the way back to the raw surface (`project=0.5`), which takes back most of the thickening.
+2. **Simplify** to `face_count` (1,000,000 by default, the target of the original's export) and drop floating specks.
+3. **Pull back**, only when asked: `project=0.5` moves the vertices half of the way back to the raw surface, which takes back most of the thickening. The original's export does not, so the default is 0.
 4. **Unwrap.** Above 50,000 faces `geom.uv_unwrap` uses its `"box"` method: connected faces that look along the same axis form a chart, projected along that axis; faces hidden behind others of the same axis (a shoulder under hair) go to separate charts. It takes seconds at any size. xatlas gives fewer seams and is the default below 50,000 faces when installed, but it did not finish in 100 minutes on a 1.5-million-face mesh.
 5. **Bake** base colour, metallic and roughness from the voxels. Each texel is read at the closest point of the raw mesh, trilinearly over the voxels that exist, as the original does.
 
@@ -184,7 +184,7 @@ Against the original's export (`o_voxel.postprocess.to_glb`, with its CuMesh and
 
 The meshes themselves differ (another rebuild, another simplifier, another unwrap), so the last row is a comparison by eye.
 
-On the RTX PRO 6000 the export of that bust (19–22 million raw faces to 200,000, 2048 textures) takes 48 s. Two more shapes were exported and checked by eye before the last two fixes, a crown (14.7M raw faces) and a plant with thin stems (2.6M).
+On the RTX PRO 6000 the export at the default settings, the original's 1,000,000 faces and 4096 px textures, takes 52–55 s on two shapes of 12 and 15 million raw faces (47–48 s at 200,000 faces and 2048 px). Two more shapes were exported and checked by eye before the last two fixes, a crown (14.7M raw faces) and a plant with thin stems (2.6M).
 
 From a photo without an alpha channel, give the pipeline a background remover first (`pipe.background_remover = sc.BiRefNet.from_pretrained("ZhengPeng7/BiRefNet")`, before `enable_model_cpu_offload`); it runs once per call. `examples/trellis2_image_to_glb.py photo.jpg out.glb` does all of it: on a 400-pixel photo of a bust on a grey background it took 67 s to generate (18.9M raw faces, including loading) and 48 s to export on the same GPU.
 

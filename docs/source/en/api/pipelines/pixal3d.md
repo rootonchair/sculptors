@@ -23,7 +23,7 @@ The decoders are the same files as TRELLIS.2's. [`Pixal3DPipeline`] is a pipelin
 | Stages | `structure`, `shape`, `shape_hr`, `texture`: 12 steps each; guidance scale 7.5, texture unguided |
 | `output_type` | `"mesh"`, `"raw"`, `"latent"` |
 | Download | 22 GB, the NAF upsampler included, plus the DINOv3 encoder from its own gated repository |
-| Result | A closed mesh of 200,000 faces with 2048 px PBR textures, y up inside `[-1, 1]^3` |
+| Result | A closed mesh of up to 1,000,000 faces with 4096 px PBR textures, the settings of TRELLIS.2's export, y up inside `[-1, 1]^3` |
 
 > [!WARNING]
 > The image encoder is DINOv3, whose repository is gated. Accept its licence on the Hub and run `hf auth login` before the first load.

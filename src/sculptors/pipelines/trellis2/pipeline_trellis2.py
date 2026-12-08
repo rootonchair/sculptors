@@ -552,7 +552,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         latents=None,
         max_num_tokens: int = 49152,
         texture: bool = True,
-        texture_size: int = 2048,
+        texture_size: int = 4096,
         output_type: str = "mesh",
         face_count: Optional[int] = None,
         return_dict: bool = True,
@@ -587,7 +587,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
                 The token limit of the cascade's second sampling. See [`~Trellis2Pipeline.sample_shape`].
             texture (`bool`, *optional*, defaults to `True`):
                 Whether to run the texture stage. Without it the mesh has no material.
-            texture_size (`int`, *optional*, defaults to 2048):
+            texture_size (`int`, *optional*, defaults to 4096):
                 The side of the baked textures in pixels.
             output_type (`str`, *optional*, defaults to `"mesh"`):
                 `"mesh"` returns finished meshes; the export step adds its time to the call. `"raw"` returns the
@@ -595,7 +595,8 @@ class Trellis2Pipeline(ImageTo3DPipeline):
                 [`Trellis2MeshProcessor.postprocess`]. `"latent"` returns the
                 latents with nothing decoded.
             face_count (`int`, *optional*):
-                The number of triangles of a finished mesh. `None` means 200,000.
+                The number of triangles of a finished mesh. `None` means 1,000,000, the target of the original's
+                export.
             return_dict (`bool`, *optional*, defaults to `True`):
                 Whether to return a [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`] or a tuple.
             callback_on_step_end (`Callable`, *optional*):

@@ -314,7 +314,8 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
                 `"mesh"` returns finished meshes, `"raw"` the meshes extracted from the decoder's output, and
                 `"latent"` the structured latents with nothing decoded.
             face_count (`int`, *optional*):
-                The number of triangles of a finished mesh. `None` means 50,000.
+                The number of triangles of a finished mesh. `None` means 5% of the raw mesh's, as the original's
+                export keeps.
             return_dict (`bool`, *optional*, defaults to `True`):
                 Whether to return a [`~pipelines.trellis.pipeline_trellis_text_to_3d.TrellisOutput`] or a tuple.
             callback_on_step_end (`Callable`, *optional*):
