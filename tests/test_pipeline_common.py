@@ -160,3 +160,15 @@ def test_every_model_pipeline_is_in_the_registry():
     model_pipelines = {cls for cls in PIPELINES if cls.__module__.startswith("sculptors.pipelines.")}
     covered = {type(DUMMIES[n].build()) for n in NAMES}
     assert model_pipelines <= covered, sorted(c.__name__ for c in model_pipelines - covered)
+
+
+def test_torch_dtype_and_variant(tmp_path):
+    """`torch_dtype` is another name for `dtype`, and a pipeline saved with a variant loads with it."""
+    dummy = DUMMIES["Hunyuan3D-2"]
+    pipe = dummy.build()
+    pipe.save_pretrained(str(tmp_path / "pipe"), variant="fp16")
+    assert (tmp_path / "pipe" / "transformer" / "model.fp16.safetensors").is_file()
+    loaded = sc.Pipeline.from_pretrained(str(tmp_path / "pipe"), torch_dtype=torch.bfloat16, variant="fp16")
+    assert loaded.transformer.dtype == torch.bfloat16
+    with pytest.raises(TypeError, match="not both"):
+        sc.Pipeline.from_pretrained(str(tmp_path / "pipe"), dtype=torch.float32, torch_dtype=torch.float16, variant="fp16")

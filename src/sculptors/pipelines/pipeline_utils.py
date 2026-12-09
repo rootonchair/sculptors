@@ -255,6 +255,8 @@ class Pipeline(ConfigMixin):
                 model in the precision its config records, the image encoder in the one the pipeline's index
                 records, and float32 where nothing is recorded. `None` or `torch.float32` loads everything in
                 float32, which is the choice for a CPU.
+            torch_dtype (`torch.dtype` or `str`, *optional*):
+                Another name for `dtype`, the one 🤗 Diffusers uses.
             variant (`str`, *optional*):
                 Load `model.<variant>.safetensors` for every model, for example `"fp16"`.
             revision (`str`, *optional*):
@@ -294,6 +296,10 @@ class Pipeline(ConfigMixin):
         ... )
         ```
         """
+        if "torch_dtype" in kwargs:  # the name 🤗 Diffusers uses
+            if dtype != "auto":
+                raise TypeError("pass dtype or torch_dtype, not both")
+            dtype = kwargs.pop("torch_dtype")
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
         repo = pretrained_model_name_or_path
         root = resolve_repo(repo, allow_patterns=[INDEX_NAME], **hub_kwargs)
@@ -355,7 +361,7 @@ class Pipeline(ConfigMixin):
         """Called by `from_pretrained` with its `dtype`, after the components are cast. A pipeline whose precision
         is more than the dtype of its weights (such as autocast) sets it up here."""
 
-    def save_pretrained(self, save_directory: str, index_class: Optional[str] = None) -> None:
+    def save_pretrained(self, save_directory: str, index_class: Optional[str] = None, variant: Optional[str] = None) -> None:
         """
         Save every component to its own folder and write `sculptors_index.json`.
 
@@ -368,6 +374,9 @@ class Pipeline(ConfigMixin):
             index_class (`str`, *optional*):
                 The class [`Pipeline.from_pretrained`] builds from this folder. Defaults to the class already in the
                 index, or to the class of this pipeline.
+            variant (`str`, *optional*):
+                Save the weights of every model as `model.<variant>.safetensors` (for 🤗 Transformers components,
+                their own variant naming), for example `"fp16"`; load them with `from_pretrained(variant=...)`.
         """
         os.makedirs(save_directory, exist_ok=True)
         path = os.path.join(save_directory, INDEX_NAME)
@@ -385,7 +394,10 @@ class Pipeline(ConfigMixin):
                 continue
             if not hasattr(comp, "save_pretrained"):
                 continue
-            comp.save_pretrained(os.path.join(save_directory, name))
+            if variant is not None and isinstance(comp, torch.nn.Module):
+                comp.save_pretrained(os.path.join(save_directory, name), variant=variant)
+            else:
+                comp.save_pretrained(os.path.join(save_directory, name))
             index["components"][name] = self.config[name]
         with open(path, "w") as f:
             json.dump(index, f, indent=2)
