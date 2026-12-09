@@ -113,26 +113,40 @@ class IdolPipeline(ImageTo3DGSPipeline):
             self.background_remover.to(torch.float16)  # the original runs BiRefNet in float16
 
     @torch.no_grad()
-    def remove_background(self, image: PIL.Image.Image) -> PIL.Image.Image:
+    def remove_background(self, images: list) -> list:
         """
-        The mask of a resized image ([`~IdolImageProcessor.resize`]) from `background_remover`, as the original
-        computes it: the image resized to the remover's input with bilinear interpolation (corners aligned), the
-        probabilities resized back the same way and truncated to uint8.
+        Get the foreground mask of every image from the `background_remover` component, as the original computes it:
+        the image resized to the remover's input with bilinear interpolation (corners aligned), the probabilities
+        resized back the same way and truncated to uint8.
+
+        Args:
+            images (`list`):
+                Images resized by [`~IdolImageProcessor.resize`], as `PIL.Image.Image`.
 
         Returns:
-            `PIL.Image.Image`: The mask, mode `"L"`, of the image's size.
+            `list`: One mask per image, a mode `"L"` image of its size, or `None` for an image whose alpha channel
+            masks something (the original's rule) and for every image when the pipeline has no `background_remover`.
         """
-        remover = self.background_remover
+        masks = [None] * len(images)
+        if self.background_remover is None:
+            return masks
+        todo = [i for i, im in enumerate(images) if not has_real_alpha(im)]
+        if todo:
+            with self.on_device(self.background_remover) as remover:
+                for i in todo:
+                    masks[i] = self._predict_mask(remover, images[i])
+        return masks
+
+    def _predict_mask(self, remover, image: PIL.Image.Image) -> PIL.Image.Image:
         width, height = image.size
         x = torch.from_numpy(np.array(image.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
         n = remover.input_size
         x = F.interpolate(x, size=(n, n), mode="bilinear", align_corners=True)
         x = (x - torch.tensor(remover.image_mean).view(1, 3, 1, 1)) / torch.tensor(remover.image_std).view(1, 3, 1, 1)
-        with self.on_device(remover) as model:
-            param = next(model.parameters())
-            alpha = torch.sigmoid(model(x.to(param.device, param.dtype), return_dict=False)[0])
-            alpha = F.interpolate(alpha.float(), size=(height, width), mode="bilinear", align_corners=True)[0, 0]
-            alpha = (alpha.clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
+        param = next(remover.parameters())
+        alpha = torch.sigmoid(remover(x.to(param.device, param.dtype), return_dict=False)[0])
+        alpha = F.interpolate(alpha.float(), size=(height, width), mode="bilinear", align_corners=True)[0, 0]
+        alpha = (alpha.clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
         return PIL.Image.fromarray(alpha, "L")
 
     def preprocess(self, image, crop_margin: Optional[float] = None) -> torch.Tensor:
@@ -144,9 +158,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
             `torch.Tensor` of shape `(batch_size, 3, 1024, 1024)`, in `[0, 1]`.
         """
         resized = [self.image_processor.resize(im) for im in self.image_processor.as_list(image)]
-        masks = [self.remove_background(im) if self.background_remover is not None and not has_real_alpha(im) else None
-                 for im in resized]
-        return self.image_processor(images=resized, masks=masks, crop_margin=crop_margin, return_tensors="pt").pixel_values
+        masks = self.remove_background(resized)
+        return self.image_processor(images=resized, masks=masks, crop_margin=crop_margin, return_tensors="pt").images
 
     @torch.no_grad()
     def encode_image(self, pixel_values: torch.Tensor, generator=None) -> Tuple[torch.Tensor, torch.Tensor]:

@@ -91,13 +91,13 @@ class Trellis2ImageProcessor(ImageProcessor):
         return PIL.Image.fromarray((arr[..., :3] * arr[..., 3:4] * 255).astype(np.uint8))
 
     def _preprocess(self, image: ImageInput, mask: Optional[torch.Tensor] = None, size: Optional[int] = None
-                   ) -> Tuple[torch.Tensor, torch.Tensor]:
+                   ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         cfg = self.config
         size = size or cfg["size"]
         arr = np.asarray(self.prepare(image, mask).resize((size, size), PIL.Image.LANCZOS)).astype(np.float32) / 255
         pixels = torch.as_tensor(arr).permute(2, 0, 1)
         mean, std = torch.tensor(cfg["image_mean"]).view(3, 1, 1), torch.tensor(cfg["image_std"]).view(3, 1, 1)
-        return (pixels - mean) / std, (pixels.amax(0) > 0).float()
+        return (pixels - mean) / std, (pixels.amax(0) > 0).float(), pixels
 
     def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt",
                  size: Optional[int] = None) -> BatchFeature:
@@ -116,8 +116,8 @@ class Trellis2ImageProcessor(ImageProcessor):
                 The side of the output in pixels, in place of the configured one.
 
         Returns:
-            [`BatchFeature`]: `pixel_values` of shape `(batch_size, 3, size, size)` and `masks` of shape
-            `(batch_size, size, size)`.
+            [`BatchFeature`]: `pixel_values` of shape `(batch_size, 3, size, size)`, normalised for the image
+            encoder; `images`, the same images in `[0, 1]`; and `masks` of shape `(batch_size, size, size)`.
         """
         self._check_return_tensors(return_tensors)
         images = self.as_list(images)
@@ -127,5 +127,5 @@ class Trellis2ImageProcessor(ImageProcessor):
             masks = [masks]
         if len(masks) != len(images):
             raise ValueError(f"got {len(images)} image(s) and {len(masks)} mask(s)")
-        pixels, alphas = zip(*(self._preprocess(im, m, size) for im, m in zip(images, masks)))
-        return BatchFeature(pixel_values=torch.stack(pixels), masks=torch.stack(alphas))
+        pixels, alphas, raw = zip(*(self._preprocess(im, m, size) for im, m in zip(images, masks)))
+        return BatchFeature(pixel_values=torch.stack(pixels), images=torch.stack(raw), masks=torch.stack(alphas))

@@ -8,7 +8,7 @@ bicubic kernel, a = -0.75) stand in, which differ from OpenCV's by a few levels 
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 import numpy as np
 import torch
@@ -16,6 +16,7 @@ import torch.nn.functional as F
 
 from ...configuration_utils import register_to_config
 from ...image_processor import ImageInput, ImageProcessor
+from ...processing_utils import BatchFeature
 from ...utils import logging
 
 logger = logging.get_logger(__name__)
@@ -122,14 +123,41 @@ class Hunyuan3DImageProcessor(ImageProcessor):
         pixels = (pixels - (-1)) / (1 - (-1))  # and its value_range (-1, 1) back to [0, 1]
         return pixels.permute(2, 0, 1), torch.as_tensor(mask8).float() / 255
 
+    def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, return_tensors: Optional[str] = "pt",
+                   dtype: Optional[torch.dtype] = None, device=None) -> BatchFeature:
+        """
+        Process one image or a batch.
+
+        Args:
+            images (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
+            masks (`torch.Tensor` or `list`, *optional*):
+                Foreground masks of shape `(H, W)` in `[0, 1]`, one per image; `None` uses the alpha channel.
+            return_tensors (`str`, *optional*, defaults to `"pt"`):
+                Only `"pt"` is supported.
+            dtype (`torch.dtype`, *optional*):
+                The dtype of the image encoder: the original computes the encoder's input in it. float32 by default.
+            device (`str` or `torch.device`, *optional*):
+                Where the encoder's input is computed (its resize differs slightly between devices); the CPU by default.
+
+        Returns:
+            [`BatchFeature`]: `pixel_values`, the image encoder's input `(batch_size, 3, encoder_size, encoder_size)`
+            (see [`~Hunyuan3DImageProcessor.encoder_input`]); `images`, the recentred images `(batch_size, 3, size,
+            size)` in `[0, 1]`; and `masks` `(batch_size, size, size)`.
+        """
+        out = super().preprocess(images, masks, return_tensors)
+        pixels = out.pixel_values
+        encoder = self.encoder_input(pixels.to(device) if device is not None else pixels, dtype or torch.float32)
+        return BatchFeature(pixel_values=encoder, images=pixels, masks=out.masks)
+
     def encoder_input(self, pixel_values: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
         """
         The image encoder's input, computed in `dtype` as the original does: a bilinear resize to `encoder_size`
-        and the DINOv2 normalisation.
+        and the DINOv2 normalisation. [`~Hunyuan3DImageProcessor.preprocess`] returns it as `pixel_values`.
 
         Args:
             pixel_values (`torch.Tensor` of shape `(batch_size, 3, size, size)`):
-                What the processor returned, in `[0, 1]`.
+                Recentred images in `[0, 1]`, the `images` of the processor's output.
             dtype (`torch.dtype`):
                 The dtype of the image encoder.
 

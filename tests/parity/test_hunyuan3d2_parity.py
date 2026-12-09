@@ -89,7 +89,7 @@ def test_preprocessing(case):
     images = _images(info)
     if isinstance(images, dict):
         images = [images[v] for v in VIEWS if v in images]
-    out = pipe.image_processor(images=images if isinstance(images, list) else [images], return_tensors="pt").pixel_values
+    out = pipe.image_processor(images=images if isinstance(images, list) else [images], return_tensors="pt").images
     theirs = ((ref["image"].float() + 1) / 2).reshape(out.shape)
     _check(info["variant"] + " image", rel(out, theirs), "image")
 
@@ -99,7 +99,9 @@ def test_image_tokens(case, monkeypatch):
     """From the original's preprocessed images: DINOv2-giant tokens (and, for 2mv, the view embeddings)."""
     info, ref, pipe = case
     pixels = ((ref["image"].float() + 1) / 2).reshape(-1, *ref["image"].shape[-3:])
-    monkeypatch.setattr(pipe.image_processor, "preprocess", lambda images, masks=None, return_tensors="pt": sc.BatchFeature(pixel_values=pixels))
+    proc = pipe.image_processor
+    monkeypatch.setattr(proc, "preprocess", lambda images, masks=None, return_tensors="pt", dtype=None, device=None:
+                        sc.BatchFeature(pixel_values=proc.encoder_input(pixels.to(device), dtype)))
     monkeypatch.setattr(pipe, "remove_background", lambda images: [None] * len(images))
     tokens = pipe.encode_image(_images(info))
     _check(info["variant"] + " tokens", rel(tokens, ref["cond"]), "tokens")

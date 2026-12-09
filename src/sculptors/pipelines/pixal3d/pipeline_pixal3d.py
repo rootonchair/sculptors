@@ -263,13 +263,10 @@ class Pixal3DPipeline(ImageTo3DPipeline):
         images = self.image_processor.as_list(image)
         if len(images) != 1:
             raise ValueError("Pixal3D conditions on a single image")
-        mask = (self.remove_background(images) if masks is None else masks)[0]
-        cfg = self.image_processor.config
-        arr = np.asarray(self.image_processor.prepare(images[0], mask).resize((size, size), PIL.Image.LANCZOS)).astype(np.float32) / 255
-        pixels = torch.as_tensor(arr).permute(2, 0, 1)[None].to(self.device)
-        mean, std = (torch.tensor(cfg[k], device=self.device).view(1, 3, 1, 1) for k in ("image_mean", "image_std"))
+        inputs = self.image_processor(images=images, masks=self.remove_background(images) if masks is None else masks, size=size)
+        pixels = inputs.images.to(self.device)  # the upsampler reads the image in [0, 1]
         with self.on_device(self.image_encoder) as enc:
-            hidden = enc(((pixels - mean) / std).to(enc.dtype), output_hidden_states=True).hidden_states[-1]
+            hidden = enc(inputs.pixel_values.to(self.device, enc.dtype), output_hidden_states=True).hidden_states[-1]
         tokens = F.layer_norm(hidden.float(), hidden.shape[-1:])
         n = size // 16
         out = {"global": tokens[:, :-n * n], "patches": tokens[:, -n * n:].reshape(1, n, n, -1).permute(0, 3, 1, 2), "size": size}

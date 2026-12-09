@@ -69,6 +69,7 @@ def test_processor_crops_to_the_object_on_black():
     assert (prepared[:, :9] == 0).all() and (prepared[:, 40:] == 0).all() and prepared[:, 12:38].any()
     out = proc(images=[cutout(), cutout()], size=64)
     assert out.pixel_values.shape == (2, 3, 64, 64) and proc(images=cutout()).pixel_values.shape == (1, 3, 32, 32)
+    assert out.images.shape == (2, 3, 64, 64) and float(out.images.min()) >= 0 and float(out.images.max()) <= 1  # the image in [0, 1]
     with st.CaptureLogger() as logs:
         proc(images=cutout().convert("RGB"))
     assert "no usable alpha" in logs.out

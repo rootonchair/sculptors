@@ -12,8 +12,14 @@ Every model has an image processor and a mesh processor of its own, as every mod
 | TRELLIS.2 | [`Trellis2ImageProcessor`]: object on black, square crop, Lanczos resize to 512 or 1024 | [`Trellis2MeshProcessor`], a [`DualGridMeshProcessor`] |
 | Pixal3D | [`Pixal3DImageProcessor`]: as TRELLIS.2, with a crop 10% wider | [`Pixal3DMeshProcessor`], a [`DualGridMeshProcessor`] with Pixal3D's own frame |
 | TRELLIS (text) | none: its input is a prompt, and the pipeline holds a tokenizer | [`TrellisMeshProcessor`], a [`FlexiCubesMeshProcessor`] |
+| Hunyuan3D 2.1 and 2.0 | [`Hunyuan3DImageProcessor`]: object recentred on white, resized to 512 (1022 for 2mini-turbo), then the DINOv2 input | [`Hunyuan3DMeshProcessor`], an [`SDFMeshProcessor`] |
+| IDOL | [`IdolImageProcessor`]: object cropped on black at 1024 | none: the result is [`Gaussians`] |
 
-The image processor is a component, loaded from the pipeline folder. The mesh processor is built by the pipeline, as 🤗 Diffusers builds its `VaeImageProcessor`. ## Mesh processors by output type
+The image processor is a component, loaded from the pipeline folder. The mesh processor is built by the pipeline, as 🤗 Diffusers builds its `VaeImageProcessor`.
+
+An image processor returns a [`BatchFeature`] whose `pixel_values` is the image encoder's input, ready for the model, as in 🤗 Transformers. When a pipeline also needs the processed image itself, in `[0, 1]` (Pixal3D's feature upsampler, IDOL's VAE), it is under `images`. Hunyuan3D and IDOL compute the encoder's input in the encoder's precision, as their originals do: their `preprocess` takes the encoder's `dtype` and the `device` to compute on.
+
+## Mesh processors by output type
 
 What a mesh processor has to do depends on what the model's decoder outputs, so the work is written once per output type, and a model's mesh processor is a thin subclass of the one for its output:
 

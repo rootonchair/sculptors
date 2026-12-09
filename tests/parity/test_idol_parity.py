@@ -96,10 +96,10 @@ def test_preprocessing(pipe, case):
     resized = pipe.image_processor.resize(image)
     mask = None
     if info["has_mask"]:
-        ours = torch.from_numpy(np.array(pipe.remove_background(resized)))
+        ours = torch.from_numpy(np.array(pipe.remove_background([resized])[0]))
         assert (ours.int() - ref["mask"].int()).abs().gt(1).float().mean() < TOL["mask_pixels"]
         mask = PIL.Image.fromarray(ref["mask"].numpy(), "L")
-    pixels = pipe.image_processor(images=[resized], masks=[mask]).pixel_values[0]
+    pixels = pipe.image_processor(images=[resized], masks=[mask]).images[0]
     assert torch.equal((pixels * 255).round().to(torch.uint8), ref["pixels"])
 
 

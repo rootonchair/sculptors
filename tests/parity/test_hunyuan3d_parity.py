@@ -68,7 +68,7 @@ def test_preprocessing(pipe, case):
     image = PIL.Image.open(os.path.join(REFERENCE, info["image"])).convert("RGBA")
     out = pipe.image_processor(images=[image], return_tensors="pt")
     theirs = (ref["image"].float() + 1) / 2
-    assert rel(out.pixel_values, theirs) < TOL["image"]
+    assert rel(out.images, theirs) < TOL["image"]
 
 
 @torch.no_grad()

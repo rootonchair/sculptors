@@ -87,13 +87,14 @@ def rgba_disc(size=64, radius=10, centre=(20, 30)):
 def test_image_processor_recentres_on_white():
     proc = sc.Hunyuan3DImageProcessor(size=32, encoder_size=28)
     out = proc(images=[rgba_disc()], return_tensors="pt")
-    pixels = out.pixel_values[0]
+    pixels = out.images[0]
     assert pixels.shape == (3, 32, 32) and float(pixels.min()) >= 0 and float(pixels.max()) <= 1
     assert torch.allclose(pixels[:, 0, 0], torch.ones(3))  # white background
     centre = pixels[:, 16, 16]
     assert centre[0] > 0.7 and centre[1] < 0.1  # the red object, recentred
-    enc = proc.encoder_input(out.pixel_values, torch.float32)
-    assert enc.shape == (1, 3, 28, 28)
+    enc = proc.encoder_input(out.images, torch.float32)
+    assert enc.shape == (1, 3, 28, 28) and torch.equal(out.pixel_values, enc)  # pixel_values is the encoder's input
+    assert proc(images=[rgba_disc()], dtype=torch.float16).pixel_values.dtype == torch.float16
 
 
 def tiny_pipeline():

@@ -69,16 +69,28 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.remove_background
     def remove_background(self, images: list) -> list:
-        """One mask per image from `background_remover` for images without a usable alpha channel, else `None`."""
+        """
+        Get the foreground mask of every image from the `background_remover` component.
+
+        Args:
+            images (`list`):
+                The images, as `PIL.Image.Image`, `np.ndarray` or `torch.Tensor`.
+
+        Returns:
+            `list`: One mask per image, or `None` for an image that keeps its own alpha channel. Every entry is
+            `None` when the pipeline has no `background_remover`. A fully opaque alpha channel says nothing
+            about the object, so such an image gets a mask too.
+        """
         masks = [None] * len(images)
-        if self.background_remover is None:
+        if self.background_remover is None or self.image_processor.config.get("background") == "none":
             return masks
         tensors = [self.image_processor.to_tensor(im) for im in images]
         todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
-                for i, m in zip(todo, remover.predict_masks([tensors[i][0] for i in todo])):
-                    masks[i] = m
+                predicted = remover.predict_masks([tensors[i][0] for i in todo])
+            for i, mask in zip(todo, predicted):
+                masks[i] = mask
         return masks
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.encode_image
@@ -91,10 +103,10 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
             `torch.Tensor` of shape `(batch_size, 1370, 1024)`: DINOv2's `last_hidden_state`, class token first.
         """
         images = self.image_processor.as_list(image)
-        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt",
+                                      dtype=self.image_encoder.dtype, device=self.device)
         with self.on_device(self.image_encoder) as enc:
-            pixels = self.image_processor.encoder_input(inputs.pixel_values.to(self.device), enc.dtype)
-            out = enc(pixels)
+            out = enc(inputs.pixel_values.to(self.device))
         return getattr(out, "last_hidden_state", out)
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.decode_latents
@@ -285,16 +297,28 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d2.Hunyuan3D2Pipeline.remove_background
     def remove_background(self, images: list) -> list:
-        """One mask per image from `background_remover` for images without a usable alpha channel, else `None`."""
+        """
+        Get the foreground mask of every image from the `background_remover` component.
+
+        Args:
+            images (`list`):
+                The images, as `PIL.Image.Image`, `np.ndarray` or `torch.Tensor`.
+
+        Returns:
+            `list`: One mask per image, or `None` for an image that keeps its own alpha channel. Every entry is
+            `None` when the pipeline has no `background_remover`. A fully opaque alpha channel says nothing
+            about the object, so such an image gets a mask too.
+        """
         masks = [None] * len(images)
-        if self.background_remover is None:
+        if self.background_remover is None or self.image_processor.config.get("background") == "none":
             return masks
         tensors = [self.image_processor.to_tensor(im) for im in images]
         todo = [i for i, (_, alpha) in enumerate(tensors) if alpha is None or bool((alpha > 0.99).all())]
         if todo:
             with self.on_device(self.background_remover) as remover:
-                for i, m in zip(todo, remover.predict_masks([tensors[i][0] for i in todo])):
-                    masks[i] = m
+                predicted = remover.predict_masks([tensors[i][0] for i in todo])
+            for i, mask in zip(todo, predicted):
+                masks[i] = mask
         return masks
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.encode_image with encode_image->encode_views
@@ -307,10 +331,10 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
             `torch.Tensor` of shape `(batch_size, 1370, 1024)`: DINOv2's `last_hidden_state`, class token first.
         """
         images = self.image_processor.as_list(image)
-        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt")
+        inputs = self.image_processor(images=images, masks=self.remove_background(images), return_tensors="pt",
+                                      dtype=self.image_encoder.dtype, device=self.device)
         with self.on_device(self.image_encoder) as enc:
-            pixels = self.image_processor.encoder_input(inputs.pixel_values.to(self.device), enc.dtype)
-            out = enc(pixels)
+            out = enc(inputs.pixel_values.to(self.device))
         return getattr(out, "last_hidden_state", out)
 
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d2.Hunyuan3D2Pipeline.decode_latents

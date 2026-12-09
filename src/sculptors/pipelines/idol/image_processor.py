@@ -139,7 +139,7 @@ class IdolImageProcessor(ImageProcessor):
         return pixels, torch.from_numpy(np.array(image.getchannel(3))).float().div(255.0)
 
     def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, crop_margin: Optional[float] = None,
-                   return_tensors: Optional[str] = "pt") -> BatchFeature:
+                   return_tensors: Optional[str] = "pt", dtype: Optional[torch.dtype] = None, device=None) -> BatchFeature:
         """
         Process one image or a batch.
 
@@ -153,10 +153,15 @@ class IdolImageProcessor(ImageProcessor):
                 Overrides the configured `crop_margin`.
             return_tensors (`str`, *optional*, defaults to `"pt"`):
                 Only `"pt"` is supported.
+            dtype (`torch.dtype`, *optional*):
+                The dtype of the image encoder, which its input is cast to. float32 by default.
+            device (`str` or `torch.device`, *optional*):
+                Where the encoder's input is computed; the CPU by default.
 
         Returns:
-            [`BatchFeature`]: `pixel_values` `(batch_size, 3, size, size)` in `[0, 1]` and `masks`
-            `(batch_size, size, size)`.
+            [`BatchFeature`]: `pixel_values`, the DINOv3 input `(batch_size, 3, size, size)` (see
+            [`~IdolImageProcessor.encoder_input`]); `images`, the processed images in `[0, 1]`, which the FLUX.2
+            VAE reads; and `masks` `(batch_size, size, size)`.
         """
         self._check_return_tensors(return_tensors)
         images = self.as_list(images)
@@ -164,4 +169,6 @@ class IdolImageProcessor(ImageProcessor):
         if len(masks) != len(images):
             raise ValueError(f"got {len(images)} image(s) and {len(masks)} mask(s)")
         pixels, alphas = zip(*(self._preprocess(im, m, crop_margin) for im, m in zip(images, masks)))
-        return BatchFeature(pixel_values=torch.stack(pixels), masks=torch.stack(alphas))
+        pixels = torch.stack(pixels)
+        encoder = self.encoder_input(pixels.to(device) if device is not None else pixels, dtype or torch.float32)
+        return BatchFeature(pixel_values=encoder, images=pixels, masks=torch.stack(alphas))
