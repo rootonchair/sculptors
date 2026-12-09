@@ -409,3 +409,19 @@ def test_serve_mesh_pipeline(sphere):
             "parameters": {"face_count": 500}, "output_format": "ply"}
     out = sc.serve.run_request(retopo, body)
     assert out["outputs"][0]["num_faces"] <= 510 and out["outputs"][0]["format"] == "ply"
+
+
+def test_every_mesh_processor_takes_one_shape_or_a_list(sphere):
+    """One input gives one result, a list gives a list, and output_type is a keyword everywhere."""
+    import inspect
+
+    from sculptors.testing import sphere_mesh
+
+    small = sphere_mesh(8, radius=0.4)
+    for proc in (sc.SDFMeshProcessor(), sc.Hunyuan3DMeshProcessor(), sc.Trellis2MeshProcessor(remesh_resolution=32),
+                 sc.TrellisMeshProcessor()):
+        one = proc.postprocess(small, output_type="raw" if "raw" in proc.output_types else "mesh")
+        two = proc.postprocess([small, small], output_type="raw" if "raw" in proc.output_types else "mesh")
+        assert isinstance(one, sc.Mesh) and isinstance(two, list) and len(two) == 2, type(proc).__name__
+    for cls in (sc.SDFMeshProcessor, sc.DualGridMeshProcessor, sc.FlexiCubesMeshProcessor, sc.TriFlowMeshProcessor):
+        assert "output_type" in inspect.signature(cls.postprocess).parameters, cls.__name__

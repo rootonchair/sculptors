@@ -257,6 +257,15 @@ class SDFMeshProcessor(MeshProcessor):
         return (out, reports) if return_reports else out
 
 
+def _per_item(values, n: int, name: str) -> list:
+    """`values` for each of `n` items: a list of `n`, or one value for all."""
+    if isinstance(values, (list, tuple)):
+        if len(values) != n:
+            raise ValueError(f"got {n} shapes and {len(values)} {name}")
+        return list(values)
+    return [values] * n
+
+
 PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
 
 
@@ -336,7 +345,8 @@ class DualGridMeshProcessor(MeshProcessor):
                     project: Optional[float] = None, uv_method: Optional[str] = None, common_frame: bool = True, device=None,
                     metadata: Optional[dict] = None) -> Mesh:
         """
-        Turn the decoders' output for one image into a mesh: the raw one, or a finished, textured one.
+        Turn the decoders' output for one image into a mesh: the raw one, or a finished, textured one. A list of
+        shapes gives a list of meshes, with the other inputs given per shape as lists or shared.
 
         The steps are:
 
@@ -403,6 +413,13 @@ class DualGridMeshProcessor(MeshProcessor):
         >>> final = pipe.mesh_processor.postprocess(*raw, device="cuda")  # the original's settings: 1,000,000 faces, 4096 px
         ```
         """
+        if isinstance(shape, (list, tuple)):  # a list of shapes: one result each, the other inputs per shape or shared
+            n = len(shape)
+            return [self.postprocess(s, c, a, r, output_type=output_type, face_count=face_count, texture_size=texture_size,
+                                     remesh=remesh, project=project, uv_method=uv_method, common_frame=common_frame,
+                                     device=device, metadata=metadata)
+                    for s, c, a, r in zip(shape, _per_item(voxel_coords, n, "voxel_coords"), _per_item(voxel_attrs, n, "voxel_attrs"),
+                                          _per_item(voxel_resolution, n, "voxel_resolution"))]
         cfg = self.config
         face_count = cfg.face_count if face_count is None else face_count
         texture_size = cfg.texture_size if texture_size is None else texture_size
@@ -515,7 +532,8 @@ class FlexiCubesMeshProcessor(MeshProcessor):
                     texture: bool = True, texture_size: Optional[int] = None, uv_method: Optional[str] = None,
                     common_frame: bool = True, device=None, metadata: Optional[dict] = None) -> Mesh:
         """
-        Turn the decoder's output for one shape into a mesh: the raw one, or a finished, textured one.
+        Turn the decoder's output for one shape into a mesh: the raw one, or a finished, textured one. A list of
+        shapes gives a list of meshes.
 
         The steps are:
 
@@ -564,6 +582,9 @@ class FlexiCubesMeshProcessor(MeshProcessor):
         >>> final = pipe.mesh_processor.postprocess(out.raw_meshes[0], face_count=100_000, texture_size=2048)
         ```
         """
+        if isinstance(shape, (list, tuple)):  # a list of shapes: one result each
+            return [self.postprocess(s, output_type=output_type, face_count=face_count, texture=texture, texture_size=texture_size,
+                                     uv_method=uv_method, common_frame=common_frame, device=device, metadata=metadata) for s in shape]
         cfg = self.config
         face_count = cfg.face_count if face_count is None else face_count
         texture_size = cfg.texture_size if texture_size is None else texture_size

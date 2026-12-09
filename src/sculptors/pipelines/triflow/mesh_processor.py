@@ -175,8 +175,8 @@ class TriFlowMeshProcessor(MeshProcessor):
         return BatchFeature(shapes=shapes, sdf=sdf, voxel_coords=voxels)
 
     # -- postprocess ----------------------------------------------------------------------------------------------
-    def postprocess(self, field: SparseTensor, shapes: List[TriFlowShape], face_count: Union[int, List[int]] = 4000,
-                    backend: Optional[str] = None) -> List[Mesh]:
+    def postprocess(self, field: SparseTensor, shapes: Union[TriFlowShape, List[TriFlowShape]], face_count: Union[int, List[int]] = 4000,
+                    backend: Optional[str] = None, output_type: str = "mesh") -> Union[Mesh, List[Mesh]]:
         """
         Turn decoded nearest-vertex fields into meshes.
 
@@ -184,17 +184,24 @@ class TriFlowMeshProcessor(MeshProcessor):
             field ([`SparseTensor`]):
                 On the surface voxels of every mesh, the offset from the voxel's centre to its nearest vertex, in
                 units of the grid's side (3 channels).
-            shapes (`List[TriFlowShape]`):
-                What `preprocess` returned for the meshes, in batch order.
+            shapes (`TriFlowShape` or `List[TriFlowShape]`):
+                What `preprocess` returned for the mesh or the meshes, in batch order.
             face_count (`int` or `List[int]`, *optional*, defaults to 4000):
                 The target number of triangles, for all meshes or per mesh. It is a target: the collapse stops at
                 `max_error` and under its constraints.
             backend (`str`, *optional*):
                 The constrained edge collapse to use, see `simplify_constrained`.
+            output_type (`str`, *optional*, defaults to `"mesh"`):
+                Only `"mesh"`: the field is the decoder's output, which the pipeline returns as `"field"`.
 
         Returns:
-            `List[Mesh]`: One mesh per shape, at the scale and position of its input, on the CPU.
+            [`Mesh`] or `List[Mesh]`: One mesh per shape, at the scale and position of its input, on the CPU; a list
+            when a list of shapes was given.
         """
+        if output_type != "mesh":
+            raise ValueError(f"unknown output_type {output_type!r}; available: ('mesh',)")
+        single = isinstance(shapes, TriFlowShape)
+        shapes = [shapes] if single else list(shapes)
         counts = face_count if isinstance(face_count, (list, tuple)) else [face_count] * len(shapes)
         results = []
         for i, (shape, target) in enumerate(zip(shapes, counts)):
@@ -203,7 +210,7 @@ class TriFlowMeshProcessor(MeshProcessor):
             offsets = field.feats[rows].double().cpu().numpy() * shape.resolution
             v, f = self.field_to_mesh(shape, coords, offsets, int(target), backend)
             results.append(Mesh(shape.to_input_frame(torch.as_tensor(v).float()), torch.as_tensor(f)))
-        return results
+        return results[0] if single else results
 
     def field_to_mesh(self, shape: TriFlowShape, coords: np.ndarray, offsets: np.ndarray, face_count: int,
                       backend: Optional[str] = None):

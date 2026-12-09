@@ -279,7 +279,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
             if output_type == "field":
                 out.fields.append(field.to("cpu"))
                 continue
-            result = self.mesh_processor.postprocess(field.to("cpu"), [shape], face_count)[0]
+            result = self.mesh_processor.postprocess(field.to("cpu"), shape, face_count)
             result.metadata.update(self.provenance(face_count=face_count, quad_ratio=quad_ratio))
             out.meshes.append(result)
             out.reports.append({"face_count": result.num_faces, "target_face_count": face_count, **topology_report(result)})
