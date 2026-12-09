@@ -204,3 +204,12 @@ def test_multiview_pipeline_adds_view_embeddings():
     assert latent.shape == (1, 8, 4)
     with pytest.raises(TypeError, match="views"):  # 2mv takes views
         pipe(rgba_disc(), num_inference_steps=2, output_type="latent")
+
+
+def test_task_wrapper_opens_the_paths_of_views(tmp_path):
+    pipe = tiny_pipeline2(cls=sc.Hunyuan3D2MVPipeline)
+    rgba_disc().save(tmp_path / "front.png")
+    rgba_disc(centre=(30, 30)).save(tmp_path / "back.png")
+    to_3d = sc.pipeline("image-to-3d", pipe)
+    mesh = to_3d({"front": str(tmp_path / "front.png"), "back": str(tmp_path / "back.png")}, num_inference_steps=2, resolution=16)
+    assert isinstance(mesh, sc.Mesh)

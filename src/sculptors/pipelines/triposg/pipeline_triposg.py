@@ -169,8 +169,8 @@ class TripoSGPipeline(ImageTo3DPipeline):
         self,
         image,
         *,
-        num_inference_steps=50,
-        guidance_scale=7.0,
+        num_inference_steps=None,
+        guidance_scale=None,
         generator=None,
         latents: Optional[torch.Tensor] = None,
         num_tokens: int = 2048,
@@ -189,11 +189,11 @@ class TripoSGPipeline(ImageTo3DPipeline):
                 The image or images of the object. A list is generated as one batch. The alpha channel of an RGBA
                 image is used as the object mask; other images get a mask from `background_remover` when the
                 pipeline has one, and are otherwise used whole, with a warning.
-            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
-                The number of denoising steps. A dict `{"shape": n}` is accepted for uniformity with multi-stage
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*):
+                `None` means 50, the original's. The number of denoising steps. A dict `{"shape": n}` is accepted for uniformity with multi-stage
                 pipelines.
-            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 7.0):
-                The classifier-free guidance scale. Guidance is on when it is above 1, and each step then calls the
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                `None` means 7.0, the original's. The classifier-free guidance scale. Guidance is on when it is above 1, and each step then calls the
                 transformer on a doubled batch.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
                 The source of the starting noise. A list gives one generator per image. Noise is drawn on the
@@ -267,13 +267,16 @@ class TripoSGPipeline(ImageTo3DPipeline):
                     out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
-            return TripoSGOutput(latents=latents) if return_dict else (None, latents, None)
+            out = TripoSGOutput(latents=latents)
+            return out if return_dict else out.to_tuple()
 
         grids = self.decode_latents(latents, resolution, bounds)
         results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
         if output_type == "sdf":
-            return TripoSGOutput(sdfs=results) if return_dict else (None, None, results)
+            out = TripoSGOutput(sdfs=results)
+            return out if return_dict else out.to_tuple()
         meshes = results
         for m in meshes:
             m.metadata = self.provenance(resolution=resolution)
-        return TripoSGOutput(meshes=meshes) if return_dict else (meshes, None, None)
+        out = TripoSGOutput(meshes=meshes)
+        return out if return_dict else out.to_tuple()

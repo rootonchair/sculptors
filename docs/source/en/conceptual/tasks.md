@@ -45,7 +45,7 @@ pipe(mesh, image, *, output_type="mesh", texture_size=..., return_dict=True, ...
 
 | Argument | Rule |
 |---|---|
-| `image` | A PIL image, an array, a tensor, or a list of them. A list returns one result per image, in order |
+| `image` | A PIL image, an array, a tensor, or a list of them. A list returns one result per image, in order. A multi-view pipeline ([`Hunyuan3D2MVPipeline`]) takes the views of one object as a dict naming each view (`{"front": ..., "left": ...}`), or a list of such dicts |
 | `mesh` | A [`Mesh`] or a list of them |
 | `output_type` | Defaults to the task's result: `"mesh"`, or `"gaussians"` for `image-to-3dgs`. The accepted values are in `pipe.output_types`; any other raises |
 | `num_gaussians` | `image-to-3dgs` only. Defaults to `None`, which means the model's own default |

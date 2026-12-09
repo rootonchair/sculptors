@@ -66,7 +66,12 @@ class TaskPipeline:
         many = isinstance(inputs, (list, tuple))
         items = list(inputs) if many else [inputs]
         if TASKS[self.task]["input"] == "image":
-            out = self.pipe(image=[_open_image(x) if isinstance(x, str) else x for x in items], **kwargs)
+            def opened(x):  # a path or URL, or a dict of them (the views of a multi-view pipeline)
+                if isinstance(x, dict):
+                    return {k: opened(v) for k, v in x.items()}
+                return _open_image(x) if isinstance(x, str) else x
+
+            out = self.pipe(image=[opened(x) for x in items], **kwargs)
         elif TASKS[self.task]["input"] == "text":
             out = self.pipe(prompt=items, **kwargs)
         else:

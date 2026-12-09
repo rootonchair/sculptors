@@ -151,7 +151,7 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         image,
         *,
         num_inference_steps=None,
-        guidance_scale=5.0,
+        guidance_scale=None,
         generator=None,
         latents: Optional[torch.Tensor] = None,
         resolution: int = 384,
@@ -172,8 +172,8 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
             num_inference_steps (`int` or `Dict[str, int]`, *optional*):
                 The number of transformer calls: 50 by default, 5 for the turbo models. As in the original, the last
                 call takes no step.
-            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 5.0):
-                For the guidance-distilled models (fast, turbo), the scale given to the transformer. For the others,
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                `None` means 5.0, the original's. For the guidance-distilled models (fast, turbo), the scale given to the transformer. For the others,
                 classifier-free guidance `uncond + scale * (cond - uncond)` with an all-zero image embedding, off at
                 1 and below.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
@@ -197,6 +197,18 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         Returns:
             [`~pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DOutput`] or `tuple`: With `return_dict=False`, the
             tuple `(meshes, latents, sdfs)`.
+
+        Examples:
+
+        ```py
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mini-Turbo").to("cuda")
+        >>> mesh = pipe(sc.load_image("object.png")).meshes[0]  # 5 steps: the turbo model's default
+        >>> views = {"front": sc.load_image("front.png"), "left": sc.load_image("left.png")}
+        >>> mv = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mv").to("cuda")
+        >>> mesh = mv(views).meshes[0]  # Hunyuan3D2MVPipeline takes a dict of views
+        ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
@@ -255,14 +267,17 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
                     out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
-            return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)
+            out = Hunyuan3DOutput(latents=latents)
+            return out if return_dict else out.to_tuple()
         grids = self.decode_latents(latents, resolution, bounds)
         results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
         if output_type == "sdf":
-            return Hunyuan3DOutput(sdfs=results) if return_dict else (None, None, results)
+            out = Hunyuan3DOutput(sdfs=results)
+            return out if return_dict else out.to_tuple()
         for m in results:
             m.metadata = self.provenance(resolution=resolution, num_inference_steps=steps)
-        return Hunyuan3DOutput(meshes=results) if return_dict else (results, None, None)
+        out = Hunyuan3DOutput(meshes=results)
+        return out if return_dict else out.to_tuple()
 
 
 def view_embedding(dim: int, views: int = 4) -> torch.Tensor:
@@ -281,7 +296,33 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
     The views are a dict with any of the keys `"front"`, `"left"`, `"back"` and `"right"` (the front turned by 90,
     180 and 270 degrees clockwise). Each view is preprocessed and encoded as in [`Hunyuan3D2Pipeline`]; a fixed
     sine-cosine embedding of its position is added to its tokens, and the tokens of the views are concatenated.
-    The components are those of [`Hunyuan3D2Pipeline`].
+    A list of such dicts is generated as one batch; every object needs the same views.
+
+    Args:
+        image_processor ([`Hunyuan3DImageProcessor`]):
+            Recentres each view on white and prepares the image encoder's input.
+        image_encoder (`transformers.Dinov2Model`):
+            DINOv2-giant. Its tokens, the class token included, condition the transformer.
+        transformer ([`Hunyuan3D2Transformer`]):
+            The flow transformer.
+        vae ([`Hunyuan3DShapeVAE`]):
+            Decodes latent tokens to an occupancy field.
+        scheduler ([`FlowMatchEulerScheduler`] or [`FlowMatchConsistencyScheduler`]):
+            The schedule, as in [`Hunyuan3D2Pipeline`].
+        background_remover ([`BackgroundRemoverMixin`], *optional*):
+            Gives views without an alpha channel their object mask, for example [`BiRefNet`].
+
+    Examples:
+
+    ```py
+    >>> import sculptors as sc
+
+    >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mv").to("cuda")
+    >>> views = {"front": sc.load_image("front.png"), "left": sc.load_image("left.png"), "back": sc.load_image("back.png")}
+    >>> mesh = pipe(views).meshes[0]
+    >>> to_3d = sc.pipeline("image-to-3d", pipe)
+    >>> mesh = to_3d({"front": "front.png", "back": "back.png"})  # paths are opened
+    ```
     """
 
     _optional_components = ("background_remover",)
@@ -383,7 +424,7 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         image,
         *,
         num_inference_steps=None,
-        guidance_scale=5.0,
+        guidance_scale=None,
         generator=None,
         latents: Optional[torch.Tensor] = None,
         resolution: int = 384,
@@ -404,8 +445,8 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
             num_inference_steps (`int` or `Dict[str, int]`, *optional*):
                 The number of transformer calls: 50 by default, 5 for the turbo models. As in the original, the last
                 call takes no step.
-            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 5.0):
-                For the guidance-distilled models (fast, turbo), the scale given to the transformer. For the others,
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                `None` means 5.0, the original's. For the guidance-distilled models (fast, turbo), the scale given to the transformer. For the others,
                 classifier-free guidance `uncond + scale * (cond - uncond)` with an all-zero image embedding, off at
                 1 and below.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
@@ -429,6 +470,18 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         Returns:
             [`~pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DOutput`] or `tuple`: With `return_dict=False`, the
             tuple `(meshes, latents, sdfs)`.
+
+        Examples:
+
+        ```py
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mini-Turbo").to("cuda")
+        >>> mesh = pipe(sc.load_image("object.png")).meshes[0]  # 5 steps: the turbo model's default
+        >>> views = {"front": sc.load_image("front.png"), "left": sc.load_image("left.png")}
+        >>> mv = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mv").to("cuda")
+        >>> mesh = mv(views).meshes[0]  # Hunyuan3D2MVPipeline takes a dict of views
+        ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
@@ -487,14 +540,17 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
                     out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
-            return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)
+            out = Hunyuan3DOutput(latents=latents)
+            return out if return_dict else out.to_tuple()
         grids = self.decode_latents(latents, resolution, bounds)
         results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
         if output_type == "sdf":
-            return Hunyuan3DOutput(sdfs=results) if return_dict else (None, None, results)
+            out = Hunyuan3DOutput(sdfs=results)
+            return out if return_dict else out.to_tuple()
         for m in results:
             m.metadata = self.provenance(resolution=resolution, num_inference_steps=steps)
-        return Hunyuan3DOutput(meshes=results) if return_dict else (results, None, None)
+        out = Hunyuan3DOutput(meshes=results)
+        return out if return_dict else out.to_tuple()
 
 
 

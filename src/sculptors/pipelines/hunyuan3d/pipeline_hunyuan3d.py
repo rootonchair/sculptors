@@ -149,8 +149,8 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         self,
         image,
         *,
-        num_inference_steps=50,
-        guidance_scale=5.0,
+        num_inference_steps=None,
+        guidance_scale=None,
         generator=None,
         latents: Optional[torch.Tensor] = None,
         resolution: int = 384,
@@ -167,11 +167,11 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
             image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
                 The image or images of the object. A list is generated as one batch. The alpha channel of an RGBA
                 image is the object mask; other images get one from `background_remover` when the pipeline has one.
-            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
-                The number of transformer calls. As in the original, the schedule is `linspace(0, 1, steps)` with a
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*):
+                `None` means 50, the original's. The number of transformer calls. As in the original, the schedule is `linspace(0, 1, steps)` with a
                 final 1 appended, so the last call takes no step.
-            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 5.0):
-                The classifier-free guidance scale: `uncond + scale * (cond - uncond)`, with an all-zero image
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                `None` means 5.0, the original's. The classifier-free guidance scale: `uncond + scale * (cond - uncond)`, with an all-zero image
                 embedding as the unconditional input. The original applies it for any scale of 0 or more; here, as
                 in the other pipelines, guidance is off at 1 and below.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
@@ -195,6 +195,17 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         Returns:
             [`~pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DOutput`] or `tuple`: With `return_dict=False`, the
             tuple `(meshes, latents, sdfs)`.
+
+        Examples:
+
+        ```py
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2.1").to("cuda")
+        >>> mesh = pipe(sc.load_image("object.png"), generator=torch.Generator("cuda").manual_seed(0)).meshes[0]
+        >>> sc.export_to_glb(mesh, "object.glb")
+        ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
@@ -246,12 +257,15 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
                     out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
-            return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)
+            out = Hunyuan3DOutput(latents=latents)
+            return out if return_dict else out.to_tuple()
 
         grids = self.decode_latents(latents, resolution, bounds)
         results = self.mesh_processor.postprocess(grids, output_type=output_type, face_count=face_count)
         if output_type == "sdf":
-            return Hunyuan3DOutput(sdfs=results) if return_dict else (None, None, results)
+            out = Hunyuan3DOutput(sdfs=results)
+            return out if return_dict else out.to_tuple()
         for m in results:
             m.metadata = self.provenance(resolution=resolution)
-        return Hunyuan3DOutput(meshes=results) if return_dict else (results, None, None)
+        out = Hunyuan3DOutput(meshes=results)
+        return out if return_dict else out.to_tuple()

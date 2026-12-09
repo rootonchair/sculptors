@@ -216,8 +216,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
         self,
         image,
         *,
-        num_inference_steps=50,
-        guidance_scale=4.0,
+        num_inference_steps=None,
+        guidance_scale=None,
         generator=None,
         latents: Optional[torch.Tensor] = None,
         camera_latents: Optional[torch.Tensor] = None,
@@ -234,10 +234,10 @@ class IdolPipeline(ImageTo3DGSPipeline):
             image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
                 The image or images of the object. A list is generated as one batch. An RGBA image whose alpha
                 masks something is used as it is; other images get a mask from `background_remover`.
-            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
-                The number of Euler steps.
-            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 4.0):
-                The classifier-free guidance scale `s`: `s * cond - (s - 1) * uncond`, with all-zero image tokens as
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*):
+                `None` means 50, the original's. The number of Euler steps.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*):
+                `None` means 4.0, the original's. The classifier-free guidance scale `s`: `s * cond - (s - 1) * uncond`, with all-zero image tokens as
                 the unconditional input. The original's `cfg_strength` is `s - 1` (3.0). Off at 1 and below.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
                 The source of all randomness: the VAE posterior, the starting noise, the anchors. A CUDA generator
@@ -264,6 +264,18 @@ class IdolPipeline(ImageTo3DGSPipeline):
         Returns:
             [`~pipelines.idol.pipeline_idol.IdolOutput`] or `tuple`: With `return_dict=False`, the tuple
             `(gaussians, latents, cameras)`.
+
+        Examples:
+
+        ```py
+        >>> import torch
+        >>> import sculptors as sc
+
+        >>> pipe = sc.Pipeline.from_pretrained("sculptors-community/IDOL").to("cuda")
+        >>> out = pipe(sc.load_image("object.png"), generator=torch.Generator("cuda").manual_seed(42))
+        >>> sc.export_to_ply(out.gaussians[0], "object.ply")
+        >>> out.cameras[0]  # the predicted view of the input
+        ```
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
@@ -329,7 +341,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
                     x, cam = out.get("latents", x), out.get("camera_latents", cam)
         cameras = [decode_camera(c[0]) for c in cam]
         if output_type == "latent":
-            return IdolOutput(latents=x, cameras=cameras) if return_dict else (None, x, cameras)
+            out = IdolOutput(latents=x, cameras=cameras)
+            return out if return_dict else out.to_tuple()
 
         gaussians = []
         for b in range(batch):
@@ -337,4 +350,5 @@ class IdolPipeline(ImageTo3DGSPipeline):
             gaussians += self.decode_latents(x[b:b + 1], num_gaussians, g)
         for g in gaussians:
             g.metadata = self.provenance(num_inference_steps=steps, guidance_scale=scale)
-        return IdolOutput(gaussians=gaussians, cameras=cameras) if return_dict else (gaussians, None, cameras)
+        out = IdolOutput(gaussians=gaussians, cameras=cameras)
+        return out if return_dict else out.to_tuple()
