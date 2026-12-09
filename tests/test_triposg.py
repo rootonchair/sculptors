@@ -105,7 +105,7 @@ def test_sample_field_closes_surfaces_the_refinement_left_open():
 
 
 def test_farthest_point_sample_spreads():
-    pts = torch.rand(500, 3)
+    pts = torch.rand(500, 3, generator=torch.Generator().manual_seed(0))
     idx = farthest_point_sample(pts, 50)
     assert idx[0] == 0 and idx.unique().numel() == 50
     chosen = pts[idx]
@@ -115,7 +115,7 @@ def test_farthest_point_sample_spreads():
 
 def test_image_processor_matches_bit_image_processor(cutout):
     """Resize and normalise as the DINOv2 BitImageProcessor the model was trained with."""
-    transformers = pytest.importorskip("transformers")
+    import transformers
     proc = sc.TripoSGImageProcessor()
     out = proc(images=cutout)
     assert out.pixel_values.shape == (1, 3, 224, 224) and out.masks.shape == (1, 224, 224)
@@ -188,7 +188,7 @@ def test_vae_encode_decode_shapes(pipe):
 
 def test_auto_is_the_default_dtype_and_is_the_recorded_precision(tmp_path):
     """Loading without a dtype gives the precision the authors run the model in; the image encoder follows the index."""
-    transformers = pytest.importorskip("transformers")
+    import transformers
     encoder = transformers.Dinov2Model(transformers.Dinov2Config(hidden_size=24, num_hidden_layers=1, num_attention_heads=4,
                                                                  image_size=32, patch_size=8))
     pipe = sc.TripoSGPipeline(

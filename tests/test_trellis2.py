@@ -1,4 +1,4 @@
-"""TRELLIS.2 (stage 1 so far) with tiny configurations and random weights."""
+"""TRELLIS.2 with tiny configurations and random weights."""
 
 import numpy as np
 import PIL.Image
@@ -42,6 +42,7 @@ def test_flow_transformer_shapes_and_position_dependence():
 
 
 def test_rope_depends_on_relative_position_only():
+    torch.manual_seed(0)
     coords = torch.randint(0, 40, (10, 3))
     q, k = torch.randn(10, 12), torch.randn(10, 12)
 
@@ -333,6 +334,7 @@ def test_postprocess_bakes_the_voxels():
     proc = sc.Trellis2MeshProcessor()
     # the defaults are the settings of the original's export
     assert proc.config.face_count == 1_000_000 and proc.config.texture_size == 4096 and proc.config.project == 0.0
+    proc = sc.Trellis2MeshProcessor(remesh_resolution=64)  # the same steps; remeshing at the default 512 takes 15 s
     raw = (mesh, grid[shell], colour(centre[shell]), r)
     result = proc.postprocess(*raw, face_count=1500, texture_size=128, uv_method="per_triangle", metadata={"pipeline": "Trellis2Pipeline"})
     assert result.num_faces <= 1500 and result.uvs is not None and result.metadata == {"pipeline": "Trellis2Pipeline", "resolution": r}

@@ -66,16 +66,18 @@ def test_every_sampling_has_a_progress_bar_named_after_its_stage(pipe, capfd):
     err = capfd.readouterr().err
     assert "structure: 100%" in err and "latent: 100%" in err and "3/3" in err
     # per pipeline
-    pipe.set_progress_bar_config(disable=True)
-    pipe(prompt="a chair", **STEPS)
-    assert capfd.readouterr().err == ""
-    pipe.set_progress_bar_config(leave=False)
-    for bar, desc, total in ((pipe.progress_bar(range(2), desc="shape"), "shape", 2), (pipe.progress_bar(total=4), "", 4)):
-        assert bar.desc.rstrip(": ") == desc and bar.total == total and bar.leave is False  # the pipeline's configuration applies
-        bar.close()
-    with pytest.raises(ValueError, match="iterable or a total"):
-        pipe.progress_bar()
-    pipe.set_progress_bar_config()
+    try:
+        pipe.set_progress_bar_config(disable=True)
+        pipe(prompt="a chair", **STEPS)
+        assert capfd.readouterr().err == ""
+        pipe.set_progress_bar_config(leave=False)
+        for bar, desc, total in ((pipe.progress_bar(range(2), desc="shape"), "shape", 2), (pipe.progress_bar(total=4), "", 4)):
+            assert bar.desc.rstrip(": ") == desc and bar.total == total and bar.leave is False  # the pipeline's configuration applies
+            bar.close()
+        with pytest.raises(ValueError, match="iterable or a total"):
+            pipe.progress_bar()
+    finally:
+        pipe.set_progress_bar_config()
     capfd.readouterr()
     # for the whole library
     assert logging.is_progress_bar_enabled()
@@ -85,9 +87,12 @@ def test_every_sampling_has_a_progress_bar_named_after_its_stage(pipe, capfd):
         assert capfd.readouterr().err == "" and pipe.progress_bar(range(2)).disable
     finally:
         logging.enable_progress_bar()
-    for cls in (sc.TripoSGPipeline, sc.Trellis2Pipeline, sc.Pixal3DPipeline, sc.TrellisTextTo3DPipeline):
-        import inspect
+    import inspect
 
+    sampling = [cls for cls in vars(sc).values() if isinstance(cls, type) and issubclass(cls, sc.Pipeline)
+                and "__call__" in vars(cls) and getattr(cls, "stages", None)]
+    assert len(sampling) >= 9
+    for cls in sampling:  # every pipeline with samplings shows them
         assert "self.progress_bar(" in inspect.getsource(cls), cls.__name__
 
 

@@ -282,7 +282,7 @@ def test_background_remover_component(image, tmp_path):
 
 def test_transformers_image_encoder_component(tiny_pipe, image, tmp_path):
     """DINO is a pipeline component loaded from transformers, recorded as [library, class] in the index."""
-    transformers = pytest.importorskip("transformers")
+    import transformers
     config = transformers.Dinov2Config(hidden_size=48, num_hidden_layers=1, num_attention_heads=4, image_size=32, patch_size=8)
     torch.manual_seed(0)
     dino = transformers.Dinov2Model(config).eval()
@@ -302,7 +302,7 @@ def test_component_from_another_repo(tiny_pipe, image, tmp_path):
     """An index entry with a third item loads that component from the repo it names, not from this one."""
     import shutil
 
-    transformers = pytest.importorskip("transformers")
+    import transformers
     config = transformers.Dinov2Config(hidden_size=48, num_hidden_layers=1, num_attention_heads=4, image_size=32, patch_size=8)
     torch.manual_seed(0)
     dino = transformers.Dinov2Model(config).eval()

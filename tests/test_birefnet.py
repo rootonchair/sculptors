@@ -6,6 +6,7 @@ import pytest
 import torch
 
 import sculptors as sc
+import sculptors.testing as st
 from sculptors.models.matting.matting_birefnet import _DeformableConv2d
 
 from test_triposg import tiny_triposg
@@ -61,7 +62,7 @@ def test_deformable_conv_with_zero_offsets_is_a_convolution():
         assert torch.allclose(conv(x), conv.regular_conv(x), atol=1e-5)
 
 
-def test_triposg_uses_the_remover_for_images_without_a_mask(recwarn):
+def test_triposg_uses_the_remover_for_images_without_a_mask():
     pipe = tiny_triposg()
     pipe.background_remover = tiny_birefnet()
     calls = []
@@ -73,6 +74,7 @@ def test_triposg_uses_the_remover_for_images_without_a_mask(recwarn):
     opaque = rgb.convert("RGBA")
     cutout = np.asarray(opaque).copy()
     cutout[:, 30:, 3] = 0
-    pipe(image=[rgb, opaque, PIL.Image.fromarray(cutout)], num_inference_steps=1, num_tokens=8, output_type="latent")
+    with st.CaptureLogger() as logs:
+        pipe(image=[rgb, opaque, PIL.Image.fromarray(cutout)], num_inference_steps=1, num_tokens=8, output_type="latent")
     assert calls == [2]  # the RGB image and the fully opaque one; the real cut-out keeps its alpha
-    assert not [w for w in recwarn if "no usable alpha" in str(w.message)]
+    assert "no usable alpha" not in logs.out  # every image had a mask

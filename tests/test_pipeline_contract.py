@@ -132,12 +132,12 @@ def test_image_to_3d_behaviour(tiny_pipe, image, tmp_path):
             if pipe is tiny_pipe else True
 
 
-def test_per_stage_settings(tiny_pipe, image):
+def test_per_stage_settings(tiny_pipe, image, monkeypatch):
     """One number sets every sampling; a dict names stages and leaves the others at their defaults."""
     pipe, seen = tiny_pipe.shape_pipeline, []
     denoise = pipe.denoise
-    pipe.denoise = lambda model, latents, cond, steps, guidance, callback, stage: (
-        seen.append((stage, steps, guidance)) or denoise(model, latents, cond, steps, guidance, callback, stage))
+    monkeypatch.setattr(pipe, "denoise", lambda model, latents, cond, steps, guidance, callback, stage: (
+        seen.append((stage, steps, guidance)) or denoise(model, latents, cond, steps, guidance, callback, stage)))
     pipe(image=image, num_inference_steps=2, guidance_scale=1.5, output_type="latent")
     pipe(image=image, num_inference_steps={"structure": 2, "shape": 3}, guidance_scale={"shape": 1.0}, output_type="latent")
     assert seen == [("structure", 2, 1.5), ("shape", 2, 1.5), ("structure", 2, 3.0), ("shape", 3, 1.0)]

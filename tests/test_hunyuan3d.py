@@ -1,6 +1,7 @@
 """Hunyuan3D 2.1 shape with tiny configurations and random weights: the transformer, the VAE, the processor, the pipeline."""
 
 import numpy as np
+import pytest
 import PIL.Image
 import torch
 import torch.nn.functional as F
@@ -139,11 +140,8 @@ def test_transformer2_shapes_guidance_and_batch_independence():
         alone = model(x[1:], torch.tensor([0.9]), cond[1:], guidance=torch.tensor([5.0])).sample
         other = model(x, torch.tensor([0.1, 0.9]), cond, guidance=torch.tensor([2.0, 2.0])).sample
     assert torch.allclose(alone, out[1:], atol=1e-5) and not torch.allclose(other, out)
-    try:
+    with pytest.raises(ValueError, match="guidance"):  # a distilled model needs guidance
         model(x, torch.tensor([0.1, 0.9]), cond)
-        raise AssertionError("a distilled model needs guidance")
-    except ValueError:
-        pass
 
 
 def test_turbo_vae_queries():
@@ -203,8 +201,5 @@ def test_multiview_pipeline_adds_view_embeddings():
     assert torch.allclose(tokens[0, :n], single[0] + table[0]) and torch.allclose(tokens[0, n:], single[1] + table[2])  # front first
     latent = pipe(views, num_inference_steps=2, output_type="latent").latents
     assert latent.shape == (1, 8, 4)
-    try:
+    with pytest.raises(TypeError, match="views"):  # 2mv takes views
         pipe(rgba_disc(), num_inference_steps=2, output_type="latent")
-        raise AssertionError("2mv takes views")
-    except TypeError:
-        pass
