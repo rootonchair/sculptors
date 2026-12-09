@@ -121,8 +121,12 @@ def test_sampling(case, monkeypatch):
     assert rel(ref["latents"], ref["latents_call"]) < 1e-3, "the original's loop is its __call__"
     monkeypatch.setattr(pipe, "encode_image", lambda image: ref["cond"].to(pipe.device))
     early = {}
+
+    def keep(p, stage, i, t, kw):  # returns None: a returned dict would replace the latents
+        early[i] = kw["latents"].clone()
+
     out = pipe(None, num_inference_steps=info["steps"], guidance_scale=info["guidance_scale"], latents=ref["noise"], output_type="latent",
-               callback_on_step_end=lambda p, s, i, t, kw: early.setdefault(i, kw["latents"].clone()))
+               callback_on_step_end=keep)
     _check(info["variant"] + " early", rel(early[2], ref["latents_early"]), "early")
     _check(info["variant"] + " final", rel(out.latents, ref["latents"]), "final")
 
