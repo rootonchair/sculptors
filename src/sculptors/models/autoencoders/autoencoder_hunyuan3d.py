@@ -1,7 +1,7 @@
 """Hunyuan3D shape VAE, decoder side: latent tokens to an occupancy field queried at points.
 
 Port of the decoder of ``ShapeVAE`` from https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 (``hy3dshape``; the same
-architecture as Hunyuan3D 2.0's). Parameter names match the original checkpoint. The point encoder, which needs
+architecture as Hunyuan3D 2.0's, whose turbo VAEs for FlashVDM have a narrower point decoder). Parameter names match the original checkpoint. The point encoder, which needs
 farthest-point sampling from ``torch_cluster``, is not ported: generation only decodes.
 """
 
@@ -108,10 +108,13 @@ class _GeoDecoder(nn.Module):
     """Points to occupancy logits: Fourier features of each point attend to the decoded latent tokens."""
 
     def __init__(self, fourier: _FourierEmbedder, width: int, heads: int, mlp_expand_ratio: int, qkv_bias: bool,
-                 qk_norm: bool, ln_post: bool):
+                 qk_norm: bool, ln_post: bool, downsample_ratio: int = 1):
         super().__init__()
         self.fourier_embedder = fourier
+        # FlashVDM's turbo decoders are narrower: the decoded tokens are projected to width / downsample_ratio
+        data_width, width, heads = width, width // downsample_ratio, heads // downsample_ratio
         self.query_proj = nn.Linear(fourier.out_dim, width)
+        self.latents_proj = nn.Linear(data_width, width) if downsample_ratio != 1 else None
         self.cross_attn_decoder = nn.Module()
         block = self.cross_attn_decoder
         block.attn = _CrossAttention(width, heads, qkv_bias, qk_norm and ln_post)
@@ -124,6 +127,8 @@ class _GeoDecoder(nn.Module):
 
     def project_latents(self, latents: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         block = self.cross_attn_decoder
+        if self.latents_proj is not None:
+            latents = self.latents_proj(latents)
         return block.attn.project_kv(block.ln_2(latents))
 
     def forward(self, points: torch.Tensor, kv: Tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
@@ -166,6 +171,9 @@ class Hunyuan3DShapeVAE(ModelMixin):
             Whether queries and keys are layer-normalised per head.
         geo_decoder_mlp_expand_ratio (`int`, defaults to 4):
             The width ratio of the point decoder's MLP.
+        geo_decoder_downsample_ratio (`int`, defaults to 1):
+            The point decoder works at `width / geo_decoder_downsample_ratio` channels with as many fewer heads, the
+            decoded tokens projected down to it (2 in the turbo VAEs of FlashVDM).
         geo_decoder_ln_post (`bool`, defaults to `True`):
             Whether the point decoder normalises before its output layer (it then also normalises queries and keys).
         scale_factor (`float`, defaults to 1.0039506158752403):
@@ -178,7 +186,7 @@ class Hunyuan3DShapeVAE(ModelMixin):
     def __init__(self, num_latents: int = 4096, embed_dim: int = 64, width: int = 1024, heads: int = 16,
                  num_decoder_layers: int = 16, num_freqs: int = 8, include_pi: bool = False, qkv_bias: bool = False,
                  qk_norm: bool = True, geo_decoder_mlp_expand_ratio: int = 4, geo_decoder_ln_post: bool = True,
-                 scale_factor: float = 1.0039506158752403, torso_dtype: Optional[str] = None):
+                 geo_decoder_downsample_ratio: int = 1, scale_factor: float = 1.0039506158752403, torso_dtype: Optional[str] = None):
         super().__init__()
         self.latent_shape = (num_latents, embed_dim)
         fourier = _FourierEmbedder(num_freqs, include_pi)
@@ -187,7 +195,7 @@ class Hunyuan3DShapeVAE(ModelMixin):
         self.transformer.resblocks = nn.ModuleList(_ResidualAttentionBlock(width, heads, qkv_bias, qk_norm)
                                                    for _ in range(num_decoder_layers))
         self.geo_decoder = _GeoDecoder(fourier, width, heads, geo_decoder_mlp_expand_ratio, qkv_bias, qk_norm,
-                                       geo_decoder_ln_post)
+                                       geo_decoder_ln_post, geo_decoder_downsample_ratio)
 
     def decode_latents(self, latents: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """

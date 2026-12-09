@@ -121,3 +121,90 @@ def test_pipeline_call(tmp_path):
     pipe.save_pretrained(str(tmp_path / "pipe"))
     loaded = sc.Pipeline.from_pretrained(str(tmp_path / "pipe"))
     assert isinstance(loaded, sc.Hunyuan3DPipeline)
+
+
+# -- Hunyuan3D 2.0 -----------------------------------------------------------------------------------------------
+def tiny_transformer2(**kw):
+    config = dict(in_channels=4, context_in_dim=12, hidden_size=32, num_heads=4, depth=2, depth_single_blocks=2)
+    return sc.Hunyuan3D2Transformer(**{**config, **kw}).eval()
+
+
+def test_transformer2_shapes_guidance_and_batch_independence():
+    torch.manual_seed(0)
+    model = tiny_transformer2(guidance_embed=True)
+    x, cond = torch.randn(2, 8, 4), torch.randn(2, 6, 12)
+    with torch.no_grad():
+        out = model(x, torch.tensor([0.1, 0.9]), cond, guidance=torch.tensor([5.0, 5.0])).sample
+        assert out.shape == x.shape
+        alone = model(x[1:], torch.tensor([0.9]), cond[1:], guidance=torch.tensor([5.0])).sample
+        other = model(x, torch.tensor([0.1, 0.9]), cond, guidance=torch.tensor([2.0, 2.0])).sample
+    assert torch.allclose(alone, out[1:], atol=1e-5) and not torch.allclose(other, out)
+    try:
+        model(x, torch.tensor([0.1, 0.9]), cond)
+        raise AssertionError("a distilled model needs guidance")
+    except ValueError:
+        pass
+
+
+def test_turbo_vae_queries():
+    torch.manual_seed(0)
+    vae = sc.Hunyuan3DShapeVAE(num_latents=8, embed_dim=4, width=32, heads=4, num_decoder_layers=1, geo_decoder_mlp_expand_ratio=1,
+                               geo_decoder_ln_post=False, geo_decoder_downsample_ratio=2).eval()
+    assert vae.geo_decoder.query_proj.out_features == 16 and vae.geo_decoder.latents_proj is not None
+    with torch.no_grad():
+        logits = vae(torch.randn(1, 8, 4), torch.rand(1, 20, 3)).sample
+    assert logits.shape == (1, 20)
+
+
+def test_consistency_schedule():
+    s = sc.FlowMatchConsistencyScheduler(pcm_timesteps=100)
+    levels = s.data_levels(5)
+    assert levels.shape == (6,) and float(levels[0]) == 0 and float(levels[-1]) == 1 and bool((levels.diff() > 0).all())
+    s.set_timesteps(5)
+    x = torch.zeros(3)
+    for t in s.timesteps:
+        x = s.step(-torch.ones(3), t, x).prev_sample  # velocity noise - x0 = -1: x moves to the data at 1
+    assert torch.allclose(x, torch.ones(3))
+
+
+def tiny_pipeline2(turbo=False, cls=None):
+    torch.manual_seed(0)
+    scheduler = sc.FlowMatchConsistencyScheduler(pcm_timesteps=100) if turbo else sc.FlowMatchEulerScheduler(timestep_scale=1000.0)
+    return (cls or sc.Hunyuan3D2Pipeline)(
+        image_processor=sc.Hunyuan3DImageProcessor(size=32, encoder_size=32),
+        image_encoder=st.PatchImageEncoder(image_size=32, patch_size=8, dim=12, depth=1, num_heads=4),
+        transformer=tiny_transformer2(guidance_embed=turbo), vae=tiny_vae(), scheduler=scheduler)
+
+
+def test_pipeline2_variants(tmp_path):
+    for turbo in (False, True):
+        pipe = tiny_pipeline2(turbo)
+        steps = []
+        latent = pipe(rgba_disc(), output_type="latent", generator=torch.Generator().manual_seed(0),
+                      callback_on_step_end=lambda p, s, i, t, d, seen=steps: seen.append(i)).latents
+        assert latent.shape == (1, 8, 4) and len(steps) == (5 if turbo else 50)
+        grids = pipe(rgba_disc(), num_inference_steps=3, output_type="sdf", resolution=16).sdfs
+        assert len(grids) == 1
+    pipe.save_pretrained(str(tmp_path / "pipe"))
+    loaded = sc.Pipeline.from_pretrained(str(tmp_path / "pipe"))
+    assert isinstance(loaded, sc.Hunyuan3D2Pipeline) and isinstance(loaded.scheduler, sc.FlowMatchConsistencyScheduler)
+
+
+def test_multiview_pipeline_adds_view_embeddings():
+    from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d2 import view_embedding
+
+    pipe = tiny_pipeline2(cls=sc.Hunyuan3D2MVPipeline)
+    views = {"back": rgba_disc(centre=(30, 30)), "front": rgba_disc()}
+    tokens = pipe.encode_image(views)
+    single = pipe.encode_views([views["front"], views["back"]])
+    table = view_embedding(12)
+    n = single.shape[1]
+    assert tokens.shape == (1, 2 * n, 12)
+    assert torch.allclose(tokens[0, :n], single[0] + table[0]) and torch.allclose(tokens[0, n:], single[1] + table[2])  # front first
+    latent = pipe(views, num_inference_steps=2, output_type="latent").latents
+    assert latent.shape == (1, 8, 4)
+    try:
+        pipe(rgba_disc(), num_inference_steps=2, output_type="latent")
+        raise AssertionError("2mv takes views")
+    except TypeError:
+        pass

@@ -23,6 +23,7 @@ from .models import (
     AutoencoderKLFlux2Encoder,
     Hunyuan3DShapeVAE,
     Hunyuan3DTransformer,
+    Hunyuan3D2Transformer,
     IdolGaussianDecoder,
     IdolOctreeDecoder,
     IdolTransformer,
@@ -42,6 +43,8 @@ from .pipelines import (
     Hunyuan3DImageProcessor,
     Hunyuan3DMeshProcessor,
     Hunyuan3DPipeline,
+    Hunyuan3D2MVPipeline,
+    Hunyuan3D2Pipeline,
     IdolImageProcessor,
     IdolPipeline,
     ImageTo3DGSOutput,
@@ -71,6 +74,6 @@ from .pipelines import (
 from .image_processor import ImageProcessor
 from .mesh_processor import DualGridMeshProcessor, FlexiCubesMeshProcessor, MeshProcessor, SDFMeshProcessor
 from .processing_utils import AutoProcessor, BatchFeature, ProcessorMixin
-from .schedulers import FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
+from .schedulers import FlowMatchConsistencyScheduler, FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend
 from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, logging, randn_tensor

@@ -122,7 +122,7 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
             for b in range(latents.shape[0]):
                 tokens = vae.decode_latents(latents[b:b + 1].to(vae.device, vae.dtype))
 
-                def field(points: torch.Tensor) -> torch.Tensor:
+                def field(points: torch.Tensor, tokens=tokens) -> torch.Tensor:
                     return -vae.query(tokens, points[None].to(vae.device), query_chunk_size)[0]
 
                 device = vae.device if vae.device.type == "cuda" else "cpu"

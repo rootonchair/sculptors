@@ -1,3 +1,4 @@
 from .image_processor import Hunyuan3DImageProcessor
 from .mesh_processor import Hunyuan3DMeshProcessor
 from .pipeline_hunyuan3d import Hunyuan3DOutput, Hunyuan3DPipeline
+from .pipeline_hunyuan3d2 import Hunyuan3D2MVPipeline, Hunyuan3D2Pipeline
