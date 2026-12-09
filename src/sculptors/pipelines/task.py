@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Optional, Union
 
-import torch
 
 import PIL.Image
 import PIL.ImageOps
