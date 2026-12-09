@@ -164,6 +164,18 @@ class TripoSGPipeline(ImageTo3DPipeline):
                 grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=vae.device if on_cuda else "cpu"))
         return grids
 
+    def prepare_latents(self, batch_size: int, num_tokens: int, dtype: torch.dtype, device, generator=None,
+                        latents: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        The starting noise of the latent tokens: `latents` when given, else drawn from `generator`.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_tokens, in_channels)`, on `device` in `dtype`.
+        """
+        if latents is None:
+            latents = randn_tensor((batch_size, num_tokens, self.transformer.in_channels), generator, device, dtype)
+        return latents.to(device, dtype)
+
     @torch.no_grad()
     def __call__(
         self,
@@ -253,9 +265,7 @@ class TripoSGPipeline(ImageTo3DPipeline):
         if guided:  # the unconditional branch is an all-zero image embedding
             cond = torch.cat([torch.zeros_like(cond), cond])
 
-        if latents is None:
-            latents = randn_tensor((batch, num_tokens, self.transformer.in_channels), generator, device, cond.dtype)
-        latents = latents.to(device, cond.dtype)
+        latents = self.prepare_latents(batch, num_tokens, cond.dtype, device, generator, latents)
         self.scheduler.set_timesteps(num_inference_steps, device=device)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="shape")):

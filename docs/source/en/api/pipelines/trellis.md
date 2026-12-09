@@ -96,7 +96,7 @@ The weights were released to run the blocks of the three sculptors models in flo
     - encode_prompt
     - sample_structure
     - sample_latent
-    - decode_latent
+    - decode_latents
 
 ## TrellisOutput
 

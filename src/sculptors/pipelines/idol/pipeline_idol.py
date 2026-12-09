@@ -162,21 +162,28 @@ class IdolPipeline(ImageTo3DGSPipeline):
         return self.image_processor(images=resized, masks=masks, crop_scale=crop_scale, return_tensors="pt").images
 
     @torch.no_grad()
-    def encode_image(self, pixel_values: torch.Tensor, generator=None) -> Tuple[torch.Tensor, torch.Tensor]:
+    def encode_image(self, image, generator=None, crop_scale: Optional[float] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        The two sets of image tokens, as the original's ``ImageEncoder``.
+        The two sets of image tokens of one image or a batch: background removal, the processor, then the
+        encoders, as the original's ``ImageEncoder``.
 
         Args:
-            pixel_values (`torch.Tensor` of shape `(batch_size, 3, 1024, 1024)`):
-                Preprocessed images in `[0, 1]`.
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images.
             generator (`torch.Generator`, *optional*):
                 The source of the VAE posterior's noise.
+            crop_scale (`float`, *optional*):
+                Overrides the processor's `crop_scale`.
 
         Returns:
             `tuple`: The DINOv3 tokens `(batch_size, 4101, 1280)`, layer-normalised, and the FLUX.2 VAE tokens
             `(batch_size, 4101, 128)`, with five zero tokens in front so they line up with DINOv3's class and
             register tokens; both in float32.
         """
+        return self._encode_pixels(self.preprocess(image, crop_scale), generator)
+
+    def _encode_pixels(self, pixel_values: torch.Tensor, generator=None) -> Tuple[torch.Tensor, torch.Tensor]:
+        """The image tokens of preprocessed images `(batch_size, 3, 1024, 1024)` in `[0, 1]`."""
         device = self.device
         images = pixel_values.to(device)
         with self.on_device(self.image_encoder) as enc:
@@ -204,6 +211,22 @@ class IdolPipeline(ImageTo3DGSPipeline):
         with self.on_device(self.gaussian_decoder) as decoder:
             raw = decoder.to_gaussians(anchors, decoder(anchors, latents.to(decoder.device), return_dict=False)[0])
         return [Gaussians(**{k: v.cpu() for k, v in g.items()}).transform(TO_LIBRARY_FRAME, scale=2.0) for g in raw]
+
+    def prepare_latents(self, batch_size: int, device, generator=None, latents: Optional[torch.Tensor] = None,
+                        camera_latents: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        The starting noise of the latent and of the camera token, each given or drawn from `generator` (the latent
+        first, as the original draws them).
+
+        Returns:
+            `tuple`: The latent `(batch_size, 8192, 16)` and the camera token `(batch_size, 1, 5)`, in float32.
+        """
+        model = self.transformer
+        if latents is None:
+            latents = randn_tensor((batch_size, *model.latent_shape), generator, device, torch.float32)
+        if camera_latents is None:
+            camera_latents = randn_tensor((batch_size, 1, model.config["cam_channels"]), generator, device, torch.float32)
+        return latents.to(device, torch.float32), camera_latents.to(device, torch.float32)
 
     @staticmethod
     def _schedule(steps: int, shift: float) -> np.ndarray:
@@ -289,17 +312,13 @@ class IdolPipeline(ImageTo3DGSPipeline):
         pixels = self.preprocess(image, crop_scale)
         gen = generator[0] if isinstance(generator, (list, tuple)) and len(generator) == 1 else generator
         if isinstance(gen, (list, tuple)):  # one generator per image: each image is encoded with its own
-            tokens = [self.encode_image(pixels[i:i + 1], g) for i, g in enumerate(gen)]
+            tokens = [self._encode_pixels(pixels[i:i + 1], g) for i, g in enumerate(gen)]
             image_tokens, vae_tokens = (torch.cat(parts) for parts in zip(*tokens))
         else:
-            image_tokens, vae_tokens = self.encode_image(pixels, gen)
+            image_tokens, vae_tokens = self._encode_pixels(pixels, gen)
         batch = image_tokens.shape[0]
         model = self.transformer
-        if latents is None:
-            latents = randn_tensor((batch, *model.latent_shape), generator, device, torch.float32)
-        if camera_latents is None:
-            camera_latents = randn_tensor((batch, 1, model.config["cam_channels"]), generator, device, torch.float32)
-        x, cam = latents.to(device, torch.float32), camera_latents.to(device, torch.float32)
+        x, cam = self.prepare_latents(batch, device, generator, latents, camera_latents)
 
         guided = scale > 1
         if guided:  # conditional first, then all-zero image tokens, in one batch as the original on CUDA

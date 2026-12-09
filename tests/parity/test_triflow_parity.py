@@ -184,7 +184,7 @@ def test_field_decoder(pipe, case, tol):
         assert rel(raw, ref["field_raw"]) < tol["raw"]  # not yet measured: the first fixtures had no raw output
     # The field normalises the decoded direction. Between two vertices that direction is short, and tiny differences
     # turn it towards the other vertex: compare per voxel, not by the norm of the whole field.
-    err = (pipe.decode_field(z, voxels).feats.cpu().double() - ref["field"]).norm(dim=1) * 512
+    err = (pipe.decode_latents(z, voxels).feats.cpu().double() - ref["field"]).norm(dim=1) * 512
     assert err.median() < tol["field_median"] and (err > 0.5).double().mean() < tol["field_over"]
 
 

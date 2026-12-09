@@ -132,6 +132,19 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
                 grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=device))
         return grids
 
+    # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.prepare_latents
+    def prepare_latents(self, batch_size: int, dtype: torch.dtype, device, generator=None,
+                        latents: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        The starting noise of the latent tokens: `latents` when given, else drawn from `generator`.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_latents, channels)`, on `device` in `dtype`.
+        """
+        if latents is None:
+            latents = randn_tensor((batch_size, *self.vae.latent_shape), generator, device, dtype)
+        return latents.to(device, dtype)
+
     def default_steps(self) -> int:
         """The original's step count for this variant: 5 for the turbo models, 50 otherwise."""
         return 5 if isinstance(self.scheduler, FlowMatchConsistencyScheduler) else 50
@@ -226,9 +239,7 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         if guided:  # conditional first, then the all-zero unconditional embedding, as the original batches them
             cond = torch.cat([cond, self._unconditional(cond)])
         guidance = torch.tensor([guidance_scale] * batch, device=device, dtype=dtype) if distilled else None
-        if latents is None:
-            latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
-        latents = latents.to(device, dtype)
+        latents = self.prepare_latents(batch, dtype, device, generator, latents)
 
         # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
         # in its dtype, and it predicts data - noise. With the stock schedulers (Euler with its default settings, or
@@ -404,6 +415,19 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
                 grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=device))
         return grids
 
+    # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d.Hunyuan3DPipeline.prepare_latents
+    def prepare_latents(self, batch_size: int, dtype: torch.dtype, device, generator=None,
+                        latents: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        The starting noise of the latent tokens: `latents` when given, else drawn from `generator`.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_latents, channels)`, on `device` in `dtype`.
+        """
+        if latents is None:
+            latents = randn_tensor((batch_size, *self.vae.latent_shape), generator, device, dtype)
+        return latents.to(device, dtype)
+
     # Copied from sculptors.pipelines.hunyuan3d.pipeline_hunyuan3d2.Hunyuan3D2Pipeline.default_steps
     def default_steps(self) -> int:
         """The original's step count for this variant: 5 for the turbo models, 50 otherwise."""
@@ -502,9 +526,7 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         if guided:  # conditional first, then the all-zero unconditional embedding, as the original batches them
             cond = torch.cat([cond, self._unconditional(cond)])
         guidance = torch.tensor([guidance_scale] * batch, device=device, dtype=dtype) if distilled else None
-        if latents is None:
-            latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
-        latents = latents.to(device, dtype)
+        latents = self.prepare_latents(batch, dtype, device, generator, latents)
 
         # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
         # in its dtype, and it predicts data - noise. With the stock schedulers (Euler with its default settings, or

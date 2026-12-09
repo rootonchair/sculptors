@@ -250,7 +250,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         return slat.replace(self.mesh_decoder.denormalize(slat.feats))
 
     @torch.no_grad()
-    def decode_latent(self, slat: SparseTensor) -> Mesh:
+    def decode_latents(self, slat: SparseTensor) -> Mesh:
         """
         Decode a structured latent to the raw mesh.
 
@@ -366,7 +366,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
             if output_type == "latent":
                 out.latents.append(slat)
             else:
-                out.raw_meshes.append(self.decode_latent(slat))
+                out.raw_meshes.append(self.decode_latents(slat))
         if output_type == "latent":
             out = TrellisOutput(latents=out.latents)
         elif output_type == "mesh":  # "raw" keeps what the decoder gave; the mesh processor finishes it

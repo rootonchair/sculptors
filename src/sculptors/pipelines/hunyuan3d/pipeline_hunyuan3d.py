@@ -144,6 +144,18 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
                 grids.append(sample_field(field, bounds, resolution, coarse_resolution, device=device))
         return grids
 
+    def prepare_latents(self, batch_size: int, dtype: torch.dtype, device, generator=None,
+                        latents: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        The starting noise of the latent tokens: `latents` when given, else drawn from `generator`.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, num_latents, channels)`, on `device` in `dtype`.
+        """
+        if latents is None:
+            latents = randn_tensor((batch_size, *self.vae.latent_shape), generator, device, dtype)
+        return latents.to(device, dtype)
+
     @torch.no_grad()
     def __call__(
         self,
@@ -221,9 +233,7 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         guided = guidance_scale > 1
         if guided:  # conditional first, then the all-zero unconditional embedding, as the original batches them
             cond = torch.cat([cond, torch.zeros_like(cond)])
-        if latents is None:
-            latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
-        latents = latents.to(device, dtype)
+        latents = self.prepare_latents(batch, dtype, device, generator, latents)
 
         # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
         # in its dtype, and it predicts data - noise. With the stock scheduler the steps are the original's:

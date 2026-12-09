@@ -119,6 +119,20 @@ class TriFlowPipeline(MeshToMeshPipeline):
             latents = vae.encode(sdf.to(self.device)).latents
         return latents.replace(latents.feats.float())
 
+    def prepare_latents(self, num_voxels: int, device, generator=None, latents: Optional[torch.Tensor] = None) -> torch.Tensor:
+        """
+        The starting noise of the field latent: `latents` when given, else drawn from `generator`.
+
+        Returns:
+            `torch.Tensor` of shape `(num_voxels, in_channels)`, one row per latent voxel, in float32.
+        """
+        channels = self.transformer.config.in_channels
+        if latents is None:
+            latents = randn_tensor((num_voxels, channels), generator, device, torch.float32)
+        elif latents.shape != (num_voxels, channels):
+            raise ValueError(f"latents must have shape {(num_voxels, channels)}, one row per latent voxel")
+        return latents.to(device, torch.float32)
+
     @torch.no_grad()
     def sample_field_latent(self, shape_latents: SparseTensor, voxel_coords: torch.Tensor, face_count: torch.Tensor,
                             quad_ratio: torch.Tensor, num_inference_steps: int = 50, generator: Optional[torch.Generator] = None,
@@ -153,12 +167,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
         factor = self.nvf_vae.upsampling_factor
         coords = torch.cat([torch.zeros(len(voxel_coords), 1, dtype=torch.int32), voxel_coords.int().cpu()], 1)
         coords = sparse_ops.downsample_coords(coords, factor)[0].to(device)
-        channels = flow.config.in_channels
-        if latents is None:
-            latents = randn_tensor((len(coords), channels), generator, device, torch.float32)
-        elif latents.shape != (len(coords), channels):
-            raise ValueError(f"latents must have shape {(len(coords), channels)}, one row per latent voxel")
-        x = SparseTensor(coords, latents.to(device, torch.float32), flow.config.resolution, 1)
+        x = SparseTensor(coords, self.prepare_latents(len(coords), device, generator, latents), flow.config.resolution, 1)
         shape_latents, face_count, quad_ratio = shape_latents.to(device), face_count.to(device), quad_ratio.to(device)
         self.scheduler.set_timesteps(num_inference_steps, device=device)
         # TRELLIS's Euler sampler, on its float64 schedule, as the original calls it
@@ -179,7 +188,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
         return x
 
     @torch.no_grad()
-    def decode_field(self, latents: SparseTensor, voxel_coords: torch.Tensor) -> SparseTensor:
+    def decode_latents(self, latents: SparseTensor, voxel_coords: torch.Tensor) -> SparseTensor:
         """
         Decode the latent of a field on the surface voxels.
 
@@ -275,7 +284,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
             if output_type == "latent":
                 out.latents.append(z)
                 continue
-            field = self.decode_field(z, inputs.voxel_coords)
+            field = self.decode_latents(z, inputs.voxel_coords)
             if output_type == "field":
                 out.fields.append(field.to("cpu"))
                 continue

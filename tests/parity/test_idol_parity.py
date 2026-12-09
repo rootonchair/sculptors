@@ -107,7 +107,7 @@ def test_preprocessing(pipe, case):
 def test_image_tokens(pipe, case):
     _, info, ref = case
     pixels = ref["pixels"].float().div(255.0)[None]
-    tokens, vae_tokens = pipe.encode_image(pixels, torch.Generator("cuda").manual_seed(info["seed"]))
+    tokens, vae_tokens = pipe._encode_pixels(pixels, torch.Generator("cuda").manual_seed(info["seed"]))
     assert rel(tokens, ref["dino_tokens"]) < TOL["exact"]
     mean = pipe.vae.encode(pixels.to(pipe.device, pipe.vae.dtype) * 2 - 1, sample=False).latents
     assert rel(mean.float(), ref["vae_mean"].float()) < TOL["exact"]
@@ -141,7 +141,7 @@ def test_sampling(pipe, case, monkeypatch):
     index, info, ref = case
     whole = FULL or index in FULL_SAMPLING_CASES
     monkeypatch.setattr(pipe, "preprocess", lambda image, crop_scale=None: ref["pixels"].float().div(255.0)[None])
-    monkeypatch.setattr(pipe, "encode_image", lambda pixels, generator=None: (ref["dino_tokens"].to(pipe.device),
+    monkeypatch.setattr(pipe, "_encode_pixels", lambda pixels, generator=None: (ref["dino_tokens"].to(pipe.device),
                                                                                ref["vae_tokens"].to(pipe.device)))
     early = {}
 

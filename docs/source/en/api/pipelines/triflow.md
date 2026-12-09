@@ -69,7 +69,7 @@ The preprocessing is the library's own, as described above, so the final meshes 
     - __call__
     - encode_shape
     - sample_field_latent
-    - decode_field
+    - decode_latents
 
 ## TriFlowOutput
 
