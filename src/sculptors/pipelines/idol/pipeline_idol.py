@@ -30,8 +30,6 @@ from ..pipeline_utils import ImageTo3DGSPipeline, Pipeline, per_stage
 from .image_processor import has_real_alpha
 
 Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
 # The original's frame (z up, inside [-0.5, 0.5]^3) to the library's (y up, inside [-1, 1]^3, facing +z).
 TO_LIBRARY_FRAME = ((1, 0, 0), (0, 0, 1), (0, -1, 0))
 
@@ -167,9 +165,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         device = self.device
         images = pixel_values.to(device)
         with self.on_device(self.image_encoder) as enc:
-            mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1)
-            std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
-            out = enc(pixel_values=((images.float() - mean) / std).to(enc.dtype))
+            out = enc(pixel_values=self.image_processor.encoder_input(images, enc.dtype))
             tokens = getattr(out, "last_hidden_state", out).float()
             tokens = F.layer_norm(tokens, tokens.shape[-1:])
         with self.on_device(self.vae) as vae:

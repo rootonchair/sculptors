@@ -39,11 +39,33 @@ class IdolImageProcessor(ImageProcessor):
         crop_margin (`float`, *optional*, defaults to 1.2):
             The side of the crop over the larger side of the object's bounding box: the original's 1.2 for
             renders and generated images (`mode="synthetic"`), 1.7 for photos (`mode="real"`).
+        image_mean (`Sequence[float]`, *optional*, defaults to `(0.485, 0.456, 0.406)`):
+            The per-channel mean subtracted before the image encoder (see [`~IdolImageProcessor.encoder_input`]).
+        image_std (`Sequence[float]`, *optional*, defaults to `(0.229, 0.224, 0.225)`):
+            The per-channel standard deviation the image is divided by before the image encoder.
     """
 
     @register_to_config
-    def __init__(self, size: int = 1024, crop_margin: float = 1.2):
+    def __init__(self, size: int = 1024, crop_margin: float = 1.2, image_mean=(0.485, 0.456, 0.406),
+                 image_std=(0.229, 0.224, 0.225)):
         pass
+
+    def encoder_input(self, pixel_values: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+        """
+        The image encoder's input, as the original computes it: normalised in float32, then cast to `dtype`.
+
+        Args:
+            pixel_values (`torch.Tensor` of shape `(batch_size, 3, size, size)`):
+                What the processor returned, in `[0, 1]`.
+            dtype (`torch.dtype`):
+                The dtype of the image encoder.
+
+        Returns:
+            `torch.Tensor` of the shape of `pixel_values`.
+        """
+        mean = torch.tensor(self.config["image_mean"], device=pixel_values.device).view(1, 3, 1, 1)
+        std = torch.tensor(self.config["image_std"], device=pixel_values.device).view(1, 3, 1, 1)
+        return ((pixel_values.float() - mean) / std).to(dtype)
 
     @staticmethod
     def to_pil(image: ImageInput) -> PIL.Image.Image:

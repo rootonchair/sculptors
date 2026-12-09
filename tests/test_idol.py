@@ -147,3 +147,10 @@ def test_pipeline_call(tmp_path):
     assert isinstance(loaded, IdolPipeline)
     to_3dgs = sc.pipeline("image-to-3dgs", loaded)
     assert isinstance(to_3dgs(rgba_disc(), num_inference_steps=2, num_gaussians=32), sc.Gaussians)
+
+
+def test_encoder_input_normalises_in_float32_then_casts():
+    x = torch.rand(2, 3, 8, 8)
+    mean, std = torch.tensor((0.485, 0.456, 0.406)).view(1, 3, 1, 1), torch.tensor((0.229, 0.224, 0.225)).view(1, 3, 1, 1)
+    out = sc.IdolImageProcessor().encoder_input(x, torch.bfloat16)
+    assert out.dtype == torch.bfloat16 and torch.equal(out, ((x - mean) / std).to(torch.bfloat16))
