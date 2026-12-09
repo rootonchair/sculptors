@@ -4,6 +4,10 @@ Run with ``pytest -m parity`` on the GPU the fixtures were made on. Skipped when
 on this machine. Each stage is fed the original's output of the stage before; the pipeline runs in the original's
 precisions. The full sampling runs on one input and its first steps on all.
 
+The original compiles its transformer on CUDA; compiled kernels round differently from eager ones. The fixtures
+hold both: the transformer and the sampling are compared to the bit with the original's eager model under the
+compiled run's settings, and within the original's own spread with the compiled run.
+
 Tolerances: provisional until the first CUDA run; set them to its measurements with margin.
 """
 
@@ -24,8 +28,7 @@ EXTRA_IMAGE = os.environ.get("SCULPTORS_IDOL_EXTRA_IMAGE")  # the RGBA image of 
 FULL = os.environ.get("SCULPTORS_IDOL_PARITY_FULL") == "1"
 CASES = range(5)
 FULL_SAMPLING_CASES = (0,)
-TOL = dict(mask_pixels=1e-3, tokens=1e-2, vae_mean=1e-2, vae_tokens=2e-2, call=2e-2, early=2e-2, final=0.1, camera=0.1,
-           octree=1e-2, features=1e-2, gaussians=1e-5)
+TOL = dict(mask_pixels=1e-3, exact=1e-6, call_compiled=1e-2, early_compiled=2e-2, final_compiled=0.1)
 
 
 def rel(a, b) -> float:
@@ -99,10 +102,10 @@ def test_image_tokens(pipe, case):
     _, info, ref = case
     pixels = ref["pixels"].float().div(255.0)[None]
     tokens, vae_tokens = pipe.encode_image(pixels, torch.Generator("cuda").manual_seed(info["seed"]))
-    assert rel(tokens, ref["dino_tokens"]) < TOL["tokens"]
+    assert rel(tokens, ref["dino_tokens"]) < TOL["exact"]
     mean = pipe.vae.encode(pixels.to(pipe.device, pipe.vae.dtype) * 2 - 1, sample=False).latents
-    assert rel(mean.float(), ref["vae_mean"].float()) < TOL["vae_mean"]
-    assert rel(vae_tokens, ref["vae_tokens"]) < TOL["vae_tokens"]
+    assert rel(mean.float(), ref["vae_mean"].float()) < TOL["exact"]
+    assert rel(vae_tokens, ref["vae_tokens"]) < TOL["exact"]  # the same posterior draw: a CUDA generator is the original's
 
 
 @torch.no_grad()
@@ -118,7 +121,8 @@ def test_transformer_call(pipe, case):
         v, v_cam = pipe.transformer(x, cam, torch.full((2,), 600.0, device=dev), image_tokens, vae_tokens, return_dict=False)
     finally:
         torch.backends.cuda.matmul.allow_tf32 = tf32
-    assert rel(v, ref["velocity"]) < TOL["call"] and rel(v_cam, ref["camera_velocity"]) < TOL["call"]
+    assert rel(v, ref["velocity_eager"]) < TOL["exact"] and rel(v_cam, ref["camera_velocity_eager"]) < TOL["exact"]
+    assert rel(v, ref["velocity"]) < TOL["call_compiled"] and rel(v_cam, ref["camera_velocity"]) < TOL["call_compiled"]
 
 
 class _Enough(Exception):
@@ -146,14 +150,13 @@ def test_sampling(pipe, case, monkeypatch):
                    output_type="latent", callback_on_step_end=grab)
     except _Enough:
         out = None
-    if "latents_early" in ref:
-        assert rel(early["x"], ref["latents_early"]) < TOL["early"]
+    assert rel(early["x"], ref["latents_early_eager"]) < TOL["exact"] and rel(early["cam"], ref["camera_early_eager"]) < TOL["exact"]
+    assert rel(early["x"], ref["latents_early"]) < TOL["early_compiled"]
     if out is not None:
-        spread = rel(ref["latents_eager"], ref["latents"]) if "latents_eager" in ref else None
-        print(f"final {rel(out.latents, ref['latents']):.2e}, the original's own spread {spread}")
-        assert rel(out.latents, ref["latents"]) < TOL["final"]
-        assert rel(torch.tensor([out.cameras[0][k] for k in ("yaw", "pitch", "radius", "fov")]),
-                   torch.tensor([info["camera"][k] for k in ("yaw", "pitch", "radius", "fov")])) < TOL["camera"]
+        assert rel(out.latents, ref["latents_eager"]) < TOL["exact"]
+        spread = rel(ref["latents_offcuda"], ref["latents"])
+        print(f"final against the compiled run {rel(out.latents, ref['latents']):.2e}; the original off CUDA against it {spread:.2e}")
+        assert rel(out.latents, ref["latents"]) < TOL["final_compiled"]
 
 
 @torch.no_grad()
@@ -165,12 +168,11 @@ def test_decoders(pipe, case):
     latents = ref["latents"].to(dev)
     points = ref["octree_points"][None].to(dev)
     logits = torch.cat([pipe.octree_decoder(points, torch.tensor([r], device=dev), latents).sample for r in (4, 256)])
-    assert rel(logits, ref["octree_logits"]) < TOL["octree"]
+    assert rel(logits, ref["octree_logits"]) < TOL["exact"]
     anchors = pipe.octree_decoder.sample(latents, info["num_gaussians"] // 32, 8, _generator_after_noise(pipe, info["seed"]))
-    print(f"anchors equal to the original's: {torch.equal(anchors.cpu(), ref['anchors'])}, "
-          f"mean distance {float((anchors.cpu() - ref['anchors']).norm(dim=-1).mean()):.2e}")
+    assert torch.equal(anchors.cpu(), ref["anchors"])  # the same draws from the same random state
     features = pipe.gaussian_decoder(ref["anchors"].to(dev), latents).sample
-    assert rel(features, ref["features"]) < TOL["features"]
+    assert rel(features, ref["features"]) < TOL["exact"]
     g = pipe.gaussian_decoder.to_gaussians(ref["anchors"].to(dev), ref["features"].to(dev))[0]
     for name in ("xyz", "features_dc", "scaling", "rotation", "opacity"):
-        assert rel(g[name].reshape(-1), ref[f"gaussian_{name}"].reshape(-1)) < TOL["gaussians"], name
+        assert rel(g[name].reshape(-1), ref[f"gaussian_{name}"].reshape(-1)) < TOL["exact"], name

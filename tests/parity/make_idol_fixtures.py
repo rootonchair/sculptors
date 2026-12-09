@@ -13,9 +13,13 @@ and cuDNN attention while sampling; cuDNN attention is left out on torch < 2.8, 
 For each image it stores, stage by stage: the background remover's mask, the preprocessed image, the DINOv3 tokens,
 the VAE's posterior mean and its tokens (drawn after ``torch.manual_seed(seed)``, as the original), the starting
 noise, one guided transformer call, the latents after 3 steps and at the end of the original's own sampling, the
-octree decoder's logits at fixed points, the anchors and the Gaussians. The first image is also sampled with
-``optimize=False`` (eager, guidance in two passes, no TF32): the original's own spread. ``--cases 1 --steps 3``
-is the dry run.
+octree decoder's logits at fixed points, the anchors and the Gaussians.
+
+The call and the sampling are stored twice: with the default (compiled) model, and with the original's eager model
+under the same settings (real-valued rotary angles, TF32, guidance batched), which a faithful eager port matches to
+the bit. The first image is also sampled with ``optimize=False`` (complex rotary angles, guidance in two passes, no
+TF32), the original's path off CUDA: with the compiled run, the original's own spread. ``--cases 1 --steps 3`` is
+the dry run.
 """
 
 import argparse
@@ -81,10 +85,12 @@ def main() -> None:
     images = images[:args.cases] if args.cases else images
     os.makedirs(args.output, exist_ok=True)
     pipe = IdolPipeline.from_pretrained(args.weights, device="cuda", image_encoders={"dinov3": args.dinov3, "flux2_vae": args.flux2_vae})
+    eager = IdolPipeline.from_pretrained(args.weights, device="cuda", optimize=False,
+                                         image_encoders={"dinov3": pipe.image_encoder.dinov3, "flux2_vae": pipe.image_encoder.flux2_vae})
+    from idol.models import layers
     if tuple(int(v) for v in torch.__version__.split(".")[:2]) < (2, 8):
         # cuDNN attention under torch.compile fails a stride check on torch 2.7; it is a speed setting only
         pipe.cudnn_attention = False
-    eager = None
     gen = torch.Generator("cpu").manual_seed(1234)
     octree_points = torch.rand(1, 512, 3, generator=gen)
     meta = []
@@ -127,13 +133,39 @@ def main() -> None:
             if recorder.kept is not None:
                 out["latents_early"], out["camera_early"] = (t(x) for x in recorder.kept)
             out["latents"], out["camera"] = t(sample["latent"]), t(sample["camera"])
-            if case == 0:  # the original's own spread: the same run eager, guidance in two passes, no TF32
-                if eager is None:
-                    eager = IdolPipeline.from_pretrained(args.weights, device="cuda", optimize=False,
-                                                         image_encoders={"dinov3": pipe.image_encoder.dinov3, "flux2_vae": vae})
+
+            # the eager model under the compiled run's settings: real-valued rotary angles, TF32, batched guidance
+            for m in eager.denoiser.modules():
+                if isinstance(m, layers.RePo3DRotaryEmbedding):
+                    m.real_valued = True
+            tf32 = torch.backends.cuda.matmul.allow_tf32
+            torch.backends.cuda.matmul.allow_tf32 = True
+            both = eager.denoiser(torch.cat([noise, noise]), torch.tensor([1000 * TIMESTEP] * 2, device="cuda", dtype=torch.float32),
+                                  torch.cat([cond, neg]))
+            out["velocity_eager"], out["camera_velocity_eager"] = t(both["latent"]), t(both["camera"])
+            if case == 0:  # the whole sampling, keeping the latents after EARLY_STEPS
+                recorder = _Recorder(eager.denoiser, EARLY_STEPS)
+                sample_eager = sample_flow(recorder, noise, cond=cond, neg_cond=neg, steps=args.steps, rescale_t=3.0,
+                                           cfg_strength=CFG, verbose=False, batch_cfg=True)
+                out["latents_early_eager"], out["camera_early_eager"] = (t(v) for v in recorder.kept)
+                out["latents_eager"], out["camera_eager"] = t(sample_eager["latent"]), t(sample_eager["camera"])
+            else:  # the first steps only: sample_flow's loop, stopped after EARLY_STEPS
+                ts = np.linspace(1, 0, args.steps + 1)
+                ts = 3.0 * ts / (1 + (3.0 - 1) * ts)
+                x = noise
+                for i in range(min(EARLY_STEPS, args.steps)):
+                    b2 = eager.denoiser(torch.cat([x, x]), torch.tensor([1000 * ts[i]] * 2, device="cuda", dtype=torch.float32),
+                                        torch.cat([cond, neg]))
+                    x = x - ((1 + CFG) * b2[:1] - CFG * b2[1:]) * (ts[i] - ts[i + 1])
+                out["latents_early_eager"], out["camera_early_eager"] = t(x["latent"]), t(x["camera"])
+            torch.backends.cuda.matmul.allow_tf32 = tf32
+            if case == 0:  # the original off CUDA: complex rotary angles, guidance in two passes, no TF32
+                for m in eager.denoiser.modules():
+                    if isinstance(m, layers.RePo3DRotaryEmbedding):
+                        m.real_valued = False
                 spread = sample_flow(eager.denoiser, noise, cond=cond, neg_cond=neg, steps=args.steps, rescale_t=3.0,
                                      cfg_strength=CFG, verbose=False, batch_cfg=False)
-                out["latents_eager"] = t(spread["latent"])
+                out["latents_offcuda"] = t(spread["latent"])
 
             # decoding, with the random state the pipeline has after sampling (sampling draws nothing)
             levels = torch.tensor([4, 256], device="cuda")
