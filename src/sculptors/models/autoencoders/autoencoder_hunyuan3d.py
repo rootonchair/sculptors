@@ -220,8 +220,9 @@ class Hunyuan3DShapeVAE(ModelMixin):
         Returns:
             `torch.Tensor` of shape `(batch_size, num_points)`: The logits, in float32.
         """
-        out = [self.geo_decoder(points[:, s:s + chunk_size].to(tokens[0].device), tokens)
-               for s in range(0, points.shape[1], chunk_size)]
+        # The original casts the query points to the model's dtype before embedding them (float16 by default).
+        points = points.to(tokens[0].device, tokens[0].dtype)
+        out = [self.geo_decoder(points[:, s:s + chunk_size], tokens) for s in range(0, points.shape[1], chunk_size)]
         return torch.cat(out, dim=1)[..., 0].float()
 
     def forward(self, latents: torch.Tensor, points: torch.Tensor, return_dict: bool = True
