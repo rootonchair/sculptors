@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Sequence, Union
 import numpy as np
 import torch
 
+from ...schedulers import is_stock_euler
 from ...schedulers.scheduling_flow_match_consistency import FlowMatchConsistencyScheduler
 from ...utils.torch_utils import randn_tensor
 from ...geom.field import sample_field
@@ -49,7 +50,8 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         vae ([`Hunyuan3DShapeVAE`]):
             Decodes latent tokens to an occupancy field.
         scheduler ([`FlowMatchEulerScheduler`] or [`FlowMatchConsistencyScheduler`]):
-            The schedule: the original's even schedule, or the turbo models' few-step grid.
+            The schedule: the original's even schedule, or the turbo models' few-step grid; with these two and their
+            default settings the steps are the original's, to the bit. Another scheduler is stepped through.
         background_remover ([`BackgroundRemoverMixin`], *optional*):
             Gives images without an alpha channel their object mask, for example [`BiRefNet`].
     """
@@ -203,25 +205,42 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
             latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
         latents = latents.to(device, dtype)
 
-        # The original's loop: the model takes the level cast to the latents' dtype; the step is
-        # sample + (next - level) * prediction, in float32 with the product in the prediction's dtype.
-        levels = self._levels(steps)
-        timesteps = levels[:-1] * 1000
-        if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
-            # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor is
-            # computed in float32. Its other scheduler moves them to the device, where the step is rounded to float16.
-            levels = levels.to(device)
+        # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
+        # in its dtype, and it predicts data - noise. With the stock schedulers (Euler with its default settings, or
+        # the turbo models' consistency grid) the steps are the original's: sample + (next - level) * prediction in
+        # float32, the product in the prediction's dtype. Any other scheduler is stepped through, in the library's
+        # convention.
+        exact = isinstance(self.scheduler, FlowMatchConsistencyScheduler) or is_stock_euler(self.scheduler, shift=1.0)
+        if exact:
+            levels = self._levels(steps)
+            model_times = (levels[:-1] * 1000).tolist()  # the original's timesteps
+            timesteps = ((1 - levels[:-1]) * 1000).to(device)
+            if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
+                # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor
+                # is computed in float32. Its other scheduler moves them to the device, where the step is rounded to
+                # float16.
+                levels = levels.to(device)
+        else:
+            self.scheduler.set_timesteps(steps, device=device)
+            timesteps = self.scheduler.timesteps
+        scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
-            for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
+            for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
                 x = torch.cat([latents] * 2) if guided else latents
-                timestep = torch.full((x.shape[0],), t, dtype=torch.float32, device=device).to(latents.dtype) / 1000
-                pred = model(x, timestep, cond, guidance=guidance, return_dict=False)[0]
+                if exact:
+                    level = torch.full((x.shape[0],), model_times[i], dtype=torch.float32, device=device).to(latents.dtype) / 1000
+                else:
+                    level = (1 - t / scale).expand(x.shape[0]).to(latents.dtype)
+                pred = model(x, level, cond, guidance=guidance, return_dict=False)[0]
                 if guided:
                     cond_pred, uncond_pred = pred.chunk(2)
                     pred = uncond_pred + guidance_scale * (cond_pred - uncond_pred)
-                latents = (latents.float() + (levels[i + 1] - levels[i]) * pred).to(pred.dtype)
+                if exact:
+                    latents = (latents.float() + (levels[i + 1] - levels[i]) * pred).to(pred.dtype)
+                else:  # the library's velocity is noise - data
+                    latents = self.scheduler.step(-pred, t, latents).prev_sample
                 if callback_on_step_end is not None:
-                    out = callback_on_step_end(self, "shape", i, torch.tensor(t), {"latents": latents}) or {}
+                    out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
             return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)
@@ -406,25 +425,42 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
             latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
         latents = latents.to(device, dtype)
 
-        # The original's loop: the model takes the level cast to the latents' dtype; the step is
-        # sample + (next - level) * prediction, in float32 with the product in the prediction's dtype.
-        levels = self._levels(steps)
-        timesteps = levels[:-1] * 1000
-        if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
-            # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor is
-            # computed in float32. Its other scheduler moves them to the device, where the step is rounded to float16.
-            levels = levels.to(device)
+        # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
+        # in its dtype, and it predicts data - noise. With the stock schedulers (Euler with its default settings, or
+        # the turbo models' consistency grid) the steps are the original's: sample + (next - level) * prediction in
+        # float32, the product in the prediction's dtype. Any other scheduler is stepped through, in the library's
+        # convention.
+        exact = isinstance(self.scheduler, FlowMatchConsistencyScheduler) or is_stock_euler(self.scheduler, shift=1.0)
+        if exact:
+            levels = self._levels(steps)
+            model_times = (levels[:-1] * 1000).tolist()  # the original's timesteps
+            timesteps = ((1 - levels[:-1]) * 1000).to(device)
+            if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
+                # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor
+                # is computed in float32. Its other scheduler moves them to the device, where the step is rounded to
+                # float16.
+                levels = levels.to(device)
+        else:
+            self.scheduler.set_timesteps(steps, device=device)
+            timesteps = self.scheduler.timesteps
+        scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
-            for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
+            for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
                 x = torch.cat([latents] * 2) if guided else latents
-                timestep = torch.full((x.shape[0],), t, dtype=torch.float32, device=device).to(latents.dtype) / 1000
-                pred = model(x, timestep, cond, guidance=guidance, return_dict=False)[0]
+                if exact:
+                    level = torch.full((x.shape[0],), model_times[i], dtype=torch.float32, device=device).to(latents.dtype) / 1000
+                else:
+                    level = (1 - t / scale).expand(x.shape[0]).to(latents.dtype)
+                pred = model(x, level, cond, guidance=guidance, return_dict=False)[0]
                 if guided:
                     cond_pred, uncond_pred = pred.chunk(2)
                     pred = uncond_pred + guidance_scale * (cond_pred - uncond_pred)
-                latents = (latents.float() + (levels[i + 1] - levels[i]) * pred).to(pred.dtype)
+                if exact:
+                    latents = (latents.float() + (levels[i + 1] - levels[i]) * pred).to(pred.dtype)
+                else:  # the library's velocity is noise - data
+                    latents = self.scheduler.step(-pred, t, latents).prev_sample
                 if callback_on_step_end is not None:
-                    out = callback_on_step_end(self, "shape", i, torch.tensor(t), {"latents": latents}) or {}
+                    out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
             return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)

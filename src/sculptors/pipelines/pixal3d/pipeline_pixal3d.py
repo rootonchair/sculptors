@@ -22,7 +22,7 @@ import PIL.Image
 import torch
 import torch.nn.functional as F
 
-from ...schedulers import FlowMatchEulerScheduler
+from ...schedulers import is_stock_euler
 from ...sparse.tensor import SparseTensor
 from ...utils import logging
 from ...utils.mesh import Mesh
@@ -336,7 +336,7 @@ class Pixal3DPipeline(ImageTo3DPipeline):
         # equal to the original's to the last bit; any other scheduler steps on its own float32 schedule.
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
-        exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
+        exact = is_stock_euler(self.scheduler)  # its shift is given per stage, so any configured shift goes
         for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
             sigma = sigmas[i]
             if exact:

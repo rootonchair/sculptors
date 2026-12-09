@@ -22,6 +22,7 @@ from ...geom.field import sample_field
 from ...utils.sdf import SDFGrid
 from ...utils.torch_utils import randn_tensor
 from ..outputs import ImageTo3DOutput
+from ...schedulers import is_stock_euler
 from ..pipeline_utils import ImageTo3DPipeline, Pipeline, per_stage
 from .mesh_processor import Hunyuan3DMeshProcessor
 
@@ -64,7 +65,8 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         vae ([`Hunyuan3DShapeVAE`]):
             Decodes latent tokens to an occupancy field that can be queried at any point.
         scheduler ([`FlowMatchEulerScheduler`]):
-            Kept for the pipeline layout; the sampling follows the original's schedule exactly (see `__call__`).
+            The schedule. With this scheduler and its default settings the steps are the original's, to the bit;
+            another scheduler is stepped through.
         background_remover ([`BackgroundRemoverMixin`], *optional*):
             Gives images without an alpha channel their object mask, for example [`BiRefNet`].
     """
@@ -198,22 +200,37 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
             latents = randn_tensor((batch, *self.vae.latent_shape), generator, device, dtype)
         latents = latents.to(device, dtype)
 
-        # The original's schedule: sigmas = linspace(0, 1, steps) in float32, timesteps = sigmas * 1000, and a final
-        # sigma of 1 (noise at 0, data at 1). The model takes timestep / 1000 cast to the latents' dtype.
-        sigmas = torch.from_numpy(np.linspace(0, 1, steps)).to(torch.float32)
-        timesteps = sigmas * 1000
-        sigmas = torch.cat([sigmas, torch.ones(1)]).to(device)
+        # The model counts the other way from the library: its level is 0 at noise and 1 at data, it takes the level
+        # in its dtype, and it predicts data - noise. With the stock scheduler the steps are the original's:
+        # levels = linspace(0, 1, steps) in float32 and a final 1, so the last call takes no step. Any other scheduler
+        # is stepped through, in the library's convention.
+        exact = is_stock_euler(self.scheduler, shift=1.0)
+        if exact:
+            levels = torch.from_numpy(np.linspace(0, 1, steps)).to(torch.float32)
+            timesteps = ((1 - levels) * 1000).to(device)
+            levels = torch.cat([levels, torch.ones(1)]).to(device)
+        else:
+            self.scheduler.set_timesteps(steps, device=device)
+            timesteps = self.scheduler.timesteps
+        scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
-            for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
+            for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
                 x = torch.cat([latents] * 2) if guided else latents
-                timestep = torch.full((x.shape[0],), t, dtype=torch.float32, device=device).to(latents.dtype) / 1000
-                pred = model(x, timestep, cond, return_dict=False)[0]
+                if exact:  # the original: level * 1000 in float32, cast to the latents' dtype, then / 1000
+                    level = torch.full((x.shape[0],), float(levels[i] * 1000), dtype=torch.float32, device=device)
+                    level = level.to(latents.dtype) / 1000
+                else:
+                    level = (1 - t / scale).expand(x.shape[0]).to(latents.dtype)
+                pred = model(x, level, cond, return_dict=False)[0]
                 if guided:
                     cond_pred, uncond_pred = pred.chunk(2)
                     pred = uncond_pred + guidance_scale * (cond_pred - uncond_pred)
-                latents = (latents.float() + (sigmas[i + 1] - sigmas[i]) * pred).to(pred.dtype)
+                if exact:
+                    latents = (latents.float() + (levels[i + 1] - levels[i]) * pred).to(pred.dtype)
+                else:  # the library's velocity is noise - data
+                    latents = self.scheduler.step(-pred, t, latents).prev_sample
                 if callback_on_step_end is not None:
-                    out = callback_on_step_end(self, "shape", i, torch.tensor(t), {"latents": latents}) or {}
+                    out = callback_on_step_end(self, "shape", i, t, {"latents": latents}) or {}
                     latents = out.get("latents", latents)
         if output_type == "latent":
             return Hunyuan3DOutput(latents=latents) if return_dict else (None, latents, None)

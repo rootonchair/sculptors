@@ -8,6 +8,7 @@ All schedulers inherit from [`SchedulerMixin`], which defines the interface the 
 |---|---|---|
 | [`FlowMatchEulerScheduler`] | first | one |
 | [`FlowMatchHeunScheduler`] | second | two |
+| [`FlowMatchConsistencyScheduler`] | first, on a fixed grid of levels | one (the Hunyuan3D 2.0 turbo models) |
 
 A scheduler holds a config and no weights. Three settings cover the conventions of the supported models:
 
@@ -38,8 +39,12 @@ Schedulers of the same family are built from each other's config:
 pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
 ```
 
+Every pipeline steps through the scheduler it holds. With the scheduler a model was released with, and its released settings, a pipeline instead takes its original's own steps, to reproduce the original to the bit: TRELLIS.2, Pixal3D, TRELLIS, TriFlow and IDOL compute their schedules in float64 as their originals do, and Hunyuan3D counts levels from noise to data as its original does. [`is_stock_euler`] is the rule they use. With any other scheduler, or other settings, the pipeline runs on that scheduler's `set_timesteps` and `step`; nothing is silently ignored.
+
 > [!WARNING]
-> The pipelines are compared with their originals using the Euler scheduler they were released with. TRELLIS.2 and Pixal3D take their step sizes from a schedule computed in float64, as the original does, only with [`FlowMatchEulerScheduler`]; with another scheduler they still run, on its own float32 schedule.
+> The pipelines are compared with their originals using the scheduler they were released with. Results with another scheduler are not checked against anything.
+
+[[autodoc]] schedulers.is_stock_euler
 
 ## SchedulerMixin
 

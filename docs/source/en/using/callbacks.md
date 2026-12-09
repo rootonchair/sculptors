@@ -15,7 +15,7 @@ def callback(pipe, stage, step, timestep, callback_kwargs):
 | `pipe` | The pipeline |
 | `stage` | The name of the sampling the step belongs to, one of `pipe.stages` |
 | `step` | The index of the step within that sampling, starting at 0 for each stage |
-| `timestep` | The timestep the model was just called with |
+| `timestep` | The noise level of the step just taken, as the scheduler counts it: σ times 1000, from 1000 (noise) towards 0 (data), as a 0-dim tensor on the pipeline's device. It is the same on every pipeline, whatever the model's own convention |
 | `callback_kwargs` | A dict with the current `latents` |
 
 The function may return a dict with `latents` to replace them. Returning `None`, or the dict unchanged, leaves the sampling as it is.

@@ -18,7 +18,7 @@ from typing import Callable, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import torch
 
-from ...schedulers import FlowMatchEulerScheduler
+from ...schedulers import is_stock_euler
 from ...sparse.tensor import SparseTensor
 from ...utils import logging
 from ...utils.mesh import Mesh
@@ -129,7 +129,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         # its own float32 schedule.
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
-        exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
+        exact = is_stock_euler(self.scheduler)  # its shift is given per stage, so any configured shift goes
         strength = guidance_scale - 1  # the original's "cfg_strength"
         for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
             sigma = sigmas[i]

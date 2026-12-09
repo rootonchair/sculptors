@@ -23,7 +23,7 @@ from ...utils import logging
 from ...utils.mesh import Mesh
 from ..outputs import ImageTo3DOutput
 from ..pipeline_utils import ImageTo3DPipeline, per_image, per_stage
-from ...schedulers import FlowMatchEulerScheduler
+from ...schedulers import is_stock_euler
 from ...sparse.tensor import SparseTensor
 from ...utils.torch_utils import randn_tensor
 from .mesh_processor import Trellis2MeshProcessor
@@ -234,7 +234,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         # equal to the original's to the last bit; any other scheduler steps on its own float32 schedule.
         sigmas = np.linspace(1, 0, num_inference_steps + 1)
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
-        exact = type(self.scheduler) is FlowMatchEulerScheduler and len(self.scheduler.timesteps) == num_inference_steps
+        exact = is_stock_euler(self.scheduler)  # its shift is given per stage, so any configured shift goes
         for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
             sigma = sigmas[i]
             if exact:

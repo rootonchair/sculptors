@@ -25,6 +25,7 @@ import torch.nn.functional as F
 
 from ...utils.gaussians import Gaussians
 from ...utils.torch_utils import randn_tensor
+from ...schedulers import is_stock_euler
 from ..outputs import ImageTo3DGSOutput
 from ..pipeline_utils import ImageTo3DGSPipeline, Pipeline, per_stage
 from .image_processor import has_real_alpha
@@ -90,7 +91,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
         gaussian_decoder ([`IdolGaussianDecoder`]):
             Turns each anchor into Gaussians.
         scheduler ([`FlowMatchEulerScheduler`]):
-            Holds the timestep `shift`; the steps follow the original's schedule exactly (see `__call__`).
+            The schedule, with the original's `shift` of 3. With this scheduler the steps are the original's, to the
+            bit; another scheduler is stepped through.
         background_remover ([`BiRefNet`], *optional*):
             Gives images without a real alpha channel their mask.
     """
@@ -277,25 +279,40 @@ class IdolPipeline(ImageTo3DGSPipeline):
         if guided:  # conditional first, then all-zero image tokens, in one batch as the original on CUDA
             image_tokens = torch.cat([image_tokens, torch.zeros_like(image_tokens)])
             vae_tokens = torch.cat([vae_tokens, torch.zeros_like(vae_tokens)])
-        times = self._schedule(steps, self.scheduler.config["shift"])
+        # With the stock scheduler the steps are the original's: its float64 time grid and x - v * (t - t_next) with
+        # Python floats. Any other scheduler is stepped through; the latent and the camera token are stepped together,
+        # since a scheduler advances its position at every step.
+        exact = is_stock_euler(self.scheduler) and self.scheduler.config["timestep_scale"] == 1000
+        if exact:
+            times = self._schedule(steps, self.scheduler.config["shift"])
+            timesteps = torch.tensor([1000 * t for t in times[:-1]], device=device, dtype=torch.float32)
+        else:
+            self.scheduler.set_timesteps(steps, device=device)
+            timesteps = self.scheduler.timesteps
         tf32 = torch.backends.cuda.matmul.allow_tf32
         with self.on_device(model) as model, contextlib.ExitStack() as stack:
             if device.type == "cuda":  # the original's sampling settings on CUDA
                 torch.backends.cuda.matmul.allow_tf32 = True
                 stack.callback(setattr, torch.backends.cuda.matmul, "allow_tf32", tf32)
-            for i in self.progress_bar(range(steps), desc="sampling"):
-                t, t_next = times[i], times[i + 1]
+            for i, t in enumerate(self.progress_bar(timesteps, desc="sampling")):
                 n = 2 if guided else 1
-                timestep = torch.tensor([1000 * t] * (n * batch), device=device, dtype=torch.float32)
+                if exact:
+                    timestep = torch.tensor([1000 * times[i]] * (n * batch), device=device, dtype=torch.float32)
+                else:
+                    timestep = t.expand(n * batch).to(torch.float32)
                 v, v_cam = model(torch.cat([x] * n), torch.cat([cam] * n), timestep, image_tokens, vae_tokens, return_dict=False)
                 if guided:
                     v = scale * v[:batch] - (scale - 1) * v[batch:]
                     v_cam = scale * v_cam[:batch] - (scale - 1) * v_cam[batch:]
-                x = x - v * (t - t_next)
-                cam = cam - v_cam * (t - t_next)
+                if exact:
+                    x = x - v * (times[i] - times[i + 1])
+                    cam = cam - v_cam * (times[i] - times[i + 1])
+                else:
+                    both = self.scheduler.step(torch.cat([v.flatten(1), v_cam.flatten(1)], 1), t,
+                                               torch.cat([x.flatten(1), cam.flatten(1)], 1)).prev_sample
+                    x, cam = both[:, :x[0].numel()].view_as(x), both[:, x[0].numel():].view_as(cam)
                 if callback_on_step_end is not None:
-                    out = callback_on_step_end(self, "sampling", i, torch.tensor(1000 * t_next),
-                                               {"latents": x, "camera_latents": cam}) or {}
+                    out = callback_on_step_end(self, "sampling", i, t, {"latents": x, "camera_latents": cam}) or {}
                     x, cam = out.get("latents", x), out.get("camera_latents", cam)
         cameras = [decode_camera(c[0]) for c in cam]
         if output_type == "latent":

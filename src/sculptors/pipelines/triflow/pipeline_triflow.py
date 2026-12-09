@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 from ...geom.topology import topology_report
-from ...schedulers import FlowMatchEulerScheduler
+from ...schedulers import is_stock_euler
 from ...sparse import ops as sparse_ops
 from ...sparse.tensor import SparseTensor
 from ...utils import logging
@@ -155,7 +155,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
         self.scheduler.set_timesteps(num_inference_steps, device=device)
         # TRELLIS's Euler sampler, on its float64 schedule, as the original calls it
         sigmas = np.linspace(1, 0, num_inference_steps + 1).tolist()
-        exact = type(self.scheduler) is FlowMatchEulerScheduler and self.scheduler.config["shift"] == 1.0
+        exact = is_stock_euler(self.scheduler, shift=1.0)
         with self.on_device(flow) as model:
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="field")):
                 if exact:
@@ -165,7 +165,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
                 values = x.feats - (sigmas[i] - sigmas[i + 1]) * pred if exact else self.scheduler.step(pred, t, x.feats).prev_sample
                 x = x.replace(values)
                 if callback_on_step_end is not None:
-                    x = (callback_on_step_end(self, "field", i, t, {"latents": x}) or {}).get("latents", x)
+                    x = (callback_on_step_end(self, "field", i, t.reshape(()), {"latents": x}) or {}).get("latents", x)
         return x
 
     @torch.no_grad()

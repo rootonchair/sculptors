@@ -213,3 +213,23 @@ class FlowMatchHeunScheduler(FlowMatchEulerScheduler):
             self._first = None
             self._step_index += 1
         return SchedulerOutput(prev) if return_dict else (prev,)
+
+
+def is_stock_euler(scheduler, shift: Optional[float] = None) -> bool:
+    """
+    Whether a pipeline may take its original's own Euler steps for this scheduler: a [`FlowMatchEulerScheduler`]
+    predicting the velocity, with the given `shift` when one is required. Pipelines reproduce their original's
+    float arithmetic in that case only; with any other scheduler, or other settings, they step through the
+    scheduler's `set_timesteps` and `step`.
+
+    Args:
+        scheduler (`SchedulerMixin`):
+            The scheduler of a pipeline.
+        shift (`float`, *optional*):
+            The shift the original's schedule has, when the pipeline reads it from the scheduler's config.
+
+    Returns:
+        `bool`
+    """
+    return (type(scheduler) is FlowMatchEulerScheduler and scheduler.config["prediction"] == "velocity"
+            and (shift is None or scheduler.config["shift"] == shift))
