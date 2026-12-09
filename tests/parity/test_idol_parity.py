@@ -140,7 +140,7 @@ def test_sampling(pipe, case, monkeypatch):
     original's own spread (eager against its default) is the scale of the final difference."""
     index, info, ref = case
     whole = FULL or index in FULL_SAMPLING_CASES
-    monkeypatch.setattr(pipe, "preprocess", lambda image, crop_margin=None: ref["pixels"].float().div(255.0)[None])
+    monkeypatch.setattr(pipe, "preprocess", lambda image, crop_scale=None: ref["pixels"].float().div(255.0)[None])
     monkeypatch.setattr(pipe, "encode_image", lambda pixels, generator=None: (ref["dino_tokens"].to(pipe.device),
                                                                                ref["vae_tokens"].to(pipe.device)))
     early = {}

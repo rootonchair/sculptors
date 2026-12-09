@@ -149,7 +149,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         alpha = (alpha.clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
         return PIL.Image.fromarray(alpha, "L")
 
-    def preprocess(self, image, crop_margin: Optional[float] = None) -> torch.Tensor:
+    def preprocess(self, image, crop_scale: Optional[float] = None) -> torch.Tensor:
         """
         The images the encoders see: resized, masked (by `background_remover` when an image has no real alpha),
         cropped and composited on black.
@@ -159,7 +159,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         """
         resized = [self.image_processor.resize(im) for im in self.image_processor.as_list(image)]
         masks = self.remove_background(resized)
-        return self.image_processor(images=resized, masks=masks, crop_margin=crop_margin, return_tensors="pt").images
+        return self.image_processor(images=resized, masks=masks, crop_scale=crop_scale, return_tensors="pt").images
 
     @torch.no_grad()
     def encode_image(self, pixel_values: torch.Tensor, generator=None) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -221,7 +221,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         generator=None,
         latents: Optional[torch.Tensor] = None,
         camera_latents: Optional[torch.Tensor] = None,
-        crop_margin: Optional[float] = None,
+        crop_scale: Optional[float] = None,
         output_type: str = "gaussians",
         num_gaussians: Optional[int] = None,
         return_dict: bool = True,
@@ -247,7 +247,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
                 the stage (`{"sampling": noise}`).
             camera_latents (`torch.Tensor`, *optional*):
                 Starting noise of the camera token, `(batch_size, 1, 5)`.
-            crop_margin (`float`, *optional*):
+            crop_scale (`float`, *optional*):
                 The crop around the object over its larger side: 1.2 (the default) for renders and generated
                 images, 1.7 for photos, the original's `mode="synthetic"` and `mode="real"`.
             output_type (`str`, *optional*, defaults to `"gaussians"`):
@@ -285,7 +285,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         scale = float(per_stage(guidance_scale, self.stages, "guidance_scale").get("sampling", 4.0))
         num_gaussians = 262144 if num_gaussians is None else int(num_gaussians)
         device = self.device
-        pixels = self.preprocess(image, crop_margin)
+        pixels = self.preprocess(image, crop_scale)
         gen = generator[0] if isinstance(generator, (list, tuple)) and len(generator) == 1 else generator
         if isinstance(gen, (list, tuple)):  # one generator per image: each image is encoded with its own
             tokens = [self.encode_image(pixels[i:i + 1], g) for i, g in enumerate(gen)]

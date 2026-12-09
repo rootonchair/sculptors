@@ -64,7 +64,9 @@ class Hunyuan3DImageProcessor(ImageProcessor):
         size (`int`, *optional*, defaults to 512):
             The side of the recentred image.
         border_ratio (`float`, *optional*, defaults to 0.15):
-            The margin around the object, as a fraction of the side.
+            The empty part of the image's side around the object: the object fills `1 - border_ratio` of it,
+            so the crop is `1 / (1 - border_ratio)` times the object's side, what other processors call
+            `crop_scale`. Kept as the original computes it, so the pixels stay the original's.
         encoder_size (`int`, *optional*, defaults to 518):
             The side of the image encoder's input.
         image_mean (`Sequence[float]`, *optional*, defaults to `(0.485, 0.456, 0.406)`):

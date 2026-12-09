@@ -31,7 +31,8 @@ class ImageProcessor(BaseProcessor):
         background (`str`, *optional*, defaults to `"auto"`):
             `"auto"` uses a mask when there is one. `"none"` ignores every mask and uses the whole image.
         crop_padding (`float`, *optional*, defaults to 0.1):
-            The margin left around the object, as a fraction of its larger side.
+            The margin left on each side of the object, as a fraction of its larger side: the crop is
+            `1 + 2 * crop_padding` times the object's side, what other processors call `crop_scale`.
         background_color (`float`, *optional*, defaults to 0.0):
             The value the background is filled with, in `[0, 1]`.
         image_mean (`Sequence[float]`, *optional*, defaults to `(0.5, 0.5, 0.5)`):

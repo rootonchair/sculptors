@@ -28,7 +28,7 @@ sc.export_to_ply(out.gaussians[0], "object.ply")
 out.cameras[0]  # the predicted view of the input: yaw, pitch, radius, fov
 ```
 
-The image needs no alpha channel: `background_remover` (BiRefNet, loaded from `ZhengPeng7/BiRefNet`) masks the object. For photos, a wider crop works better: `crop_margin=1.7` (the original's `mode="real"`).
+The image needs no alpha channel: `background_remover` (BiRefNet, loaded from `ZhengPeng7/BiRefNet`) masks the object. For photos, a wider crop works better: `crop_scale=1.7` (the original's `mode="real"`).
 
 The Gaussians are returned y up, inside `[-1, 1]^3`, facing +z, like the meshes of the image-to-3D pipelines; [`export_to_ply`] writes them in the layout splat viewers read. The original's frame is z up inside `[-0.5, 0.5]^3`; its PLY files hold the same Gaussians at half the size.
 

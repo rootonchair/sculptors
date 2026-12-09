@@ -105,7 +105,7 @@ def test_image_processor_crops_on_black():
     assert pixels.shape == (3, 32, 32)
     assert torch.equal(pixels[:, 0, 0], torch.zeros(3))  # black background
     assert pixels[0, 16, 16] > 0.7 and pixels[1, 16, 16] < 0.1  # the object, centred
-    wide = proc(images=[rgba_disc()], crop_margin=1.7).images[0]
+    wide = proc(images=[rgba_disc()], crop_scale=1.7).images[0]
     assert torch.equal(out.pixel_values, proc.encoder_input(out.images, torch.float32))  # the DINOv3 input
     assert (wide[0] > 0.5).sum() < (pixels[0] > 0.5).sum()  # a wider crop leaves the object smaller
 

@@ -26,7 +26,7 @@ def has_real_alpha(image: PIL.Image.Image) -> bool:
 class IdolImageProcessor(ImageProcessor):
     """
     The image processor of IDOL, following the original: the image resized so its short side is `size`, its
-    alpha eroded by one pixel, a square of `crop_margin` times the object's bounding box cropped around the object,
+    alpha eroded by one pixel, a square of `crop_scale` times the object's bounding box cropped around the object,
     resized to `size` and composited on black.
 
     The mask comes from the `masks` argument of the call (computed on the image after
@@ -36,7 +36,7 @@ class IdolImageProcessor(ImageProcessor):
     Args:
         size (`int`, *optional*, defaults to 1024):
             The side of the output, and the short side the image is first resized to.
-        crop_margin (`float`, *optional*, defaults to 1.2):
+        crop_scale (`float`, *optional*, defaults to 1.2):
             The side of the crop over the larger side of the object's bounding box: the original's 1.2 for
             renders and generated images (`mode="synthetic"`), 1.7 for photos (`mode="real"`).
         image_mean (`Sequence[float]`, *optional*, defaults to `(0.485, 0.456, 0.406)`):
@@ -46,7 +46,7 @@ class IdolImageProcessor(ImageProcessor):
     """
 
     @register_to_config
-    def __init__(self, size: int = 1024, crop_margin: float = 1.2, image_mean=(0.485, 0.456, 0.406),
+    def __init__(self, size: int = 1024, crop_scale: float = 1.2, image_mean=(0.485, 0.456, 0.406),
                  image_std=(0.229, 0.224, 0.225)):
         pass
 
@@ -92,7 +92,7 @@ class IdolImageProcessor(ImageProcessor):
         scale = self.config["size"] / min(width, height)
         return image.resize((max(1, int(round(width * scale))), max(1, int(round(height * scale)))), PIL.Image.LANCZOS)
 
-    def _preprocess(self, image: ImageInput, mask=None, crop_margin: Optional[float] = None) -> Tuple[torch.Tensor, torch.Tensor]:
+    def _preprocess(self, image: ImageInput, mask=None, crop_scale: Optional[float] = None) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Process one image.
 
@@ -102,14 +102,14 @@ class IdolImageProcessor(ImageProcessor):
             mask (`PIL.Image.Image` or `torch.Tensor`, *optional*):
                 The foreground of the resized image ([`~IdolImageProcessor.resize`]): a uint8 `"L"` image, or a
                 tensor `(H, W)` in `[0, 1]`.
-            crop_margin (`float`, *optional*):
-                Overrides the configured `crop_margin`.
+            crop_scale (`float`, *optional*):
+                Overrides the configured `crop_scale`.
 
         Returns:
             `tuple`: The image `(3, size, size)` in `[0, 1]` and its mask `(size, size)` in `[0, 1]`.
         """
         size = self.config["size"]
-        margin = self.config["crop_margin"] if crop_margin is None else crop_margin
+        margin = self.config["crop_scale"] if crop_scale is None else crop_scale
         image = self.resize(image)  # a no-op on an image that is already resized
         if mask is not None:
             if not isinstance(mask, PIL.Image.Image):
@@ -138,7 +138,7 @@ class IdolImageProcessor(ImageProcessor):
         pixels = torch.from_numpy(np.array(composite)).permute(2, 0, 1).float().div(255.0)
         return pixels, torch.from_numpy(np.array(image.getchannel(3))).float().div(255.0)
 
-    def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, crop_margin: Optional[float] = None,
+    def preprocess(self, images: Union[ImageInput, List[ImageInput]], masks=None, crop_scale: Optional[float] = None,
                    return_tensors: Optional[str] = "pt", dtype: Optional[torch.dtype] = None, device=None) -> BatchFeature:
         """
         Process one image or a batch.
@@ -149,8 +149,8 @@ class IdolImageProcessor(ImageProcessor):
             masks (`list`, *optional*):
                 One foreground mask per image, of the resized image (see `_preprocess`), or `None` to use the
                 image's alpha channel.
-            crop_margin (`float`, *optional*):
-                Overrides the configured `crop_margin`.
+            crop_scale (`float`, *optional*):
+                Overrides the configured `crop_scale`.
             return_tensors (`str`, *optional*, defaults to `"pt"`):
                 Only `"pt"` is supported.
             dtype (`torch.dtype`, *optional*):
@@ -168,7 +168,7 @@ class IdolImageProcessor(ImageProcessor):
         masks = [None] * len(images) if masks is None else list(masks)
         if len(masks) != len(images):
             raise ValueError(f"got {len(images)} image(s) and {len(masks)} mask(s)")
-        pixels, alphas = zip(*(self._preprocess(im, m, crop_margin) for im, m in zip(images, masks)))
+        pixels, alphas = zip(*(self._preprocess(im, m, crop_scale) for im, m in zip(images, masks)))
         pixels = torch.stack(pixels)
         encoder = self.encoder_input(pixels.to(device) if device is not None else pixels, dtype or torch.float32)
         return BatchFeature(pixel_values=encoder, images=pixels, masks=torch.stack(alphas))

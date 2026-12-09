@@ -97,7 +97,7 @@ def convert_idol(source: str, output_dir: str, vae_source: str = VAE_REPO, **hub
     write_model_config(os.path.join(output_dir, "vae"), "AutoencoderKLFlux2Encoder", config)
     save_file({k: v.contiguous() for k, v in state.items()}, os.path.join(output_dir, "vae", "model.safetensors"))
 
-    IdolImageProcessor(size=cfg["image_size"], crop_margin=1.2).save_pretrained(os.path.join(output_dir, "image_processor"))
+    IdolImageProcessor(size=cfg["image_size"], crop_scale=1.2).save_pretrained(os.path.join(output_dir, "image_processor"))
     FlowMatchEulerScheduler(shift=SHIFT, timestep_scale=1000.0).save_pretrained(os.path.join(output_dir, "scheduler"))
     for name in os.listdir(src):
         if name.upper().startswith("LICENSE"):
