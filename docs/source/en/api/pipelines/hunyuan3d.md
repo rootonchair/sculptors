@@ -27,7 +27,7 @@ mesh = pipe(image=sc.load_image("object.png"), generator=torch.Generator("cuda")
 sc.export_to_glb(mesh, "object.glb")
 ```
 
-On CUDA in float16 every stage equals the original's to the bit, from the preprocessed image to the occupancy field. The preprocessing is exact when OpenCV is installed (`pip install opencv-python-headless`); without it PyTorch's resizes stand in and the image differs by a few levels at edges. The mesh is extracted by the library (the field sampled near its surface, surface nets) where the original runs marching cubes on a dense 385³ grid: the meshes lie on the same surface but their vertices differ.
+On CUDA in float16 every stage equals the original's to the bit, from the preprocessed image to the occupancy field. The preprocessing uses OpenCV, a dependency of the library, as the original does, so its pixels are the original's. The mesh is extracted by the library (the field sampled near its surface, surface nets) where the original runs marching cubes on a dense 385³ grid: the meshes lie on the same surface but their vertices differ.
 
 ## Hunyuan3D 2.0, 2mini and 2mv
 

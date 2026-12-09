@@ -326,11 +326,8 @@ class Pipeline(ConfigMixin):
                 if library == "transformers" and target is not None and isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module):
                     # Loaded in the dtype, as `from_pretrained(dtype=...)` does in the originals: buffers that
                     # transformers keeps in float32 (rotary frequencies) stay so, where a cast afterwards would
-                    # round them. The keyword is `torch_dtype` before transformers 4.56.
-                    import transformers
-
-                    key = "dtype" if tuple(int(v) for v in transformers.__version__.split(".")[:2]) >= (4, 56) else "torch_dtype"
-                    extra[key] = getattr(torch, target) if isinstance(target, str) else target
+                    # round them.
+                    extra["dtype"] = getattr(torch, target) if isinstance(target, str) else target
                 if name in external:  # weights only: a repo named by downloaded data must not be unpickled
                     components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra)
                 else:
@@ -338,7 +335,7 @@ class Pipeline(ConfigMixin):
                 if not isinstance(components[name], torch.nn.Module):  # a tokenizer: nothing to cast
                     continue
                 components[name].eval()
-                if target is not None and not ({"dtype", "torch_dtype"} & set(extra)):  # not loaded in it: cast
+                if target is not None and "dtype" not in extra:  # not loaded in it: cast
                     components[name] = components[name].to(getattr(torch, target) if isinstance(target, str) else target)
             elif name in external:
                 components[name] = comp_cls.from_pretrained(external[name], dtype=dtype, variant=variant, **other_repo)

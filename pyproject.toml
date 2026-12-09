@@ -15,19 +15,18 @@ dependencies = [
     "numpy",
     "scipy",
     "pillow",
-    "huggingface_hub>=0.25",
+    "huggingface_hub>=0.34",  # the `hf` command the docs use to log in for gated weights
     "safetensors",
+    "tqdm",
     "pyfqmr",  # mesh simplification (compiled, with wheels for Linux, macOS and Windows): every finished mesh needs it
+    "transformers>=4.56",  # the image and text encoders of every generation pipeline; 4.56 added DINOv3
+    "opencv-python",  # the resizes of Hunyuan3D's preprocessing, as the original does them
 ]
 
 [project.optional-dependencies]
-# CPU-only helpers. xatlas ships wheels; meshoptimizer is sdist-only on PyPI today
-# (it compiles locally), so it stays optional.
-mesh = ["xatlas", "trimesh", "scikit-image"]
-fast = ["meshoptimizer", "xatlas"]
-# Pipelines whose image encoder is a transformers model: TripoSG (DINOv2), TRELLIS.2 and Pixal3D (DINOv3, added in 4.56).
-transformers = ["transformers>=4.56"]
-dev = ["pytest", "xatlas", "trimesh"]
+# Better UV unwrapping below 50,000 faces and mesh formats beyond OBJ, PLY, STL and GLB. Both ship wheels.
+mesh = ["xatlas", "trimesh"]
+dev = ["sculptors[mesh]", "pytest", "scikit-image"]
 
 [project.scripts]
 sculptors = "sculptors.cli:main"

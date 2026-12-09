@@ -9,7 +9,7 @@ Documentation: [`docs/source/en`](docs/source/en/index.md), starting with the [q
 sculptors needs Python 3.10 or later and PyTorch 2.4 or later. It is not on PyPI yet; install it from GitHub:
 
 ```bash
-pip install "sculptors[transformers] @ git+https://github.com/rootonchair/sculptors.git"
+pip install "sculptors @ git+https://github.com/rootonchair/sculptors.git"
 ```
 
 or from a clone, for development:
@@ -17,16 +17,16 @@ or from a clone, for development:
 ```bash
 git clone https://github.com/rootonchair/sculptors.git
 cd sculptors
-pip install -e ".[transformers]"
+pip install -e .
 sculptors env   # prints versions, the accelerator found and the optional packages present
 ```
 
 | Extra | Installs | Needed for |
 | --- | --- | --- |
-| `transformers` | `transformers>=4.56` | The image and text encoders (DINOv2, DINOv3, CLIP) of every generation pipeline |
-| `mesh` | `xatlas`, `trimesh`, `scikit-image` | UV unwrapping with fewer seams, more mesh file formats, Marching Cubes |
-| `fast` | `meshoptimizer`, `xatlas` | A guaranteed face budget when simplifying; meshoptimizer compiles from source |
-| `dev` | `pytest`, `xatlas`, `trimesh` | Running the tests |
+| `mesh` | `xatlas`, `trimesh` | UV unwrapping with fewer seams below 50,000 faces, mesh formats beyond OBJ, PLY, STL and GLB |
+| `dev` | the `mesh` extra, `pytest`, `scikit-image` | Running the tests |
+
+The base install includes 🤗 Transformers (the image and text encoders of the pipelines) and OpenCV. A few more packages, such as `meshoptimizer` for exact face budgets, are used when installed; see [Installation](docs/source/en/installation.md#used-when-installed).
 
 TRELLIS.2, Pixal3D and IDOL use DINOv3, whose Hub repository is gated: accept its licence on the Hub and run `hf auth login` before the first load. See [Installation](docs/source/en/installation.md) for details and download sizes.
 

@@ -24,7 +24,10 @@ def _env() -> None:
     print(f"python {platform.python_version()} on {platform.system()} {platform.machine()}")
     print(f"torch {torch.__version__} (accelerator: {accel})")
     print(f"sparse backends: {sculptors.sparse.available_backends()} (active: {sculptors.sparse.get_backend()})")
-    print(f"optional: meshoptimizer={_has_meshoptimizer()} xatlas={has('xatlas')} trimesh={has('trimesh')} scikit-image={has('skimage')}")
+    print(f"transformers {__import__('transformers').__version__}, opencv {__import__('cv2').__version__}, pyfqmr={has('pyfqmr')}")
+    optional = {"xatlas": "xatlas", "trimesh": "trimesh", "scikit-image": "skimage", "fast-simplification": "fast_simplification",
+                "pyfqmr-triflow": "pyfqmr_triflow"}
+    print("optional: meshoptimizer=" + str(_has_meshoptimizer()) + " " + " ".join(f"{k}={has(m)}" for k, m in optional.items()))
 
 
 def main(argv=None) -> None:

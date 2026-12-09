@@ -1,9 +1,9 @@
 """Hunyuan3D image preprocessing, step for step as in ``hy3dshape.preprocessors.ImageProcessorV2`` and the DINOv2
 transform of ``hy3dshape.models.conditioner``.
 
-The original resizes with OpenCV: area interpolation into the crop, bicubic to 512. OpenCV is used when it is
-installed, so the pixels are the original's; otherwise PyTorch's area and bicubic filters (the same bicubic kernel,
-a = -0.75) stand in, which differ from OpenCV's by a few levels at edges.
+The original resizes with OpenCV: area interpolation into the crop, bicubic to 512. OpenCV is a dependency of the
+library, so the pixels are the original's. Should it fail to import, PyTorch's area and bicubic filters (the same
+bicubic kernel, a = -0.75) stand in, which differ from OpenCV's by a few levels at edges.
 """
 
 from __future__ import annotations
