@@ -190,6 +190,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
         length = feats[:, 3:4] ** 2  # the VAE works on the square root of the length
         return decoded.replace(direction * (length + 1e-8))
 
+    @torch.no_grad()
     def __call__(
         self,
         mesh: Union[Mesh, List[Mesh]],
@@ -218,9 +219,9 @@ class TriFlowPipeline(MeshToMeshPipeline):
                 The number of denoising steps. `None` means 50, the original's.
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
                 The source of the starting noise. A list gives one generator per mesh.
-            latents (`torch.Tensor`, *optional*):
-                Starting noise in place of `generator`, see [`~TriFlowPipeline.sample_field_latent`]. Only with a
-                single mesh.
+            latents (`torch.Tensor` or `Dict[str, torch.Tensor]`, *optional*):
+                Starting noise in place of `generator`, see [`~TriFlowPipeline.sample_field_latent`], or a dict
+                naming the stage (`{"field": noise}`). Only with a single mesh.
             output_type (`str`, *optional*, defaults to `"mesh"`):
                 `"mesh"` returns meshes, `"field"` the decoded fields and `"latent"` the sampled latents.
             return_dict (`bool`, *optional*, defaults to `True`):
@@ -247,6 +248,8 @@ class TriFlowPipeline(MeshToMeshPipeline):
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         meshes = [mesh] if isinstance(mesh, Mesh) else list(mesh)
+        if isinstance(latents, dict):
+            latents = per_stage(latents, self.stages, "latents").get("field")
         if latents is not None and len(meshes) != 1:
             raise ValueError("latents are the noise of one mesh: pass a single mesh with them")
         face_count = 4000 if face_count is None else int(face_count)

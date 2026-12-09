@@ -66,6 +66,9 @@ classDiagram
     class ImageTo3DPipeline {
         \_\_call\_\_(image, ...)
     }
+    class ImageTo3DGSPipeline {
+        \_\_call\_\_(image, ...)
+    }
     class TextTo3DPipeline {
         \_\_call\_\_(prompt, ...)
     }
@@ -76,16 +79,22 @@ classDiagram
         \_\_call\_\_(mesh, image, ...)
     }
     Pipeline <|-- ImageTo3DPipeline
+    Pipeline <|-- ImageTo3DGSPipeline
     Pipeline <|-- TextTo3DPipeline
     Pipeline <|-- MeshToMeshPipeline
     Pipeline <|-- MeshTexturingPipeline
     ImageTo3DPipeline <|-- TripoSGPipeline
     ImageTo3DPipeline <|-- Trellis2Pipeline
     ImageTo3DPipeline <|-- Pixal3DPipeline
+    ImageTo3DPipeline <|-- Hunyuan3DPipeline
+    ImageTo3DPipeline <|-- Hunyuan3D2Pipeline
+    ImageTo3DPipeline <|-- Hunyuan3D2MVPipeline
+    ImageTo3DGSPipeline <|-- IdolPipeline
     TextTo3DPipeline <|-- TrellisTextTo3DPipeline
+    MeshToMeshPipeline <|-- TriFlowPipeline
 ```
 
-No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`. The same holds for small helpers: `remove_background` is written in `TripoSGPipeline` and copied into the other two. No supported model implements `mesh-to-mesh` or `mesh-texturing` yet; they are exercised by dummy pipelines in `sculptors.testing`.
+No pipeline inherits from another pipeline, as in 🤗 Diffusers: `Pixal3DPipeline` shares its stages with `Trellis2Pipeline` by holding a copy of them, marked `# Copied from` and kept identical by `tests/test_copies.py`, and the Hunyuan3D 2.0 pipelines copy what they share with `Hunyuan3DPipeline` the same way. No supported model implements `mesh-texturing` yet; it is exercised by a dummy pipeline in `sculptors.testing`.
 
 ## Models, schedulers and processors
 

@@ -154,3 +154,11 @@ def test_encoder_input_normalises_in_float32_then_casts():
     mean, std = torch.tensor((0.485, 0.456, 0.406)).view(1, 3, 1, 1), torch.tensor((0.229, 0.224, 0.225)).view(1, 3, 1, 1)
     out = sc.IdolImageProcessor().encoder_input(x, torch.bfloat16)
     assert out.dtype == torch.bfloat16 and torch.equal(out, ((x - mean) / std).to(torch.bfloat16))
+
+
+def test_latents_by_stage_name():
+    pipe = tiny_pipeline()
+    noise = torch.randn(1, 12, 4)
+    run = lambda latents: pipe(rgba_disc(), num_inference_steps=2, latents=latents, camera_latents=torch.zeros(1, 1, 5),  # noqa: E731
+                               generator=torch.Generator().manual_seed(0), output_type="latent").latents
+    assert torch.equal(run({"sampling": noise}), run(noise))

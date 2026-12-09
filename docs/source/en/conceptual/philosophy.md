@@ -48,7 +48,7 @@ The same applies to models: one file per architecture family, with its building 
 
 ## Where 3D differs from images
 
-- **The result type is the library's own.** An image pipeline returns PIL images. There is no equivalent standard for meshes, so the library defines [`Mesh`], and every pipeline accepts and returns it.
+- **The result type is the library's own.** An image pipeline returns PIL images. There is no equivalent standard for meshes or Gaussian splats, so the library defines [`Mesh`] and [`Gaussians`]: the mesh pipelines accept and return meshes, the `image-to-3dgs` pipelines return Gaussians.
 - **A call can run several samplings.** A 3D pipeline may sample a structure, then a shape, then a texture. Those are named stages, and the settings and the callback are aware of them.
 - **A finished result needs geometry processing.** The decoders of the voxel models output millions of triangles with open edges. Turning that into a usable asset means rebuilding, simplifying, unwrapping and baking. That step is part of the pipeline by default, and can be skipped with `output_type="raw"`.
 - **Results have a frame.** Meshes from different models must line up, so a finished mesh has a stated scale and up axis.
@@ -56,5 +56,5 @@ The same applies to models: one file per architecture family, with its building 
 ## What the library does not do
 
 - **Training.** The pipelines are for inference; `__call__` runs without gradients.
-- **Outputs other than meshes.** Gaussian splats and radiance fields have no type in the library.
+- **Radiance fields.** Meshes and Gaussian splats have types in the library; radiance fields do not.
 - **Rendering.** There is a rasteriser for texture baking, not a renderer.

@@ -286,7 +286,8 @@ def test_call_follows_the_image_to_3d_contract(monkeypatch):
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, generator=torch.Generator().manual_seed(0))
     assert isinstance(out, Trellis2Output) and out.meshes == ["finished"] and out.raw_meshes is None
     assert calls == [{"output_type": "mesh", "face_count": None, "texture_size": 4096, "device": pipe.device,
-                      "metadata": {"pipeline": "Trellis2Pipeline"}}]  # no face_count: the processor's default, the original's 1,000,000
+                      "metadata": pipe.provenance()}]  # no face_count: the processor's default, the original's 1,000,000
+    assert calls[0]["metadata"]["pipeline"] == "Trellis2Pipeline" and "sculptors_version" in calls[0]["metadata"]
     out = pipe(image=cutout(), pipeline_type="512", num_inference_steps=2, face_count=500, texture_size=64, return_dict=False)
     assert out[0] == ["finished"] and (calls[-1]["face_count"], calls[-1]["texture_size"]) == (500, 64)
     with pytest.raises(ValueError, match="output_type"):

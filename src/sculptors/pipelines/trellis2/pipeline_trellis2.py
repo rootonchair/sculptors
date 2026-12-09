@@ -534,7 +534,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
                 self.mesh_processor.postprocess(
                     raw, out.voxel_coords[i] if textured else None, out.voxel_attrs[i] if textured else None, out.resolutions[i],
                     output_type=output_type, face_count=face_count, texture_size=texture_size, device=self.device,
-                    metadata={"pipeline": type(self).__name__})
+                    metadata=self.provenance())
                 for i, raw in enumerate(out.raw_meshes)])
         else:
             out.latents = None

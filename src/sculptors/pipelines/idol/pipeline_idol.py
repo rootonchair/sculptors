@@ -227,8 +227,9 @@ class IdolPipeline(ImageTo3DGSPipeline):
             generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
                 The source of all randomness: the VAE posterior, the starting noise, the anchors. A CUDA generator
                 seeded with `seed` gives the original's draws for `seed` (one image).
-            latents (`torch.Tensor`, *optional*):
-                Starting noise of the latent, `(batch_size, 8192, 16)`, used in place of drawing it.
+            latents (`torch.Tensor` or `Dict[str, torch.Tensor]`, *optional*):
+                Starting noise of the latent, `(batch_size, 8192, 16)`, used in place of drawing it, or a dict naming
+                the stage (`{"sampling": noise}`).
             camera_latents (`torch.Tensor`, *optional*):
                 Starting noise of the camera token, `(batch_size, 1, 5)`.
             crop_margin (`float`, *optional*):
@@ -251,6 +252,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
         """
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
+        if isinstance(latents, dict):
+            latents = per_stage(latents, self.stages, "latents").get("sampling")
         steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("sampling", 50)
         scale = float(per_stage(guidance_scale, self.stages, "guidance_scale").get("sampling", 4.0))
         num_gaussians = 262144 if num_gaussians is None else int(num_gaussians)

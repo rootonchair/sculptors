@@ -224,6 +224,9 @@ def tiny_triflow_pipeline():
 
 
 def test_pipeline_call(sphere, tmp_path):
+    import inspect
+
+    assert "@torch.no_grad()" in inspect.getsource(sc.TriFlowPipeline.__call__)
     pipe = tiny_triflow_pipeline()
     moved = sphere.transformed(3.0, [1.0, -2.0, 0.5])
     run = lambda **kw: pipe(kw.pop("mesh", moved), num_inference_steps=2, **kw)
@@ -238,8 +241,8 @@ def test_pipeline_call(sphere, tmp_path):
     latent = run(generator=torch.Generator().manual_seed(0), output_type="latent").latents[0]
     noise = torch.randn(latent.feats.shape, generator=torch.Generator().manual_seed(5))
     a = run(latents=noise, generator=torch.Generator().manual_seed(1), output_type="latent").latents[0]
-    b = run(latents=noise, generator=torch.Generator().manual_seed(2), output_type="latent").latents[0]
-    assert torch.equal(a.feats, b.feats)
+    b = run(latents={"field": noise}, generator=torch.Generator().manual_seed(2), output_type="latent").latents[0]
+    assert torch.equal(a.feats, b.feats)  # the same noise, by value or by stage name, whatever the generator
     field = run(generator=torch.Generator().manual_seed(0), output_type="field").fields[0]
     assert field.feats.shape[1] == 3 and field.resolution == 32
     steps = []
@@ -250,3 +253,4 @@ def test_pipeline_call(sphere, tmp_path):
     pipe.save_pretrained(str(tmp_path / "pipe"))
     loaded = sc.Pipeline.from_pretrained(str(tmp_path / "pipe"))
     assert isinstance(loaded, sc.TriFlowPipeline) and isinstance(loaded.mesh_processor, sc.TriFlowMeshProcessor)
+
