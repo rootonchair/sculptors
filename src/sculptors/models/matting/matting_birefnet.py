@@ -191,8 +191,13 @@ class _DeformableConv2d(nn.Module):
         offset = self.offset_conv(x)
         modulator = 2.0 * torch.sigmoid(self.modulator_conv(x))
         b, _, h, w = x.shape
-        ys = torch.arange(h, device=x.device, dtype=x.dtype).view(1, h, 1)
-        xs = torch.arange(w, device=x.device, dtype=x.dtype).view(1, 1, w)
+        # Sampling positions in float32 even when the network runs in half precision: a half-precision coordinate
+        # on a 1024-pixel map is off by up to a quarter of a pixel after normalisation, several times the rounding
+        # of torchvision's kernel.
+        coords = torch.float32 if x.dtype in (torch.float16, torch.bfloat16) else x.dtype
+        source, offset = x.to(coords), offset.to(coords)
+        ys = torch.arange(h, device=x.device, dtype=coords).view(1, h, 1)
+        xs = torch.arange(w, device=x.device, dtype=coords).view(1, 1, w)
         weight = self.regular_conv.weight
         out = 0
         for tap in range(self.kernel_size ** 2):
@@ -200,7 +205,7 @@ class _DeformableConv2d(nn.Module):
             py = ys + (i - self.padding) + offset[:, 2 * tap]
             px = xs + (j - self.padding) + offset[:, 2 * tap + 1]
             grid = torch.stack([2 * px / max(w - 1, 1) - 1, 2 * py / max(h - 1, 1) - 1], -1)
-            sampled = F.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=True)
+            sampled = F.grid_sample(source, grid, mode="bilinear", padding_mode="zeros", align_corners=True).to(x.dtype)
             out = out + F.conv2d(sampled * modulator[:, tap:tap + 1], weight[:, :, i:i + 1, j:j + 1])
         return out
 
