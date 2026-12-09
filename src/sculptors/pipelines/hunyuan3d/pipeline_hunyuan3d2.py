@@ -207,7 +207,10 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         # sample + (next - level) * prediction, in float32 with the product in the prediction's dtype.
         levels = self._levels(steps)
         timesteps = levels[:-1] * 1000
-        levels = levels.to(device)
+        if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
+            # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor is
+            # computed in float32. Its other scheduler moves them to the device, where the step is rounded to float16.
+            levels = levels.to(device)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
                 x = torch.cat([latents] * 2) if guided else latents
@@ -407,7 +410,10 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         # sample + (next - level) * prediction, in float32 with the product in the prediction's dtype.
         levels = self._levels(steps)
         timesteps = levels[:-1] * 1000
-        levels = levels.to(device)
+        if not isinstance(self.scheduler, FlowMatchConsistencyScheduler):
+            # The original's turbo scheduler keeps its levels on the CPU: a CPU scalar times a float16 CUDA tensor is
+            # computed in float32. Its other scheduler moves them to the device, where the step is rounded to float16.
+            levels = levels.to(device)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(timesteps.tolist(), desc="shape")):
                 x = torch.cat([latents] * 2) if guided else latents
