@@ -22,7 +22,7 @@ from .geom.simplify import cluster_decimate, decimate
 from .geom.topology import fill_holes as _fill_holes
 from .geom.topology import remove_small_components, topology_report
 from .geom.uv import uv_unwrap
-from .processing_utils import BatchFeature, ProcessorMixin
+from .processing_utils import BatchFeature, BaseProcessor
 from .raster.bake import bake_reference_attribute, bake_voxels
 from .sparse.tensor import SparseTensor
 from .utils import logging
@@ -32,7 +32,7 @@ from .utils.sdf import SDFGrid
 logger = logging.get_logger(__name__)
 
 
-class MeshProcessor(ProcessorMixin):
+class MeshProcessor(BaseProcessor):
     """
     Base class of the mesh processors, which turn what a model's decoder outputs into a finished mesh, as
     `VaeImageProcessor` turns latents into images in 🤗 Diffusers. A mesh processor holds a config and no weights.

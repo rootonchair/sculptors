@@ -95,16 +95,16 @@ def test_schedulers_share_a_base_class(tmp_path):
 
 
 def test_processors_share_a_base_class(sphere):
-    processors = exported(sc.ProcessorMixin)
+    processors = exported(sc.BaseProcessor)
     assert {sc.ImageProcessor, sc.TripoSGImageProcessor, sc.Trellis2ImageProcessor, sc.MeshProcessor, sc.Trellis2MeshProcessor,
             sc.Pixal3DImageProcessor, sc.Pixal3DMeshProcessor, sc.TripoSGMeshProcessor} <= set(processors)
     for cls in processors:
         assert cls.config_name == "preprocessor_config.json"
-        assert cls.__call__ is sc.ProcessorMixin.__call__, "a processor implements preprocess; the call is the base's"
+        assert cls.__call__ is sc.BaseProcessor.__call__, "a processor implements preprocess; the call is the base's"
         own = {name for klass in cls.__mro__[:-3] for name in vars(klass)}
         assert own & {"preprocess", "postprocess"}, "a processor prepares inputs, finishes outputs, or both"
     with pytest.raises(NotImplementedError):
-        sc.ProcessorMixin()()
+        sc.BaseProcessor()()
     proc = sc.SDFMeshProcessor(resolution=16)
     called, direct = proc(meshes=sphere), proc.preprocess(meshes=sphere)
     assert isinstance(called, sc.BatchFeature) and torch.equal(called.sdf.feats, direct.sdf.feats)
@@ -112,7 +112,7 @@ def test_processors_share_a_base_class(sphere):
 
 def test_from_pretrained_takes_the_same_first_argument_everywhere():
     for fn in (sc.Pipeline.from_pretrained, sc.ModelMixin.from_pretrained, sc.ConfigMixin.from_pretrained, sc.ConfigMixin.load_config,
-               sc.AutoProcessor.from_pretrained):
+               sc.AutoMeshImageProcessor.from_pretrained):
         assert list(inspect.signature(fn).parameters)[0] == "pretrained_model_name_or_path", fn.__qualname__
 
 
@@ -141,7 +141,7 @@ def test_conversion_writes_its_index_last_and_nothing_is_converted_at_load_time(
 @pytest.mark.parametrize("model", ["TripoSG", "Trellis2", "Pixal3D"])
 def test_every_model_has_its_own_processors(model):
     image, mesh, pipeline = (getattr(sc, f"{model}{kind}") for kind in ("ImageProcessor", "MeshProcessor", "Pipeline"))
-    assert issubclass(image, sc.ImageProcessor) and issubclass(mesh, sc.ProcessorMixin)
+    assert issubclass(image, sc.ImageProcessor) and issubclass(mesh, sc.BaseProcessor)
     assert "postprocess" in {name for klass in mesh.__mro__ for name in vars(klass)}
     assert f"self.mesh_processor = {mesh.__name__}(" in inspect.getsource(pipeline.__init__)  # built in __init__
 
@@ -249,12 +249,28 @@ def test_no_pipeline_inherits_from_another_pipeline():
 
 
 def test_processors_register_their_config_with_the_decorator(tmp_path):
-    for cls in exported(sc.ProcessorMixin):
+    for cls in exported(sc.BaseProcessor):
         owner = next(klass for klass in cls.__mro__ if "__init__" in vars(klass))
         assert getattr(owner.__init__, "_registers_config", False), cls.__name__
     proc = sc.Pixal3DImageProcessor(size=64)
     assert proc.config.crop_scale == 1.1 and proc.config.size == 64 and proc.config.image_mean == [0.485, 0.456, 0.406]
     proc.save_pretrained(tmp_path)
-    assert sc.AutoProcessor.from_pretrained(tmp_path).config == proc.config and type(sc.AutoProcessor.from_pretrained(tmp_path)) is type(proc)
+    assert sc.AutoMeshImageProcessor.from_pretrained(tmp_path).config == proc.config and type(sc.AutoMeshImageProcessor.from_pretrained(tmp_path)) is type(proc)
     dual = sc.Trellis2MeshProcessor(face_count=1000)
     assert dual.config.face_count == 1000 and dual.config.remesh_resolution == 512  # its own settings only
+
+
+def test_from_config_warns_about_entries_it_does_not_take():
+    import sculptors.testing as st
+
+    with st.CaptureLogger() as logs:
+        proc = sc.TripoSGImageProcessor.from_config({"size": 32, "_class_name": "TripoSGImageProcessor", "colour": "red"})
+    assert proc.config.size == 32 and "['colour']" in logs.out and "_class_name" not in logs.out
+
+
+def test_auto_processor_refuses_a_class_that_is_not_a_processor(tmp_path):
+    import json
+
+    (tmp_path / "preprocessor_config.json").write_text(json.dumps({"_class_name": "TripoSGPipeline"}))
+    with pytest.raises(ValueError, match="not a sculptors processor"):
+        sc.AutoMeshImageProcessor.from_pretrained(str(tmp_path))

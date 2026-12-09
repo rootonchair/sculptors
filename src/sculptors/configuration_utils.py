@@ -155,7 +155,8 @@ class ConfigMixin:
 
         Args:
             config (`Dict[str, Any]`):
-                The config. Entries that are not arguments of `__init__` are ignored.
+                The config. Entries that are not arguments of `__init__` are ignored with a warning, except the
+                private ones whose names start with `_`.
             overrides (keyword arguments, *optional*):
                 Values that replace the ones in `config`.
 
@@ -163,6 +164,12 @@ class ConfigMixin:
             An instance of the class.
         """
         params = inspect.signature(cls.__init__).parameters
+        takes_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        unused = sorted(k for k in config if k not in params and not k.startswith("_"))
+        if unused and not takes_any:
+            from .utils import logging
+
+            logging.get_logger(__name__).warning(f"{cls.__name__}: the config has entries it does not take, ignored: {unused}")
         kwargs = {k: v for k, v in config.items() if k in params}
         kwargs.update(overrides)
         return cls(**kwargs)

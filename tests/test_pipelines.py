@@ -85,9 +85,9 @@ def test_mesh_processor(sphere):
 
 
 def test_auto_processor(tiny_repo, tmp_path):
-    assert isinstance(sc.AutoProcessor.from_pretrained(tiny_repo), sc.ImageProcessor)
+    assert isinstance(sc.AutoMeshImageProcessor.from_pretrained(tiny_repo), sc.ImageProcessor)
     sc.SDFMeshProcessor(resolution=64).save_pretrained(str(tmp_path))
-    proc = sc.AutoProcessor.from_pretrained(str(tmp_path))
+    proc = sc.AutoMeshImageProcessor.from_pretrained(str(tmp_path))
     assert isinstance(proc, sc.SDFMeshProcessor) and proc.config["resolution"] == 64
 
 

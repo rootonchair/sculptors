@@ -10,12 +10,12 @@ import torch
 import torch.nn.functional as F
 
 from .configuration_utils import register_to_config
-from .processing_utils import BatchFeature, ProcessorMixin
+from .processing_utils import BatchFeature, BaseProcessor
 
 ImageInput = Union[PIL.Image.Image, np.ndarray, torch.Tensor]
 
 
-class ImageProcessor(ProcessorMixin):
+class ImageProcessor(BaseProcessor):
     """
     Turns raw images into the tensors an image-conditioned model was trained on. It holds a config and no
     weights.

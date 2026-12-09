@@ -27,7 +27,7 @@ classDiagram
         step()
         scale_noise()
     }
-    class ProcessorMixin {
+    class BaseProcessor {
         preprocessor_config.json
         \_\_call\_\_()
         preprocess()
@@ -41,13 +41,13 @@ classDiagram
         enable_model_cpu_offload()
     }
     ConfigMixin <|-- ModelMixin
-    ConfigMixin <|-- ProcessorMixin
+    ConfigMixin <|-- BaseProcessor
     ConfigMixin <|-- Pipeline
     ConfigMixin <|-- FlowMatchEulerScheduler
     SchedulerMixin <|-- FlowMatchEulerScheduler
     Pipeline o-- ModelMixin : models
     Pipeline o-- SchedulerMixin : scheduler
-    Pipeline o-- ProcessorMixin : processor
+    Pipeline o-- BaseProcessor : processor
 ```
 
 `ModelMixin` is also a `torch.nn.Module`. `SchedulerMixin` defines the interface only; a scheduler lists `ConfigMixin` next to it, as in 🤗 Diffusers: `class FlowMatchEulerScheduler(SchedulerMixin, ConfigMixin)`.
@@ -120,8 +120,8 @@ classDiagram
     SchedulerMixin <|-- FlowMatchEulerScheduler
     ConfigMixin <|-- FlowMatchEulerScheduler
     FlowMatchEulerScheduler <|-- FlowMatchHeunScheduler
-    ProcessorMixin <|-- ImageProcessor
-    ProcessorMixin <|-- MeshProcessor
+    BaseProcessor <|-- ImageProcessor
+    BaseProcessor <|-- MeshProcessor
     ImageProcessor <|-- TripoSGImageProcessor
     ImageProcessor <|-- Trellis2ImageProcessor
     Trellis2ImageProcessor <|-- Pixal3DImageProcessor
@@ -145,7 +145,7 @@ classDiagram
     class FlexiCubesMeshProcessor {
         postprocess(): FlexiCubes to mesh, simplify, unwrap, bake
     }
-    ProcessorMixin <|-- MeshProcessor
+    BaseProcessor <|-- MeshProcessor
     MeshProcessor <|-- SDFMeshProcessor
     MeshProcessor <|-- DualGridMeshProcessor
     MeshProcessor <|-- FlexiCubesMeshProcessor

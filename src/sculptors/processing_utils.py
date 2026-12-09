@@ -44,12 +44,12 @@ class BatchFeature(dict):
         return BatchFeature({k: v.to(*args, **kwargs) if hasattr(v, "to") and not isinstance(v, (list, str)) else v for k, v in self.items()})
 
 
-class ProcessorMixin(ConfigMixin):
+class BaseProcessor(ConfigMixin):
     """
     Base class of every processor, as `BaseImageProcessor` is in 🤗 Transformers.
 
     A processor turns raw inputs into the tensors a model was trained on. It holds a config and no weights, saved
-    as `preprocessor_config.json`. A subclass implements [`~ProcessorMixin.preprocess`], which takes one input or
+    as `preprocessor_config.json`. A subclass implements [`~BaseProcessor.preprocess`], which takes one input or
     a list and returns a [`BatchFeature`]; calling the processor calls it.
 
     Class attributes:
@@ -61,7 +61,7 @@ class ProcessorMixin(ConfigMixin):
     ```py
     >>> import sculptors as sc
 
-    >>> processor = sc.AutoProcessor.from_pretrained(folder)
+    >>> processor = sc.AutoMeshImageProcessor.from_pretrained(folder)
     >>> inputs = processor(images=image)  # the same as processor.preprocess(images=image)
     >>> inputs.pixel_values.shape
     ```
@@ -71,7 +71,7 @@ class ProcessorMixin(ConfigMixin):
 
     def __call__(self, *args, **kwargs) -> BatchFeature:
         """
-        Process one input or a batch: [`~ProcessorMixin.preprocess`].
+        Process one input or a batch: [`~BaseProcessor.preprocess`].
 
         Args:
             args, kwargs:
@@ -104,14 +104,14 @@ class ProcessorMixin(ConfigMixin):
             raise ValueError("only return_tensors='pt' is supported")
 
 
-class AutoProcessor:
+class AutoMeshImageProcessor:
     """
     Loads the processor a repository declares, whatever its class.
 
     Examples:
 
     ```py
-    >>> processor = sc.AutoProcessor.from_pretrained(folder)
+    >>> processor = sc.AutoMeshImageProcessor.from_pretrained(folder)
     ```
     """
 
@@ -135,13 +135,13 @@ class AutoProcessor:
 
         Raises:
             `FileNotFoundError`: If no `preprocessor_config.json` is found.
-            `ValueError`: If the config names a class sculptors does not have.
+            `ValueError`: If the config names a class that is not a sculptors processor.
         """
 
         import sculptors
 
         hub_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in HUB_KWARGS}
-        name = ProcessorMixin.config_name
+        name = BaseProcessor.config_name
         root = resolve_repo(pretrained_model_name_or_path, allow_patterns=[name, f"*/{name}"], **hub_kwargs)
         candidates = [subfolder] if subfolder is not None else ["", "image_processor"]
         for sub in candidates:
@@ -150,7 +150,7 @@ class AutoProcessor:
                 with open(path) as f:
                     config = json.load(f)
                 cls = getattr(sculptors, config["_class_name"], None)
-                if cls is None:
-                    raise ValueError(f"unknown processor class {config['_class_name']!r}")
+                if not (isinstance(cls, type) and issubclass(cls, BaseProcessor)):
+                    raise ValueError(f"{config['_class_name']!r} is not a sculptors processor class")
                 return cls.from_config(config, **kwargs)
         raise FileNotFoundError(f"no {name} found in {str(pretrained_model_name_or_path)!r}")

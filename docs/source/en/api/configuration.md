@@ -6,7 +6,7 @@ Models, schedulers and processors are all built from the arguments of their `__i
 |---|---|---|
 | Models | [`ModelMixin`], [`ConfigMixin`] | `config.json`, next to `model.safetensors` |
 | Schedulers | [`SchedulerMixin`], [`ConfigMixin`] | `scheduler_config.json` |
-| Processors | [`ProcessorMixin`], [`ConfigMixin`] | `preprocessor_config.json` |
+| Processors | [`BaseProcessor`], [`ConfigMixin`] | `preprocessor_config.json` |
 | Pipelines | [`Pipeline`], [`ConfigMixin`] | `sculptors_index.json`, which names the components |
 
 A class records its config by decorating `__init__` with [`register_to_config`], as in 🤗 Diffusers:

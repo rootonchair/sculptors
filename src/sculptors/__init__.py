@@ -73,7 +73,7 @@ from .pipelines import (
 )
 from .image_processor import ImageProcessor
 from .mesh_processor import DualGridMeshProcessor, FlexiCubesMeshProcessor, MeshProcessor, SDFMeshProcessor
-from .processing_utils import AutoProcessor, BatchFeature, ProcessorMixin
+from .processing_utils import AutoMeshImageProcessor, BatchFeature, BaseProcessor
 from .schedulers import FlowMatchConsistencyScheduler, FlowMatchEulerScheduler, FlowMatchHeunScheduler, SchedulerMixin, SchedulerOutput, classifier_free_guidance
 from .sparse import get_backend, set_backend
 from .utils import export_to_glb, export_to_obj, export_to_ply, load_image, load_mesh, logging, randn_tensor

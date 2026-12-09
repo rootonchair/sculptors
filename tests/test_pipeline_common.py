@@ -143,14 +143,14 @@ def test_every_model_and_processor_round_trips(case, tmp_path):
             comp.set_timesteps(4)
             loaded.set_timesteps(4)
             assert torch.equal(loaded.timesteps, comp.timesteps) and torch.equal(loaded.sigmas, comp.sigmas), (name, comp_name)
-        elif isinstance(comp, sc.ProcessorMixin):
+        elif isinstance(comp, sc.BaseProcessor):
             comp.save_pretrained(str(folder))
-            loaded = sc.AutoProcessor.from_pretrained(str(folder))
+            loaded = sc.AutoMeshImageProcessor.from_pretrained(str(folder))
             assert type(loaded) is type(comp) and dict(loaded.config) == dict(comp.config), (name, comp_name)
     mesh_processor = getattr(pipe, "mesh_processor", None)
-    if isinstance(mesh_processor, sc.ProcessorMixin):
+    if isinstance(mesh_processor, sc.BaseProcessor):
         mesh_processor.save_pretrained(str(tmp_path / "mesh_processor"))
-        loaded = sc.AutoProcessor.from_pretrained(str(tmp_path / "mesh_processor"))
+        loaded = sc.AutoMeshImageProcessor.from_pretrained(str(tmp_path / "mesh_processor"))
         assert type(loaded) is type(mesh_processor) and dict(loaded.config) == dict(mesh_processor.config), name
 
 
