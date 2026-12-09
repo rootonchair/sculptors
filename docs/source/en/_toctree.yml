@@ -60,6 +60,8 @@
       title: TRELLIS
     - local: api/pipelines/triflow
       title: TriFlow
+    - local: api/pipelines/hunyuan3d
+      title: Hunyuan3D
     title: Pipelines
   - sections:
     - local: api/models/overview

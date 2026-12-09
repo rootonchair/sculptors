@@ -5,7 +5,10 @@ on this machine. Each stage is fed the original's output of the stage before; th
 precision (float16). The full sampling runs on one input and its first steps on all; meshes are compared as surfaces
 on two inputs (``SCULPTORS_HUNYUAN3D_PARITY_FULL=1``: all of them).
 
-Tolerances: provisional until the first CUDA run; set them to its measurements with margin.
+Measured on 5 inputs on an RTX PRO 6000 in float16: the image tokens, one transformer call, the first steps, the
+whole sampling and the VAE field equal the original's to the bit (the field: 4e-6 on one input). Preprocessing is
+exact with OpenCV installed and up to 2% off without it (PyTorch's resizes). Meshes from our extraction lie on the
+original's surface. The suite runs in under 4 minutes.
 """
 
 import json
@@ -24,7 +27,7 @@ REFERENCE = os.path.expanduser(os.environ.get("SCULPTORS_HUNYUAN3D_REFERENCE", "
 FULL = os.environ.get("SCULPTORS_HUNYUAN3D_PARITY_FULL") == "1"
 CASES = range(5)
 FULL_SAMPLING_CASES, MESH_CASES = (0,), (0, 1)
-TOL = dict(image=0.02, tokens=1e-2, call=1e-2, early=1e-2, final=5e-2, logits=1e-2, surface=0.01)
+TOL = dict(image=0.025, tokens=1e-6, call=1e-6, early=1e-6, final=1e-6, logits=1e-4, surface=0.01)
 
 
 def rel(a, b) -> float:
@@ -58,7 +61,7 @@ def case(request, meta):
 
 
 def test_preprocessing(pipe, case):
-    """Without OpenCV the resizes are PyTorch's: compared loosely; the later stages start from the original's."""
+    """Exact with OpenCV; without it the resizes are PyTorch's and the bound is that difference (2% measured)."""
     import PIL.Image
 
     _, info, ref = case

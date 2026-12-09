@@ -134,6 +134,15 @@ crop = pipe.image_processor.prepare(image)   # a PIL image: the object on black
 
 [[autodoc]] TrellisMeshProcessor
 
+## Hunyuan3DImageProcessor
+
+[[autodoc]] Hunyuan3DImageProcessor
+    - encoder_input
+
+## Hunyuan3DMeshProcessor
+
+[[autodoc]] Hunyuan3DMeshProcessor
+
 ## TriFlowMeshProcessor
 
 [[autodoc]] TriFlowMeshProcessor
