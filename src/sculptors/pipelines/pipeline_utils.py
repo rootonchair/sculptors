@@ -320,8 +320,17 @@ class Pipeline(ConfigMixin):
             if name in external and not (isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module)):
                 raise ValueError(f"{name}: only models can be loaded from another repo")
             if library != "sculptors":  # transformers / diffusers models load from their own folder
-                # The dtype is applied after loading: the keyword for it differs between transformers versions.
+                # "auto": the precision the index records for the components that have no config of ours
+                target = index.get("_dtype") if dtype == "auto" else dtype
                 extra = {"variant": variant} if variant is not None else {}
+                if library == "transformers" and target is not None and isinstance(comp_cls, type) and issubclass(comp_cls, torch.nn.Module):
+                    # Loaded in the dtype, as `from_pretrained(dtype=...)` does in the originals: buffers that
+                    # transformers keeps in float32 (rotary frequencies) stay so, where a cast afterwards would
+                    # round them. The keyword is `torch_dtype` before transformers 4.56.
+                    import transformers
+
+                    key = "dtype" if tuple(int(v) for v in transformers.__version__.split(".")[:2]) >= (4, 56) else "torch_dtype"
+                    extra[key] = getattr(torch, target) if isinstance(target, str) else target
                 if name in external:  # weights only: a repo named by downloaded data must not be unpickled
                     components[name] = comp_cls.from_pretrained(external[name], use_safetensors=True, **other_repo, **extra)
                 else:
@@ -329,9 +338,7 @@ class Pipeline(ConfigMixin):
                 if not isinstance(components[name], torch.nn.Module):  # a tokenizer: nothing to cast
                     continue
                 components[name].eval()
-                # "auto": the precision the index records for the components that have no config of ours
-                target = index.get("_dtype") if dtype == "auto" else dtype
-                if target is not None:
+                if target is not None and not ({"dtype", "torch_dtype"} & set(extra)):  # not loaded in it: cast
                     components[name] = components[name].to(getattr(torch, target) if isinstance(target, str) else target)
             elif name in external:
                 components[name] = comp_cls.from_pretrained(external[name], dtype=dtype, variant=variant, **other_repo)
