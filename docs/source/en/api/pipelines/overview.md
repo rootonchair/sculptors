@@ -16,6 +16,7 @@ Each pipeline also belongs to a task through one of the task classes below. A ta
 | [`Pixal3DPipeline`](pixal3d) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
 | [`TrellisTextTo3DPipeline`](trellis) | `text-to-3d` | `structure`, `latent` | `"mesh"`, `"raw"`, `"latent"` | a list of prompts, one after another |
 | [`Hunyuan3DPipeline`](hunyuan3d) | `image-to-3d` | `shape` | `"mesh"`, `"sdf"`, `"latent"` | one batch |
+| [`IdolPipeline`](idol) | `image-to-3dgs` | `sampling` | `"gaussians"`, `"latent"` | one batch |
 | [`TriFlowPipeline`](triflow) | `mesh-to-mesh` | `field` | `"mesh"`, `"field"`, `"latent"` | a list of meshes, one after another |
 
 For task-oriented guides, start with the [Quickstart](../../quicktour) or [Image-to-3D](../../using/image_to_3d).
@@ -44,6 +45,11 @@ There is one class per task, and its `__call__` defines the call of the task: th
 ### ImageTo3DPipeline
 
 [[autodoc]] ImageTo3DPipeline
+    - __call__
+
+### ImageTo3DGSPipeline
+
+[[autodoc]] ImageTo3DGSPipeline
     - __call__
 
 ### TextTo3DPipeline

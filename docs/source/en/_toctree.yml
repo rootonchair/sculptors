@@ -62,6 +62,8 @@
       title: TriFlow
     - local: api/pipelines/hunyuan3d
       title: Hunyuan3D
+    - local: api/pipelines/idol
+      title: IDOL
     title: Pipelines
   - sections:
     - local: api/models/overview
@@ -94,6 +96,8 @@
       title: Processors
     - local: api/mesh
       title: Mesh and Material
+    - local: api/gaussians
+      title: Gaussians
     - local: api/outputs
       title: Outputs
     - local: api/configuration

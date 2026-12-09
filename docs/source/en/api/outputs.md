@@ -16,6 +16,7 @@ The name of a field never depends on `output_type`. The argument selects how far
 | Task | Output class | Fields |
 |---|---|---|
 | `image-to-3d` | [`ImageTo3DOutput`] | `meshes`, `latents` |
+| `image-to-3dgs` | [`ImageTo3DGSOutput`] | `gaussians`, `latents` |
 | `text-to-3d` | [`TextTo3DOutput`] | `meshes`, `latents` |
 | `mesh-to-mesh`, `mesh-texturing` | [`MeshOutput`] | `meshes`, `reports` |
 
@@ -27,6 +28,7 @@ A model with an intermediate result of its own subclasses the task's output and 
 | [`~pipelines.trellis2.pipeline_trellis2.Trellis2Output`] | `raw_meshes`, `voxel_coords`, `voxel_attrs`, `resolutions` | `output_type="raw"` |
 | [`~pipelines.pixal3d.pipeline_pixal3d.Pixal3DOutput`] | the same fields as `Trellis2Output` | `output_type="raw"` |
 | [`~pipelines.trellis.pipeline_trellis_text_to_3d.TrellisOutput`] | `raw_meshes` | `output_type="raw"` |
+| [`~pipelines.idol.pipeline_idol.IdolOutput`] | `cameras`, the predicted view of each image | every `output_type` |
 
 See [Outputs and export](../using/outputs_and_export) for how to use each.
 
@@ -38,6 +40,10 @@ See [Outputs and export](../using/outputs_and_export) for how to use each.
 ## ImageTo3DOutput
 
 [[autodoc]] ImageTo3DOutput
+
+## ImageTo3DGSOutput
+
+[[autodoc]] ImageTo3DGSOutput
 
 ## TextTo3DOutput
 

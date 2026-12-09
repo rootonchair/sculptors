@@ -11,6 +11,10 @@ All models inherit from [`ModelMixin`] and [`ConfigMixin`]. [`ModelMixin`] loads
 | [`Trellis2FlowTransformer`](trellis2_flow_transformer) | TRELLIS.2, Pixal3D | Flow transformer over voxel tokens; one class for every stage |
 | [`Trellis2StructureDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | Structure latent to occupancy |
 | [`Trellis2SparseDecoder`](trellis2_decoders) | TRELLIS.2, Pixal3D | A latent on voxels to a flexible dual grid, or to PBR attributes |
+| `IdolTransformer` | IDOL | Flow transformer over latent, image and camera tokens, with rotary positions predicted per layer |
+| `IdolOctreeDecoder` | IDOL | A latent to anchor points, by the split probabilities of octree cells |
+| `IdolGaussianDecoder` | IDOL | Anchor points to 3D Gaussians |
+| `AutoencoderKLFlux2Encoder` | IDOL | The FLUX.2 VAE's encoder: images to normalised, patchified latents |
 | [`TrellisStructureFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a dense latent grid |
 | [`TrellisLatentFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a latent on voxels, between pooling convolution blocks |
 | [`TrellisMeshDecoder`](trellis_mesh_decoder) | TRELLIS | A latent on voxels to FlexiCubes features on a four times finer grid |

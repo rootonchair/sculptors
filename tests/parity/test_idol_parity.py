@@ -8,7 +8,13 @@ The original compiles its transformer on CUDA; compiled kernels round differentl
 hold both: the transformer and the sampling are compared to the bit with the original's eager model under the
 compiled run's settings, and within the original's own spread with the compiled run.
 
-Tolerances: provisional until the first CUDA run; set them to its measurements with margin.
+Measured on 5 inputs on an RTX PRO 6000: the DINOv3 and VAE tokens (the posterior drawn with a CUDA generator), one
+transformer call, the first steps and the whole sampling, the octree logits, the anchors (the same random state),
+the Gaussian decoder and the activations equal the original's eager model to the bit. Against the compiled run:
+3.6e-3 for one call, 8e-5 after 3 steps, 1.6e-2 at the end, which is where the original's own eager model lies
+(1.6e-2; off CUDA it lies at 8.7e-3). BiRefNet in float16 rounds differently from torchvision's deformable
+convolution: 0.2% of the mask pixels differ by more than one level; given the original's mask the preprocessed image
+is the original's. The suite runs in 40 seconds.
 """
 
 import json
@@ -28,7 +34,7 @@ EXTRA_IMAGE = os.environ.get("SCULPTORS_IDOL_EXTRA_IMAGE")  # the RGBA image of 
 FULL = os.environ.get("SCULPTORS_IDOL_PARITY_FULL") == "1"
 CASES = range(5)
 FULL_SAMPLING_CASES = (0,)
-TOL = dict(mask_pixels=1e-3, exact=1e-6, call_compiled=1e-2, early_compiled=2e-2, final_compiled=0.1)
+TOL = dict(mask_pixels=5e-3, exact=1e-6, call_compiled=5e-3, early_compiled=2e-4, final_compiled=3e-2)
 
 
 def rel(a, b) -> float:

@@ -139,6 +139,11 @@ crop = pipe.image_processor.prepare(image)   # a PIL image: the object on black
 [[autodoc]] Hunyuan3DImageProcessor
     - encoder_input
 
+## IdolImageProcessor
+
+[[autodoc]] IdolImageProcessor
+    - resize
+
 ## Hunyuan3DMeshProcessor
 
 [[autodoc]] Hunyuan3DMeshProcessor

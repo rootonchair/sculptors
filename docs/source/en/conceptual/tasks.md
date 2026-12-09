@@ -7,11 +7,12 @@ Every pipeline belongs to a task. A task fixes three things: what goes in, what 
 | Task | Class | In | Out |
 |---|---|---|---|
 | `image-to-3d` | [`ImageTo3DPipeline`] | one or several images | one finished mesh per image |
+| `image-to-3dgs` | [`ImageTo3DGSPipeline`] | one or several images | one set of 3D [`Gaussians`] per image |
 | `text-to-3d` | [`TextTo3DPipeline`] | one or several prompts | one finished mesh per prompt |
 | `mesh-to-mesh` | [`MeshToMeshPipeline`] | one or several meshes | one mesh per input, with other faces |
 | `mesh-texturing` | [`MeshTexturingPipeline`] | meshes and reference images | the same meshes with a material |
 
-`image-to-3d` and `text-to-3d` have supported models today; [`TrellisTextTo3DPipeline`] is the one `text-to-3d` pipeline. `mesh-to-mesh` and `mesh-texturing` are exercised by dummy pipelines in the test suite. Reducing a mesh without a learned model is not a task but post-processing: see `sculptors.geom.decimate` and [Working with meshes](../using/mesh_processing).
+`image-to-3d`, `image-to-3dgs` ([`IdolPipeline`]) and `text-to-3d` have supported models today; [`TrellisTextTo3DPipeline`] is the one `text-to-3d` pipeline. `mesh-to-mesh` and `mesh-texturing` are exercised by dummy pipelines in the test suite. Reducing a mesh without a learned model is not a task but post-processing: see `sculptors.geom.decimate` and [Working with meshes](../using/mesh_processing).
 
 Each task class defines the call of its task in its `__call__`: the inputs, the shared arguments with their defaults, and the output. It holds no logic. A pipeline subclasses the class of its task and overrides `__call__` with its own, and the contract test compares the two signatures. `pipe.task` tells a tool what a pipeline does:
 
@@ -29,6 +30,9 @@ The inputs of the task come first and may be passed by position. Everything else
 # image-to-3d
 pipe(image, *, output_type="mesh", face_count=None, return_dict=True, ...) -> ImageTo3DOutput
 
+# image-to-3dgs
+pipe(image, *, output_type="gaussians", num_gaussians=None, return_dict=True, ...) -> ImageTo3DGSOutput
+
 # text-to-3d
 pipe(prompt, *, output_type="mesh", face_count=None, return_dict=True, ...) -> TextTo3DOutput
 
@@ -43,9 +47,10 @@ pipe(mesh, image, *, output_type="mesh", texture_size=..., return_dict=True, ...
 |---|---|
 | `image` | A PIL image, an array, a tensor, or a list of them. A list returns one result per image, in order |
 | `mesh` | A [`Mesh`] or a list of them |
-| `output_type` | Defaults to `"mesh"`. The accepted values are in `pipe.output_types`; any other raises |
+| `output_type` | Defaults to the task's result: `"mesh"`, or `"gaussians"` for `image-to-3dgs`. The accepted values are in `pipe.output_types`; any other raises |
+| `num_gaussians` | `image-to-3dgs` only. Defaults to `None`, which means the model's own default |
 | `face_count` | Defaults to `None`, which means the model's own default |
-| `return_dict` | Defaults to `True`. `False` returns the output's fields as a tuple, `meshes` first |
+| `return_dict` | Defaults to `True`. `False` returns the output's fields as a tuple, the result (`meshes` or `gaussians`) first |
 
 There is no `seed` argument on any pipeline.
 
