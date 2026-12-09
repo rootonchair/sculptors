@@ -137,12 +137,15 @@ class Hunyuan3DImageProcessor(ImageProcessor):
             `torch.Tensor` of shape `(batch_size, 3, encoder_size, encoder_size)`.
         """
         cfg = self.config
-        x = pixel_values.to(dtype)
+        # The original casts to the encoder's dtype first; torchvision then resizes half-precision tensors in float32
+        # and casts the result back.
+        x = pixel_values.to(dtype).float()
         n = cfg["encoder_size"]
         try:
             x = F.interpolate(x, size=(n, n), mode="bilinear", align_corners=False, antialias=True)
         except (RuntimeError, NotImplementedError):  # no antialiased kernel on this device: the same when enlarging
             x = F.interpolate(x, size=(n, n), mode="bilinear", align_corners=False)
+        x = x.to(dtype)
         top = (x.shape[-1] - n) // 2
         x = x[..., top:top + n, top:top + n]
         mean = torch.tensor(cfg["image_mean"], dtype=dtype, device=x.device).view(1, 3, 1, 1)
