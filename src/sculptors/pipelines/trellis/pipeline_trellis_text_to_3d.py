@@ -132,6 +132,8 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         exact = is_stock_euler(self.scheduler)  # its shift is given per stage, so any configured shift goes
         strength = guidance_scale - 1  # the original's "cfg_strength"
         for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
+            if self.interrupt:  # set by a callback: stop sampling
+                break
             sigma = sigmas[i]
             if exact:
                 t = torch.tensor([self.scheduler.config["timestep_scale"] * sigma], device=device, dtype=torch.float32)[0]
@@ -340,6 +342,7 @@ class TrellisTextTo3DPipeline(TextTo3DPipeline):
         >>> sc.export_to_glb(mesh, "chair.glb")
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = per_stage(num_inference_steps, self.stages, "num_inference_steps")

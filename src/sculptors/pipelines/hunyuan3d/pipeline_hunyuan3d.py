@@ -207,6 +207,7 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         >>> sc.export_to_glb(mesh, "object.glb")
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("shape", 50)
@@ -239,6 +240,8 @@ class Hunyuan3DPipeline(ImageTo3DPipeline):
         scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 x = torch.cat([latents] * 2) if guided else latents
                 if exact:  # the original: level * 1000 in float32, cast to the latents' dtype, then / 1000
                     level = torch.full((x.shape[0],), float(levels[i] * 1000), dtype=torch.float32, device=device)

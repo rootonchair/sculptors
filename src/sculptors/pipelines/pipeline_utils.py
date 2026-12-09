@@ -142,6 +142,7 @@ class Pipeline(ConfigMixin):
         self._provenance: Dict[str, Any] = {}
         self._released_dtype: Optional[str] = None  # the index's "_dtype": what dtype="auto" casts the image encoder to
         self._progress_bar_config: Dict[str, Any] = {}
+        self._interrupt = False
         self.register_to_config()  # filled by register_modules
 
     @classmethod
@@ -215,6 +216,16 @@ class Pipeline(ConfigMixin):
             raise ValueError("progress_bar needs an iterable or a total")
         config = {"desc": desc, **self._progress_bar_config}
         return logging.tqdm(iterable, total=total, **config) if iterable is not None else logging.tqdm(total=total, **config)
+
+    @property
+    def interrupt(self) -> bool:
+        """
+        `bool`: Whether the running call was asked to stop. Set `pipe._interrupt = True` in a callback, as in 🤗
+        Diffusers: the sampling stops after the current step, later samplings are skipped, and the call finishes
+        with the latents it has (with `output_type="latent"`, the latents at that step). Every call starts with it
+        cleared.
+        """
+        return self._interrupt
 
     def set_progress_bar_config(self, **kwargs) -> None:
         """

@@ -236,6 +236,8 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         sigmas = (shift * sigmas / (1 + (shift - 1) * sigmas)).tolist()
         exact = is_stock_euler(self.scheduler)  # its shift is given per stage, so any configured shift goes
         for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
+            if self.interrupt:  # set by a callback: stop sampling
+                break
             sigma = sigmas[i]
             if exact:
                 t = torch.tensor([self.scheduler.config["timestep_scale"] * sigma], device=latents.device, dtype=torch.float32)[0]
@@ -627,6 +629,7 @@ class Trellis2Pipeline(ImageTo3DPipeline):
         >>> sc.export_to_glb(mesh, "object.glb")
         ```
         """
+        self._interrupt = False
         if pipeline_type not in ("512", "1024", "1024_cascade", "1536_cascade"):
             raise ValueError(f"unknown pipeline_type {pipeline_type!r}")
         structure, shape, tex = self._stage_arguments(pipeline_type, output_type, num_inference_steps, guidance_scale, latents,

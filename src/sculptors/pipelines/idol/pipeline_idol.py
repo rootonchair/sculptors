@@ -277,6 +277,7 @@ class IdolPipeline(ImageTo3DGSPipeline):
         >>> out.cameras[0]  # the predicted view of the input
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         if isinstance(latents, dict):
@@ -320,6 +321,8 @@ class IdolPipeline(ImageTo3DGSPipeline):
                 torch.backends.cuda.matmul.allow_tf32 = True
                 stack.callback(setattr, torch.backends.cuda.matmul, "allow_tf32", tf32)
             for i, t in enumerate(self.progress_bar(timesteps, desc="sampling")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 n = 2 if guided else 1
                 if exact:
                     timestep = torch.tensor([1000 * times[i]] * (n * batch), device=device, dtype=torch.float32)

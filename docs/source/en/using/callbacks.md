@@ -86,3 +86,18 @@ The returned tensor must keep the shape, the device and the dtype of the one rec
 ## Callbacks on the stage methods
 
 The stage methods of [`Trellis2Pipeline`] take the same argument, and call it with the name of their stage. See [Running a pipeline stage by stage](stage_by_stage).
+
+## Stop a run early
+
+A callback can stop the call, as in 🤗 Diffusers: set `pipe._interrupt = True`. The sampling stops after the current step, the samplings of later stages are skipped, and the call finishes with the latents it has. Every call starts with the flag cleared; `pipe.interrupt` reads it.
+
+```py
+def stop_after(step_limit):
+    def callback(pipe, stage, step, timestep, callback_kwargs):
+        if step + 1 >= step_limit:
+            pipe._interrupt = True
+        return callback_kwargs
+    return callback
+
+latents = pipe(image=image, output_type="latent", callback_on_step_end=stop_after(10)).latents
+```

@@ -102,6 +102,8 @@ class _SparseFlowBase(Pipeline):
         uncond = torch.zeros_like(cond)
         with self.on_device(model):
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc=stage)):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 v = model(latents, t, cond, return_dict=False)[0]
                 if guidance_scale != 1.0:
                     v_uncond = model(latents, t, uncond, return_dict=False)[0]
@@ -155,6 +157,7 @@ class SparseFlowShapePipeline(_SparseFlowBase, ImageTo3DPipeline):
             face_count: simplify each mesh to this many triangles.
             callback_on_step_end: ``fn(pipe, stage, step, timestep, {"latents"})``; may return ``{"latents": ...}``.
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = {"structure": 25, "shape": 25, **per_stage(num_inference_steps, self.stages, "num_inference_steps")}
@@ -247,6 +250,7 @@ class SparseFlowTexturePipeline(_SparseFlowBase, MeshTexturingPipeline):
             texture_size: side of the baked maps in pixels.
             output_type: ``"mesh"`` or ``"latent"`` (per-voxel PBR latents as a SparseTensor).
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = {"texture": 25, **per_stage(num_inference_steps, self.stages, "num_inference_steps")}["texture"]

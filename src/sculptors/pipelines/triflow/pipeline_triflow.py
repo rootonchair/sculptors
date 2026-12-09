@@ -166,6 +166,8 @@ class TriFlowPipeline(MeshToMeshPipeline):
         exact = is_stock_euler(self.scheduler, shift=1.0)
         with self.on_device(flow) as model:
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="field")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 if exact:
                     t = torch.tensor([1000 * sigmas[i]], device=device, dtype=torch.float32)
                 with self._autocast():
@@ -253,6 +255,7 @@ class TriFlowPipeline(MeshToMeshPipeline):
         >>> sc.export_to_obj(mesh, "retopo.obj")
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         meshes = [mesh] if isinstance(mesh, Mesh) else list(mesh)

@@ -172,3 +172,20 @@ def test_torch_dtype_and_variant(tmp_path):
     assert loaded.transformer.dtype == torch.bfloat16
     with pytest.raises(TypeError, match="not both"):
         sc.Pipeline.from_pretrained(str(tmp_path / "pipe"), dtype=torch.float32, torch_dtype=torch.float16, variant="fp16")
+
+
+def test_interrupt_stops_the_call_after_the_step(case):
+    """A callback that sets `_interrupt` stops the sampling after that step and skips later samplings; the next call
+    runs in full."""
+    _, dummy, pipe = case
+    steps = []
+
+    def stop_after_first(p, stage, step, timestep, kwargs):
+        steps.append((stage, step))
+        p._interrupt = True
+
+    run(pipe, dummy.inputs(), callback_on_step_end=stop_after_first)
+    assert steps == [(pipe.stages[0], 0)] and pipe.interrupt
+    steps.clear()
+    run(pipe, dummy.inputs(), callback_on_step_end=lambda p, stage, step, t, kw: steps.append(stage))
+    assert len(steps) > 1 and not pipe.interrupt

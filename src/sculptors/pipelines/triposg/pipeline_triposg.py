@@ -240,6 +240,7 @@ class TripoSGPipeline(ImageTo3DPipeline):
         >>> sc.export_to_glb(mesh, "object.glb")
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         num_inference_steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("shape", 50)
@@ -258,6 +259,8 @@ class TripoSGPipeline(ImageTo3DPipeline):
         self.scheduler.set_timesteps(num_inference_steps, device=device)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(self.scheduler.timesteps, desc="shape")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 pred = model(torch.cat([latents] * 2) if guided else latents, t, cond, return_dict=False)[0]
                 if guided:
                     uncond, pred = pred.chunk(2)

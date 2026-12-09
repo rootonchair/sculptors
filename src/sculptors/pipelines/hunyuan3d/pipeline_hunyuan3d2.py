@@ -210,6 +210,7 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         >>> mesh = mv(views).meshes[0]  # Hunyuan3D2MVPipeline takes a dict of views
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("shape") or self.default_steps()
@@ -250,6 +251,8 @@ class Hunyuan3D2Pipeline(ImageTo3DPipeline):
         scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 x = torch.cat([latents] * 2) if guided else latents
                 if exact:
                     level = torch.full((x.shape[0],), model_times[i], dtype=torch.float32, device=device).to(latents.dtype) / 1000
@@ -483,6 +486,7 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         >>> mesh = mv(views).meshes[0]  # Hunyuan3D2MVPipeline takes a dict of views
         ```
         """
+        self._interrupt = False
         if output_type not in self.output_types:
             raise ValueError(f"unknown output_type {output_type!r}")
         steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("shape") or self.default_steps()
@@ -523,6 +527,8 @@ class Hunyuan3D2MVPipeline(ImageTo3DPipeline):
         scale = self.scheduler.config.get("timestep_scale", 1000)
         with self.on_device(self.transformer) as model:
             for i, t in enumerate(self.progress_bar(timesteps, desc="shape")):
+                if self.interrupt:  # set by a callback: stop sampling
+                    break
                 x = torch.cat([latents] * 2) if guided else latents
                 if exact:
                     level = torch.full((x.shape[0],), model_times[i], dtype=torch.float32, device=device).to(latents.dtype) / 1000
