@@ -1,0 +1,176 @@
+"""IDOL against fixtures written by the original code (tests/parity/make_idol_fixtures.py).
+
+Run with ``pytest -m parity`` on the GPU the fixtures were made on. Skipped when the fixtures or the weights are not
+on this machine. Each stage is fed the original's output of the stage before; the pipeline runs in the original's
+precisions. The full sampling runs on one input and its first steps on all.
+
+Tolerances: provisional until the first CUDA run; set them to its measurements with margin.
+"""
+
+import json
+import os
+
+import pytest
+import torch
+from safetensors.torch import load_file
+
+import sculptors as sc
+
+pytestmark = pytest.mark.parity
+FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_IDOL_PARITY_DIR", "~/.cache/sculptors/parity/idol"))
+PIPELINE = os.environ.get("SCULPTORS_IDOL_PIPELINE", "sculptors-community/IDOL")
+REFERENCE = os.path.expanduser(os.environ.get("SCULPTORS_IDOL_REFERENCE", "~/workspace/3d_refs/idol-sdk"))
+EXTRA_IMAGE = os.environ.get("SCULPTORS_IDOL_EXTRA_IMAGE")  # the RGBA image of the last case
+FULL = os.environ.get("SCULPTORS_IDOL_PARITY_FULL") == "1"
+CASES = range(5)
+FULL_SAMPLING_CASES = (0,)
+TOL = dict(mask_pixels=1e-3, tokens=1e-2, vae_mean=1e-2, vae_tokens=2e-2, call=2e-2, early=2e-2, final=0.1, camera=0.1,
+           octree=1e-2, features=1e-2, gaussians=1e-5)
+
+
+def rel(a, b) -> float:
+    a, b = torch.as_tensor(a).cpu().double(), torch.as_tensor(b).cpu().double()
+    return float((a - b).norm() / b.norm())
+
+
+@pytest.fixture(scope="module")
+def meta():
+    path = os.path.join(FIXTURES, "meta.json")
+    if not os.path.isfile(path):
+        pytest.skip(f"no fixtures in {FIXTURES}")
+    with open(path) as f:
+        return json.load(f)
+
+
+@pytest.fixture(scope="module")
+def pipe():
+    try:
+        pipe = sc.Pipeline.from_pretrained(PIPELINE)  # "auto": the original's precisions
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"IDOL weights not available: {e}")
+    pipe.set_progress_bar_config(disable=True)
+    return pipe.to("cuda" if torch.cuda.is_available() else "cpu")
+
+
+@pytest.fixture(scope="module", params=CASES)
+def case(request, meta):
+    if request.param >= len(meta):
+        pytest.skip("no such case in the fixtures")
+    return request.param, meta[request.param], load_file(os.path.join(FIXTURES, f"case_{request.param}.safetensors"))
+
+
+def _image(info):
+    import PIL.Image
+
+    path = os.path.join(REFERENCE, info["image"])
+    if not os.path.isfile(path) and EXTRA_IMAGE:
+        path = EXTRA_IMAGE
+    return PIL.Image.open(path)
+
+
+def _generator_after_noise(pipe, seed):
+    """A CUDA generator in the state the original's global one has after the posterior and the starting noise."""
+    g = torch.Generator("cuda").manual_seed(seed)
+    torch.randn((1, 32, 128, 128), generator=g, device="cuda", dtype=torch.bfloat16)
+    torch.randn((1, *pipe.transformer.latent_shape), generator=g, device="cuda")
+    torch.randn((1, 1, 5), generator=g, device="cuda")
+    return g
+
+
+def test_preprocessing(pipe, case):
+    """The mask from our BiRefNet, then the processor given the original's mask (exact: the same PIL steps)."""
+    import numpy as np
+    import PIL.Image
+
+    _, info, ref = case
+    image = _image(info)
+    resized = pipe.image_processor.resize(image)
+    mask = None
+    if info["has_mask"]:
+        ours = torch.from_numpy(np.array(pipe.remove_background(resized)))
+        assert (ours.int() - ref["mask"].int()).abs().gt(1).float().mean() < TOL["mask_pixels"]
+        mask = PIL.Image.fromarray(ref["mask"].numpy(), "L")
+    pixels = pipe.image_processor(images=[resized], masks=[mask]).pixel_values[0]
+    assert torch.equal((pixels * 255).round().to(torch.uint8), ref["pixels"])
+
+
+@torch.no_grad()
+def test_image_tokens(pipe, case):
+    _, info, ref = case
+    pixels = ref["pixels"].float().div(255.0)[None]
+    tokens, vae_tokens = pipe.encode_image(pixels, torch.Generator("cuda").manual_seed(info["seed"]))
+    assert rel(tokens, ref["dino_tokens"]) < TOL["tokens"]
+    mean = pipe.vae.encode(pixels.to(pipe.device, pipe.vae.dtype) * 2 - 1, sample=False).latents
+    assert rel(mean.float(), ref["vae_mean"].float()) < TOL["vae_mean"]
+    assert rel(vae_tokens, ref["vae_tokens"]) < TOL["vae_tokens"]
+
+
+@torch.no_grad()
+def test_transformer_call(pipe, case):
+    _, _, ref = case
+    dev = pipe.device
+    image_tokens = torch.cat([ref["dino_tokens"], torch.zeros_like(ref["dino_tokens"])]).to(dev)
+    vae_tokens = torch.cat([ref["vae_tokens"], torch.zeros_like(ref["vae_tokens"])]).to(dev)
+    x, cam = torch.cat([ref["noise"]] * 2).to(dev), torch.cat([ref["camera_noise"]] * 2).to(dev)
+    tf32 = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = True  # the sampling settings
+    try:
+        v, v_cam = pipe.transformer(x, cam, torch.full((2,), 600.0, device=dev), image_tokens, vae_tokens, return_dict=False)
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = tf32
+    assert rel(v, ref["velocity"]) < TOL["call"] and rel(v_cam, ref["camera_velocity"]) < TOL["call"]
+
+
+class _Enough(Exception):
+    pass
+
+
+def test_sampling(pipe, case, monkeypatch):
+    """From the original's image tokens and noise: the latents after 3 steps, and at the end on one input. The
+    original's own spread (eager against its default) is the scale of the final difference."""
+    index, info, ref = case
+    whole = FULL or index in FULL_SAMPLING_CASES
+    monkeypatch.setattr(pipe, "preprocess", lambda image, crop_margin=None: ref["pixels"].float().div(255.0)[None])
+    monkeypatch.setattr(pipe, "encode_image", lambda pixels, generator=None: (ref["dino_tokens"].to(pipe.device),
+                                                                               ref["vae_tokens"].to(pipe.device)))
+    early = {}
+
+    def grab(p, stage, i, t, kw):
+        if i == 2:
+            early["x"], early["cam"] = kw["latents"].clone(), kw["camera_latents"].clone()
+            if not whole:
+                raise _Enough
+
+    try:
+        out = pipe(None, num_inference_steps=info["steps"], latents=ref["noise"], camera_latents=ref["camera_noise"],
+                   output_type="latent", callback_on_step_end=grab)
+    except _Enough:
+        out = None
+    if "latents_early" in ref:
+        assert rel(early["x"], ref["latents_early"]) < TOL["early"]
+    if out is not None:
+        spread = rel(ref["latents_eager"], ref["latents"]) if "latents_eager" in ref else None
+        print(f"final {rel(out.latents, ref['latents']):.2e}, the original's own spread {spread}")
+        assert rel(out.latents, ref["latents"]) < TOL["final"]
+        assert rel(torch.tensor([out.cameras[0][k] for k in ("yaw", "pitch", "radius", "fov")]),
+                   torch.tensor([info["camera"][k] for k in ("yaw", "pitch", "radius", "fov")])) < TOL["camera"]
+
+
+@torch.no_grad()
+def test_decoders(pipe, case):
+    """The octree logits at fixed points, the anchors drawn with the original's random state, and the Gaussians of
+    the original's anchors."""
+    _, info, ref = case
+    dev = pipe.device
+    latents = ref["latents"].to(dev)
+    points = ref["octree_points"][None].to(dev)
+    logits = torch.cat([pipe.octree_decoder(points, torch.tensor([r], device=dev), latents).sample for r in (4, 256)])
+    assert rel(logits, ref["octree_logits"]) < TOL["octree"]
+    anchors = pipe.octree_decoder.sample(latents, info["num_gaussians"] // 32, 8, _generator_after_noise(pipe, info["seed"]))
+    print(f"anchors equal to the original's: {torch.equal(anchors.cpu(), ref['anchors'])}, "
+          f"mean distance {float((anchors.cpu() - ref['anchors']).norm(dim=-1).mean()):.2e}")
+    features = pipe.gaussian_decoder(ref["anchors"].to(dev), latents).sample
+    assert rel(features, ref["features"]) < TOL["features"]
+    g = pipe.gaussian_decoder.to_gaussians(ref["anchors"].to(dev), ref["features"].to(dev))[0]
+    for name in ("xyz", "features_dc", "scaling", "rotation", "opacity"):
+        assert rel(g[name].reshape(-1), ref[f"gaussian_{name}"].reshape(-1)) < TOL["gaussians"], name

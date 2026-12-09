@@ -18,7 +18,8 @@ from sculptors.pipelines.task import TASKS
 
 STEPS = dict(num_inference_steps=2)
 # The class of each task defines its call; every pipeline of the task is checked against it.
-TASK_CLASSES = {cls.task: cls for cls in (sc.ImageTo3DPipeline, sc.TextTo3DPipeline, sc.MeshToMeshPipeline, sc.MeshTexturingPipeline)}
+TASK_CLASSES = {cls.task: cls for cls in (sc.ImageTo3DPipeline, sc.ImageTo3DGSPipeline, sc.TextTo3DPipeline, sc.MeshToMeshPipeline,
+                                           sc.MeshTexturingPipeline)}
 PIPELINES = sorted({cls for module in (sc, st) for cls in vars(module).values()
                     if isinstance(cls, type) and issubclass(cls, Pipeline) and cls.task is not None
                     and "__call__" in vars(cls) and cls not in TASK_CLASSES.values()},
@@ -47,7 +48,7 @@ def test_every_task_has_a_class_that_defines_its_call():
 
 def test_every_model_pipeline_is_covered():
     names = {cls.__name__ for cls in PIPELINES}
-    assert {"TripoSGPipeline", "Trellis2Pipeline", "Pixal3DPipeline", "RemeshPipeline",
+    assert {"TripoSGPipeline", "Trellis2Pipeline", "Pixal3DPipeline", "RemeshPipeline", "IdolPipeline",
             "SparseFlowPipeline", "SparseFlowShapePipeline", "SparseFlowTexturePipeline"} <= names
     for cls in vars(sc).values():  # every exported pipeline belongs to a task
         if isinstance(cls, type) and issubclass(cls, Pipeline) and "__call__" in vars(cls):
@@ -68,13 +69,16 @@ def test_signature_follows_the_task(cls):
             assert params[name].default == default, name
     assert params["return_dict"].default is True
     assert "seed" not in params, "randomness comes from generator only"
-    assert "mesh" in cls.output_types
+    primary = TASK_CLASSES[cls.task].output_types[0]  # what the task returns: "mesh", or "gaussians" for image-to-3dgs
+    assert primary in cls.output_types
     if "output_type" in params:
-        assert params["output_type"].default == "mesh"
+        assert params["output_type"].default == primary
     if cls.task in ("image-to-3d", "mesh-to-mesh"):
         assert params["face_count"].default is None, "None means the model's own default"
-    if cls.task == "image-to-3d":
+    if cls.task in ("image-to-3d", "image-to-3dgs"):
         assert "output_type" in params
+    if cls.task == "image-to-3dgs":
+        assert params["num_gaussians"].default is None, "None means the model's own default"
 
     # A group of arguments is present whole or not at all, under the same names everywhere.
     denoising = [name in params for name in DENOISING_ARGUMENTS]

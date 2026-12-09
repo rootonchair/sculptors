@@ -12,13 +12,14 @@ import PIL.ImageOps
 from ..utils.loading import _read_bytes, load_mesh
 from .pipeline_utils import Pipeline
 
-# task -> (default model repo or None, input kind). "image-to-3d" is a Hub task tag; the mesh tasks are
-# sculptors' own names.
+# task -> default model repo or None, input kind, output field. "image-to-3d" is a Hub task tag; the mesh tasks
+# and "image-to-3dgs" (3D Gaussians) are sculptors' own names.
 TASKS = {
-    "image-to-3d": {"default": None, "input": "image"},
-    "text-to-3d": {"default": None, "input": "text"},
-    "mesh-to-mesh": {"default": None, "input": "mesh"},
-    "mesh-texturing": {"default": None, "input": "mesh"},
+    "image-to-3d": {"default": None, "input": "image", "output": "meshes"},
+    "image-to-3dgs": {"default": None, "input": "image", "output": "gaussians"},
+    "text-to-3d": {"default": None, "input": "text", "output": "meshes"},
+    "mesh-to-mesh": {"default": None, "input": "mesh", "output": "meshes"},
+    "mesh-texturing": {"default": None, "input": "mesh", "output": "meshes"},
 }
 ALIASES = {"mesh-retopology": "mesh-to-mesh"}
 
@@ -59,7 +60,8 @@ class TaskPipeline:
                 Passed to the pipeline's `__call__`.
 
         Returns:
-            [`Mesh`] or `List[Mesh]`: The finished mesh, or a list of them when `inputs` is a list.
+            [`Mesh`] or [`Gaussians`], or a `list` of them when `inputs` is a list: the finished result of the task
+            for each input (Gaussians for `"image-to-3dgs"`, meshes otherwise).
         """
         many = isinstance(inputs, (list, tuple))
         items = list(inputs) if many else [inputs]
@@ -71,7 +73,8 @@ class TaskPipeline:
             if "image" in kwargs and isinstance(kwargs["image"], str):
                 kwargs["image"] = _open_image(kwargs["image"])
             out = self.pipe(mesh=[load_mesh(x) for x in items], **kwargs)
-        return out.meshes if many else out.meshes[0]
+        results = getattr(out, TASKS[self.task]["output"])
+        return results if many else results[0]
 
 
 def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device: Optional[str] = None,
@@ -81,7 +84,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
 
     Args:
         task (`str`):
-            `"image-to-3d"`, `"text-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
+            `"image-to-3d"`, `"image-to-3dgs"`, `"text-to-3d"`, `"mesh-to-mesh"` or `"mesh-texturing"`. `"mesh-retopology"` is accepted as an
             earlier name of `"mesh-to-mesh"`.
         model (`str` or [`Pipeline`], *optional*):
             A repository id, a local folder, or a loaded pipeline. It is required: no task has a default yet.
@@ -93,7 +96,7 @@ def pipeline(task: str, model: Optional[Union[str, Pipeline]] = None, *, device:
             Passed to [`Pipeline.from_pretrained`].
 
     Returns:
-        [`~pipelines.task.TaskPipeline`]: The pipeline, wrapped to take paths and return meshes directly.
+        [`~pipelines.task.TaskPipeline`]: The pipeline, wrapped to take paths and return its results (meshes or Gaussians) directly.
 
     Raises:
         `ValueError`: If the task is unknown, has no default model and none was given, or `model` is a pipeline

@@ -12,6 +12,7 @@ import numpy as np
 import PIL.Image
 import torch
 
+from .gaussians import Gaussians
 from .mesh import Material, Mesh
 
 
@@ -190,20 +191,48 @@ def export_to_obj(obj: Mesh, path: str) -> str:
     return path
 
 
-def export_to_ply(obj: Mesh, path: str) -> str:
+def _export_gaussians_to_ply(gaussians: Gaussians, path: str) -> str:
+    """The 3D Gaussian Splatting layout, in its y-down frame: what splat viewers read."""
+    g = gaussians.transform(((1, 0, 0), (0, -1, 0), (0, 0, -1))).to("cpu")  # y up -> y down: a half turn about x
+    eps = 1e-6  # a saturated opacity or a zero scale would be written as +-inf, which some viewers reject
+    opacity = g.opacity.clamp(eps, 1 - eps)
+    columns = {"x": g.xyz[:, 0], "y": g.xyz[:, 1], "z": g.xyz[:, 2],
+               "nx": torch.zeros(len(g)), "ny": torch.zeros(len(g)), "nz": torch.zeros(len(g)),
+               **{f"f_dc_{i}": g.features_dc[:, i] for i in range(3)},
+               "opacity": torch.log(opacity / (1 - opacity)),
+               **{f"scale_{i}": torch.log(g.scaling[:, i].clamp_min(eps)) for i in range(3)},
+               **{f"rot_{i}": g.rotation[:, i] for i in range(4)}}
+    rows = np.zeros(len(g), [(name, "<f4") for name in columns])
+    for name, values in columns.items():
+        rows[name] = values.numpy()
+    header = ["ply", "format binary_little_endian 1.0", f"element vertex {len(g)}",
+              *(f"property float {name}" for name in columns), "end_header"]
+    with open(path, "wb") as f:
+        f.write(("\n".join(header) + "\n").encode("ascii"))
+        f.write(rows.tobytes())
+    return path
+
+
+def export_to_ply(obj: Union[Mesh, Gaussians], path: str) -> str:
     """
-    Write a mesh to a binary little-endian PLY file: positions, faces, and vertex colours when the mesh has a
-    `"color"` entry in `vertex_attrs`. Textures are not written.
+    Write a mesh or Gaussians to a binary little-endian PLY file.
+
+    A mesh is written with its positions, its faces, and vertex colours when it has a `"color"` entry in
+    `vertex_attrs`; textures are not written. [`Gaussians`] are written in the layout of 3D Gaussian Splatting,
+    which splat viewers read: positions, zero normals, `f_dc_*`, opacity as a logit, scales as logarithms and
+    rotations `(w, x, y, z)`, turned to that format's y-down frame.
 
     Args:
-        obj ([`Mesh`]):
-            The mesh.
+        obj ([`Mesh`] or [`Gaussians`]):
+            The mesh or the Gaussians.
         path (`str`):
             The `.ply` file to write.
 
     Returns:
         `str`: `path`.
     """
+    if isinstance(obj, Gaussians):
+        return _export_gaussians_to_ply(obj, path)
     mesh, _ = _split(obj)
     mesh = mesh.to("cpu")
     color = mesh.vertex_attrs.get("color")

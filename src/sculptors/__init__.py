@@ -6,6 +6,7 @@ from . import eval, geom, raster, sparse  # noqa: A004
 from .pipelines.pipeline_utils import Pipeline
 from .utils.outputs import BaseOutput
 from .sparse import SparseTensor
+from .utils.gaussians import Gaussians
 from .utils.mesh import Material, Mesh
 from .utils.sdf import SDFGrid
 from .configuration_utils import ConfigMixin, FrozenDict, register_to_config
@@ -19,8 +20,12 @@ from .models import (
     TransformerOutput,
     UpsamplerOutput,
     Direct3DS2SparseVAE,
+    AutoencoderKLFlux2Encoder,
     Hunyuan3DShapeVAE,
     Hunyuan3DTransformer,
+    IdolGaussianDecoder,
+    IdolOctreeDecoder,
+    IdolTransformer,
     NAFUpsampler,
     BiRefNet,
     Trellis2FlowTransformer,
@@ -37,6 +42,10 @@ from .pipelines import (
     Hunyuan3DImageProcessor,
     Hunyuan3DMeshProcessor,
     Hunyuan3DPipeline,
+    IdolImageProcessor,
+    IdolPipeline,
+    ImageTo3DGSOutput,
+    ImageTo3DGSPipeline,
     ImageTo3DOutput,
     ImageTo3DPipeline,
     MeshTexturingPipeline,

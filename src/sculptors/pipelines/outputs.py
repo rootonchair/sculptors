@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from ..utils.gaussians import Gaussians
 from ..utils.mesh import Mesh
 from ..utils.outputs import BaseOutput
 
@@ -59,4 +60,21 @@ class TextTo3DOutput(BaseOutput):
     """
 
     meshes: Optional[List[Mesh]] = None
+    latents: Optional[Any] = None
+
+
+@dataclass
+class ImageTo3DGSOutput(BaseOutput):
+    """
+    Output of image-to-3dgs pipelines. A model with an intermediate result of its own subclasses this and adds a
+    field for it.
+
+    Args:
+        gaussians (`List[Gaussians]`, *optional*):
+            With `output_type="gaussians"`: one [`Gaussians`] per image, in order, y up, inside `[-1, 1]^3`.
+        latents (`Any`, *optional*):
+            With `output_type="latent"`: the latents after the samplings, with nothing decoded.
+    """
+
+    gaussians: Optional[List[Gaussians]] = None
     latents: Optional[Any] = None

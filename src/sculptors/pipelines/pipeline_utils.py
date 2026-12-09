@@ -581,6 +581,46 @@ class ImageTo3DPipeline(Pipeline):
         raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
 
 
+class ImageTo3DGSPipeline(Pipeline):
+    """
+    Base class of the `image-to-3dgs` task: one or several images in, one set of 3D Gaussians (a splat) per image
+    out.
+
+    [`~ImageTo3DGSPipeline.__call__`] defines the call every pipeline of the task accepts. A pipeline overrides it
+    with the same inputs and arguments, followed by the arguments of its kind and of the model itself, all
+    keyword-only. Pipelines with a denoising loop add the same arguments as in [`ImageTo3DPipeline`].
+    """
+
+    task = "image-to-3dgs"
+    output_types = ("gaussians",)
+
+    def __call__(self, image, *, output_type: str = "gaussians", num_gaussians: Optional[int] = None, return_dict: bool = True,
+                 **kwargs):
+        """
+        Generate one set of 3D Gaussians per image.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images to turn into Gaussians. The alpha channel of an RGBA image is the object mask;
+                other images get one from the `background_remover` component when the pipeline has it.
+            output_type (`str`, *optional*, defaults to `"gaussians"`):
+                `"gaussians"` returns the Gaussians in `gaussians`. The other values, listed in the pipeline's
+                `output_types`, stop earlier and fill another field of the output.
+            num_gaussians (`int`, *optional*):
+                The number of Gaussians of each result. `None` means the model's own default.
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return an [`ImageTo3DGSOutput`] instead of a plain tuple.
+            kwargs (keyword arguments, *optional*):
+                The arguments of the pipeline's kind and of the model, described in the pipeline's own `__call__`.
+
+        Returns:
+            [`ImageTo3DGSOutput`] or `tuple`: With `return_dict=False`, the fields of the output as a tuple,
+            `gaussians` first. The [`Gaussians`] are y up, inside `[-1, 1]^3`, on the CPU, and can be passed to
+            [`export_to_ply`] as they are.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not implement __call__")
+
+
 class TextTo3DPipeline(Pipeline):
     """
     Base class of the `text-to-3d` task: one or several prompts in, one finished mesh per prompt out.

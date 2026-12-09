@@ -1,0 +1,311 @@
+"""IDOL: one image -> 3D Gaussians.
+
+Port of ``IdolPipeline`` from https://github.com/speridlabs/idol-sdk (Apache-2.0). A flow transformer denoises
+8,192 latent tokens and a camera token conditioned on DINOv3 ViT-H+/16 and FLUX.2 VAE tokens of the image; an
+octree decoder places anchor points from the latent and a Gaussian decoder turns each anchor into 32 Gaussians.
+
+The networks, the schedule, the guidance and the preprocessing follow the original, as do its precisions: the
+transformer and decoder blocks in float16 with the rest in float32, DINOv3 and the VAE in bfloat16, BiRefNet in
+float16, and on CUDA TF32 matrix products while sampling (the original's default ``optimize=True``). Its
+``torch.compile`` and cuDNN attention are speed settings and are not reproduced. With a CUDA generator the random
+draws are the original's: the VAE posterior, the starting noise, then the octree's resampling and jitter.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import math
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+import PIL.Image
+import torch
+import torch.nn.functional as F
+
+from ...utils.gaussians import Gaussians
+from ...utils.torch_utils import randn_tensor
+from ..outputs import ImageTo3DGSOutput
+from ..pipeline_utils import ImageTo3DGSPipeline, Pipeline, per_stage
+from .image_processor import has_real_alpha
+
+Callback = Callable[["Pipeline", str, int, torch.Tensor, dict], Optional[dict]]
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+# The original's frame (z up, inside [-0.5, 0.5]^3) to the library's (y up, inside [-1, 1]^3, facing +z).
+TO_LIBRARY_FRAME = ((1, 0, 0), (0, 0, 1), (0, -1, 0))
+
+
+def decode_camera(camera: torch.Tensor) -> Dict[str, float]:
+    """
+    The original's ``decode_camera``: a camera token `(5,)` -> `yaw` and `pitch` (radians), `radius` and the
+    vertical field of view `fov` (degrees). An inverse distance under 1e-3 is an orthographic camera (radius 1000).
+    """
+    direction, inverse_distance, half_width = camera[:3].float(), float(camera[3]), float(camera[4])
+    norm = float(torch.norm(direction))
+    dx, dy, dz = (direction / norm).tolist() if norm > 1e-6 else (0.0, 0.0, 1.0)
+    if inverse_distance < 1e-3:
+        radius = 1000.0
+        fov = math.degrees(2 * math.atan(half_width / radius))
+    else:
+        radius = 1.0 / inverse_distance
+        fov = math.degrees(2 * math.atan(half_width * inverse_distance))
+    return {"yaw": math.atan2(dx, dy), "pitch": math.asin(float(np.clip(dz, -1.0, 1.0))), "radius": radius, "fov": fov}
+
+
+@dataclass
+class IdolOutput(ImageTo3DGSOutput):
+    """
+    Output of [`IdolPipeline`].
+
+    Args:
+        gaussians (`List[Gaussians]`, *optional*):
+            With `output_type="gaussians"`: one [`Gaussians`] per image, y up, inside `[-1, 1]^3`, facing +z.
+        latents (`torch.Tensor`, *optional*):
+            With `output_type="latent"`: the denoised latents, of shape `(batch_size, 8192, 16)`.
+        cameras (`List[Dict[str, float]]`, *optional*):
+            The predicted camera of each input image: `yaw` and `pitch` in radians, `radius`, and the vertical field
+            of view `fov` in degrees, in the original's frame (z up).
+    """
+
+    cameras: Optional[List[Dict[str, float]]] = None
+
+
+class IdolPipeline(ImageTo3DGSPipeline):
+    """
+    Pipeline for image-to-3D Gaussians with IDOL.
+
+    This pipeline inherits from [`ImageTo3DGSPipeline`]. Check [`Pipeline`] for the methods shared by all
+    pipelines (loading, saving, moving between devices).
+
+    Args:
+        image_processor ([`IdolImageProcessor`]):
+            Crops the object and composites it on black at 1024 pixels.
+        image_encoder (`transformers.DINOv3ViTModel`):
+            DINOv3 ViT-H+/16. Its layer-normalised tokens condition the transformer.
+        vae ([`AutoencoderKLFlux2Encoder`]):
+            The encoder of the FLUX.2 VAE. Its normalised, patchified latents are the second set of image tokens.
+        transformer ([`IdolTransformer`]):
+            Denoises the latent and the camera token.
+        octree_decoder ([`IdolOctreeDecoder`]):
+            Places the anchor points.
+        gaussian_decoder ([`IdolGaussianDecoder`]):
+            Turns each anchor into Gaussians.
+        scheduler ([`FlowMatchEulerScheduler`]):
+            Holds the timestep `shift`; the steps follow the original's schedule exactly (see `__call__`).
+        background_remover ([`BiRefNet`], *optional*):
+            Gives images without a real alpha channel their mask.
+    """
+
+    _optional_components = ("background_remover",)
+    output_types = ("gaussians", "latent")
+    stages = ("sampling",)
+
+    def __init__(self, image_processor, image_encoder, vae, transformer, octree_decoder, gaussian_decoder, scheduler,
+                 background_remover=None):
+        super().__init__()
+        self.register_modules(image_processor=image_processor, image_encoder=image_encoder, vae=vae, transformer=transformer,
+                              octree_decoder=octree_decoder, gaussian_decoder=gaussian_decoder, scheduler=scheduler,
+                              background_remover=background_remover)
+
+    def _loaded_with_dtype(self, dtype) -> None:
+        if dtype == "auto" and self.background_remover is not None:
+            self.background_remover.to(torch.float16)  # the original runs BiRefNet in float16
+
+    @torch.no_grad()
+    def remove_background(self, image: PIL.Image.Image) -> PIL.Image.Image:
+        """
+        The mask of a resized image ([`~IdolImageProcessor.resize`]) from `background_remover`, as the original
+        computes it: the image resized to the remover's input with bilinear interpolation (corners aligned), the
+        probabilities resized back the same way and truncated to uint8.
+
+        Returns:
+            `PIL.Image.Image`: The mask, mode `"L"`, of the image's size.
+        """
+        remover = self.background_remover
+        width, height = image.size
+        x = torch.from_numpy(np.array(image.convert("RGB"), dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
+        n = remover.input_size
+        x = F.interpolate(x, size=(n, n), mode="bilinear", align_corners=True)
+        x = (x - torch.tensor(remover.image_mean).view(1, 3, 1, 1)) / torch.tensor(remover.image_std).view(1, 3, 1, 1)
+        with self.on_device(remover) as model:
+            param = next(model.parameters())
+            alpha = torch.sigmoid(model(x.to(param.device, param.dtype), return_dict=False)[0])
+            alpha = F.interpolate(alpha.float(), size=(height, width), mode="bilinear", align_corners=True)[0, 0]
+            alpha = (alpha.clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
+        return PIL.Image.fromarray(alpha, "L")
+
+    def preprocess(self, image, crop_margin: Optional[float] = None) -> torch.Tensor:
+        """
+        The images the encoders see: resized, masked (by `background_remover` when an image has no real alpha),
+        cropped and composited on black.
+
+        Returns:
+            `torch.Tensor` of shape `(batch_size, 3, 1024, 1024)`, in `[0, 1]`.
+        """
+        resized = [self.image_processor.resize(im) for im in self.image_processor.as_list(image)]
+        masks = [self.remove_background(im) if self.background_remover is not None and not has_real_alpha(im) else None
+                 for im in resized]
+        return self.image_processor(images=resized, masks=masks, crop_margin=crop_margin, return_tensors="pt").pixel_values
+
+    @torch.no_grad()
+    def encode_image(self, pixel_values: torch.Tensor, generator=None) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        The two sets of image tokens, as the original's ``ImageEncoder``.
+
+        Args:
+            pixel_values (`torch.Tensor` of shape `(batch_size, 3, 1024, 1024)`):
+                Preprocessed images in `[0, 1]`.
+            generator (`torch.Generator`, *optional*):
+                The source of the VAE posterior's noise.
+
+        Returns:
+            `tuple`: The DINOv3 tokens `(batch_size, 4101, 1280)`, layer-normalised, and the FLUX.2 VAE tokens
+            `(batch_size, 4101, 128)`, with five zero tokens in front so they line up with DINOv3's class and
+            register tokens; both in float32.
+        """
+        device = self.device
+        images = pixel_values.to(device)
+        with self.on_device(self.image_encoder) as enc:
+            mean = torch.tensor(IMAGENET_MEAN, device=device).view(1, 3, 1, 1)
+            std = torch.tensor(IMAGENET_STD, device=device).view(1, 3, 1, 1)
+            out = enc(pixel_values=((images.float() - mean) / std).to(enc.dtype))
+            tokens = getattr(out, "last_hidden_state", out).float()
+            tokens = F.layer_norm(tokens, tokens.shape[-1:])
+        with self.on_device(self.vae) as vae:
+            latents = vae(images.to(vae.dtype) * 2 - 1, generator, return_dict=False)[0]
+            vae_tokens = latents.float().flatten(2).transpose(1, 2).contiguous()
+        padding = torch.zeros(vae_tokens.shape[0], tokens.shape[1] - vae_tokens.shape[1], vae_tokens.shape[2], device=device)
+        return tokens, torch.cat([padding, vae_tokens], dim=1)
+
+    @torch.no_grad()
+    def decode_latents(self, latents: torch.Tensor, num_gaussians: int = 262144, generator=None,
+                       level: int = 8) -> List[Gaussians]:
+        """
+        Decode latents to Gaussians: `num_gaussians / 32` anchors from the octree decoder, 32 Gaussians from each.
+
+        Returns:
+            `List[Gaussians]`: One per latent, in the library's frame (y up, inside `[-1, 1]^3`), on the CPU.
+        """
+        with self.on_device(self.octree_decoder) as octree:
+            per_anchor = self.gaussian_decoder.rep["num_gaussians"]
+            anchors = octree.sample(latents.to(octree.device), max(1, int(num_gaussians) // per_anchor), level, generator)
+        with self.on_device(self.gaussian_decoder) as decoder:
+            raw = decoder.to_gaussians(anchors, decoder(anchors, latents.to(decoder.device), return_dict=False)[0])
+        return [Gaussians(**{k: v.cpu() for k, v in g.items()}).transform(TO_LIBRARY_FRAME, scale=2.0) for g in raw]
+
+    @staticmethod
+    def _schedule(steps: int, shift: float) -> np.ndarray:
+        """The original's time grid: `linspace(1, 0, steps + 1)` shifted towards 1, in float64."""
+        t = np.linspace(1, 0, steps + 1)
+        return shift * t / (1 + (shift - 1) * t)
+
+    @torch.no_grad()
+    def __call__(
+        self,
+        image,
+        *,
+        num_inference_steps=50,
+        guidance_scale=4.0,
+        generator=None,
+        latents: Optional[torch.Tensor] = None,
+        camera_latents: Optional[torch.Tensor] = None,
+        crop_margin: Optional[float] = None,
+        output_type: str = "gaussians",
+        num_gaussians: Optional[int] = None,
+        return_dict: bool = True,
+        callback_on_step_end: Optional[Callback] = None,
+    ):
+        """
+        Generate 3D Gaussians from an image.
+
+        Args:
+            image (`PIL.Image.Image`, `np.ndarray`, `torch.Tensor` or a `list` of them):
+                The image or images of the object. A list is generated as one batch. An RGBA image whose alpha
+                masks something is used as it is; other images get a mask from `background_remover`.
+            num_inference_steps (`int` or `Dict[str, int]`, *optional*, defaults to 50):
+                The number of Euler steps.
+            guidance_scale (`float` or `Dict[str, float]`, *optional*, defaults to 4.0):
+                The classifier-free guidance scale `s`: `s * cond - (s - 1) * uncond`, with all-zero image tokens as
+                the unconditional input. The original's `cfg_strength` is `s - 1` (3.0). Off at 1 and below.
+            generator (`torch.Generator` or `List[torch.Generator]`, *optional*):
+                The source of all randomness: the VAE posterior, the starting noise, the anchors. A CUDA generator
+                seeded with `seed` gives the original's draws for `seed` (one image).
+            latents (`torch.Tensor`, *optional*):
+                Starting noise of the latent, `(batch_size, 8192, 16)`, used in place of drawing it.
+            camera_latents (`torch.Tensor`, *optional*):
+                Starting noise of the camera token, `(batch_size, 1, 5)`.
+            crop_margin (`float`, *optional*):
+                The crop around the object over its larger side: 1.2 (the default) for renders and generated
+                images, 1.7 for photos, the original's `mode="synthetic"` and `mode="real"`.
+            output_type (`str`, *optional*, defaults to `"gaussians"`):
+                `"gaussians"` or `"latent"`.
+            num_gaussians (`int`, *optional*):
+                The Gaussians per object, rounded down to a multiple of 32; 262,144 by default (the original allows
+                32,768 to 1,048,576).
+            return_dict (`bool`, *optional*, defaults to `True`):
+                Whether to return an [`~pipelines.idol.pipeline_idol.IdolOutput`] or a tuple.
+            callback_on_step_end (`Callable`, *optional*):
+                Called after every step as `callback_on_step_end(pipe, "sampling", step, timestep, {"latents": ...,
+                "camera_latents": ...})`; it may return a dict replacing either.
+
+        Returns:
+            [`~pipelines.idol.pipeline_idol.IdolOutput`] or `tuple`: With `return_dict=False`, the tuple
+            `(gaussians, latents, cameras)`.
+        """
+        if output_type not in self.output_types:
+            raise ValueError(f"unknown output_type {output_type!r}")
+        steps = per_stage(num_inference_steps, self.stages, "num_inference_steps").get("sampling", 50)
+        scale = float(per_stage(guidance_scale, self.stages, "guidance_scale").get("sampling", 4.0))
+        num_gaussians = 262144 if num_gaussians is None else int(num_gaussians)
+        device = self.device
+        pixels = self.preprocess(image, crop_margin)
+        gen = generator[0] if isinstance(generator, (list, tuple)) and len(generator) == 1 else generator
+        if isinstance(gen, (list, tuple)):  # one generator per image: each image is encoded with its own
+            tokens = [self.encode_image(pixels[i:i + 1], g) for i, g in enumerate(gen)]
+            image_tokens, vae_tokens = (torch.cat(parts) for parts in zip(*tokens))
+        else:
+            image_tokens, vae_tokens = self.encode_image(pixels, gen)
+        batch = image_tokens.shape[0]
+        model = self.transformer
+        if latents is None:
+            latents = randn_tensor((batch, *model.latent_shape), generator, device, torch.float32)
+        if camera_latents is None:
+            camera_latents = randn_tensor((batch, 1, model.config["cam_channels"]), generator, device, torch.float32)
+        x, cam = latents.to(device, torch.float32), camera_latents.to(device, torch.float32)
+
+        guided = scale > 1
+        if guided:  # conditional first, then all-zero image tokens, in one batch as the original on CUDA
+            image_tokens = torch.cat([image_tokens, torch.zeros_like(image_tokens)])
+            vae_tokens = torch.cat([vae_tokens, torch.zeros_like(vae_tokens)])
+        times = self._schedule(steps, self.scheduler.config["shift"])
+        tf32 = torch.backends.cuda.matmul.allow_tf32
+        with self.on_device(model) as model, contextlib.ExitStack() as stack:
+            if device.type == "cuda":  # the original's sampling settings on CUDA
+                torch.backends.cuda.matmul.allow_tf32 = True
+                stack.callback(setattr, torch.backends.cuda.matmul, "allow_tf32", tf32)
+            for i in self.progress_bar(range(steps), desc="sampling"):
+                t, t_next = times[i], times[i + 1]
+                n = 2 if guided else 1
+                timestep = torch.tensor([1000 * t] * (n * batch), device=device, dtype=torch.float32)
+                v, v_cam = model(torch.cat([x] * n), torch.cat([cam] * n), timestep, image_tokens, vae_tokens, return_dict=False)
+                if guided:
+                    v = scale * v[:batch] - (scale - 1) * v[batch:]
+                    v_cam = scale * v_cam[:batch] - (scale - 1) * v_cam[batch:]
+                x = x - v * (t - t_next)
+                cam = cam - v_cam * (t - t_next)
+                if callback_on_step_end is not None:
+                    out = callback_on_step_end(self, "sampling", i, torch.tensor(1000 * t_next),
+                                               {"latents": x, "camera_latents": cam}) or {}
+                    x, cam = out.get("latents", x), out.get("camera_latents", cam)
+        cameras = [decode_camera(c[0]) for c in cam]
+        if output_type == "latent":
+            return IdolOutput(latents=x, cameras=cameras) if return_dict else (None, x, cameras)
+
+        gaussians = []
+        for b in range(batch):
+            g = gen[b] if isinstance(gen, (list, tuple)) else gen
+            gaussians += self.decode_latents(x[b:b + 1], num_gaussians, g)
+        for g in gaussians:
+            g.metadata = self.provenance(num_inference_steps=steps, guidance_scale=scale)
+        return IdolOutput(gaussians=gaussians, cameras=cameras) if return_dict else (gaussians, None, cameras)
