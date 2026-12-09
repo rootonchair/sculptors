@@ -106,6 +106,12 @@ mesh = pipe.mesh_processor.postprocess(*raw, face_count=50_000, texture_size=409
 > [!TIP]
 > The box projection cuts intricate shapes into many charts: about 30,000 on the two test shapes, filling a third of the atlas. Use `texture_size=4096` for close-ups.
 
+A few details of the steps:
+
+- `remesh=None` skips the rebuild. Simplification then falls back to vertex clustering, which breaks thin parts such as stems apart.
+- Below 50,000 faces the unwrap uses xatlas when it is installed, which gives fewer seams. Above that the box projection is used: xatlas did not finish in 100 minutes on a mesh of 1.5 million faces.
+- Simplification at these sizes uses meshoptimizer when it is installed, and otherwise `pyfqmr`, a base dependency. If no edge-collapse simplifier can be imported, [`~geom.decimate`] warns and falls back to vertex clustering, which tears holes into the mesh.
+
 ## Differences from the original
 
 - **No compiled extension.** The original needs CUDA extensions for sparse convolution, attention, mesh processing and rasterisation. The sparse convolution, the rebuild, the simplification call, the unwrap and the baking here are the library's own.

@@ -3,7 +3,7 @@
 sculptors needs Python 3.10 or later and PyTorch 2.4 or later. It is not on PyPI yet; install it from a clone of the repository.
 
 ```bash
-git clone <the repository URL>
+git clone https://github.com/rootonchair/sculptors.git
 cd sculptors
 pip install -e ".[transformers]"
 ```

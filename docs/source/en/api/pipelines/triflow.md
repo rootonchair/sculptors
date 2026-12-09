@@ -48,6 +48,20 @@ pip install git+https://github.com/DerKleineLi/pyfqmr-triflow
 > [!WARNING]
 > The original prepares its input with MeshLib and Open3D. The ports here voxelize with Open3D's own triangle-box test, but two MeshLib steps are replaced by simpler ones: short edges of the input are collapsed in passes rather than in the order of their error, and the dense mesh is made by splitting all long edges at once, without the edge flips MeshLib makes. Both keep the vertices on the input's surface; the triangles of the dense mesh, and so the details of the result, differ. Compare results on metrics, not vertex by vertex.
 
+## Results against the original
+
+Every stage was compared with the original on five inputs on CUDA, in float32 and in the original's float16 autocast, without MeshLib (`tests/parity/test_triflow_parity.py`):
+
+| Stage | Result |
+|---|---|
+| Voxelization | equal to Open3D's |
+| SDF encoder | within 4e-4 |
+| Flow model, and its 50-step sampling | within 5e-5 |
+| NVF decoder | compared voxel by voxel |
+| Final meshes | on the same surface (within 0.02 voxel on average), face counts within 0.6% |
+
+The preprocessing is the library's own, as described above, so the final meshes are compared on their surface and face count, not vertex by vertex. See [How models are verified](../../conceptual/parity).
+
 ## TriFlowPipeline
 
 [[autodoc]] TriFlowPipeline

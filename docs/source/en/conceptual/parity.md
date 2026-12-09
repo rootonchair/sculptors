@@ -37,6 +37,10 @@ Each pipeline's page reports its own results. In summary:
 | TRELLIS.2 | Flow models and all samplings identical; float16 decoders within their rounding | Within the GPU's own noise |
 | Pixal3D | Conditioning, flow models and all samplings identical | Within the GPU's own noise |
 | TRELLIS (text) | Text tokens, the structure model, its sampling and the voxels identical; latent model and decoder within their rounding (0.07% and 0.26%); mesh extraction identical | Within the GPU's own noise; decoder within 2e-4, mesh extraction identical |
+| Hunyuan3D 2.1 (shape) | Every stage on 5 inputs in the released float16, from the preprocessed image to the occupancy field, identical; meshes from the library's extraction lie on the original's surface | not run |
+| Hunyuan3D 2.0 family | 2mini, 2mini-turbo with its turbo VAE, and 2mv-fast on 2 inputs each in float16, the whole sampling included, identical | not run |
+| IDOL | Every stage on 5 inputs identical to the original's eager model, random draws included; BiRefNet masks in float16 differ on 0.2% of pixels | not run |
+| TriFlow | Every stage on 5 inputs, in float32 and in the original's float16 autocast (the two columns together): voxels equal to Open3D's; SDF encoder within 4e-4; flow model and its 50-step sampling within 5e-5; final meshes on the same surface (within 0.02 voxel on average), face counts within 0.6%. Preprocessing is the library's own (the original uses MeshLib) | see the previous column |
 | BiRefNet | not run | Network within 1e-5; every mask pixel equal (CPU and Apple GPU) |
 
 ## What is deliberately different
@@ -75,9 +79,13 @@ pytest -m parity
 | TRELLIS.2 | `SCULPTORS_TRELLIS2_PARITY_DIR` |
 | Pixal3D | `SCULPTORS_PIXAL3D_PARITY_DIR` |
 | TRELLIS (text) | `SCULPTORS_TRELLIS_TEXT_PARITY_DIR` |
+| Hunyuan3D 2.1 | `SCULPTORS_HUNYUAN3D_PARITY_DIR` |
+| Hunyuan3D 2.0 family | `SCULPTORS_HUNYUAN3D2_PARITY_DIR` |
+| IDOL | `SCULPTORS_IDOL_PARITY_DIR` |
+| TriFlow | `SCULPTORS_TRIFLOW_PARITY_DIR` |
 | BiRefNet | `SCULPTORS_BIREFNET_PARITY_DIR` |
 
-The weights are loaded from the converted repositories, or from the folder a conversion script wrote when `SCULPTORS_TRIPOSG_PIPELINE`, `SCULPTORS_TRELLIS2_PIPELINE`, `SCULPTORS_PIXAL3D_PIPELINE` or `SCULPTORS_TRELLIS_TEXT_PIPELINE` names one.
+The weights are loaded from the converted repositories, or from the folder a conversion script wrote when `SCULPTORS_TRIPOSG_PIPELINE`, `SCULPTORS_TRELLIS2_PIPELINE`, `SCULPTORS_PIXAL3D_PIPELINE`, `SCULPTORS_TRELLIS_TEXT_PIPELINE`, `SCULPTORS_HUNYUAN3D_PIPELINE`, `SCULPTORS_IDOL_PIPELINE` or `SCULPTORS_TRIFLOW_PIPELINE` names one. The Hunyuan3D 2.0 tests read their converted folders from `SCULPTORS_HUNYUAN3D2_PIPELINES`.
 
 3. **Run.** A test whose fixtures or weights are absent is skipped, so a run with nothing skipped is a full comparison.
 

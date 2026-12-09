@@ -16,7 +16,7 @@ import sculptors as sc
 pipe = sc.Pipeline.from_pretrained("sculptors-community/TripoSG").to("cuda")
 ```
 
-The first load downloads the weights (8 GB for TripoSG) from the converted repository. It is private for now; see [Loading pipelines](using/loading#where-the-weights-come-from) for how to convert the original weights yourself.
+The first load downloads the weights (8 GB for TripoSG) from the converted repository. [Loading pipelines](using/loading#where-the-weights-come-from) lists which converted repositories are public and how to convert the original weights yourself.
 
 Call the pipeline with an image. The result has a `meshes` field with one [`Mesh`] per image.
 
@@ -96,9 +96,9 @@ Simplification changes the faces, so the result has no UVs and no material. For 
 ```py
 to_3d = sc.pipeline("image-to-3d", "sculptors-community/TripoSG", device="cuda")
 mesh = to_3d("cutout.png")
-
-low = sc.pipeline("mesh-to-mesh")("scan.obj", face_count=6000)
 ```
+
+No task has a default model yet, so the repository or folder is always given.
 
 ## Next steps
 

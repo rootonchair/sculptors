@@ -45,14 +45,18 @@ See [Speed and precision](../optimization/speed).
 [`~Pipeline.from_pretrained`] loads repositories in the sculptors layout, and converts nothing at load time, as in 🤗 Diffusers. The ids in this documentation are those of the converted repositories of the `sculptors-community` organisation. They hold the original authors' weight files, unchanged, arranged as a pipeline folder.
 
 > [!WARNING]
-> The `sculptors-community` repositories are private for now: loading them needs an account that belongs to the organisation, logged in with `hf auth login`. Without that, convert the original weights yourself, as below.
+> The converted repositories of the models with non-commercial or regional licences (TriFlow, Hunyuan3D 2.1 and the Hunyuan3D 2.0 family) are private for now. Convert those from the original weights yourself, as below.
 
-| Converted repository | Original repository | Conversion script |
-|---|---|---|
-| `sculptors-community/TripoSG` | `VAST-AI/TripoSG` | `scripts/convert_triposg_to_sculptors.py` |
-| `sculptors-community/TRELLIS.2-4B` | `microsoft/TRELLIS.2-4B` | `scripts/convert_trellis2_to_sculptors.py` |
-| `sculptors-community/Pixal3D` | `TencentARC/Pixal3D` | `scripts/convert_pixal3d_to_sculptors.py` |
-| `sculptors-community/TRELLIS-text-xlarge` | `microsoft/TRELLIS-text-xlarge` | `scripts/convert_trellis_text_to_sculptors.py` |
+| Converted repository | Visibility | Original repository | Conversion script |
+|---|---|---|---|
+| `sculptors-community/TripoSG` | public | `VAST-AI/TripoSG` | `scripts/convert_triposg_to_sculptors.py` |
+| `sculptors-community/TRELLIS.2-4B` | public | `microsoft/TRELLIS.2-4B` | `scripts/convert_trellis2_to_sculptors.py` |
+| `sculptors-community/Pixal3D` | public | `TencentARC/Pixal3D` | `scripts/convert_pixal3d_to_sculptors.py` |
+| `sculptors-community/TRELLIS-text-xlarge` | public | `microsoft/TRELLIS-text-xlarge` | `scripts/convert_trellis_text_to_sculptors.py` |
+| `sculptors-community/IDOL` | public | `speridlabs/idol` | `scripts/convert_idol_to_sculptors.py` |
+| `sculptors-community/TriFlow` | private | `lihcxr/TriFlow` | `scripts/convert_triflow_to_sculptors.py` |
+| `sculptors-community/Hunyuan3D-2.1` | private | `tencent/Hunyuan3D-2.1` | `scripts/convert_hunyuan3d_to_sculptors.py` |
+| `sculptors-community/Hunyuan3D-2`, `-2mini`, `-2mv` and their `-Fast` and `-Turbo` variants | private | `tencent/Hunyuan3D-2`, `-2mini`, `-2mv` | `scripts/convert_hunyuan3d2_to_sculptors.py` |
 
 Loading an original repository by its id raises an error that names its converted repository and its script.
 

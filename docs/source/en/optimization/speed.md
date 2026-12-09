@@ -77,6 +77,21 @@ A default call, export included, took 73 s for TRELLIS.2 and 67 s for Pixal3D wi
 
 The original TRELLIS.2 export uses two CUDA extensions (a mesh library and a rasteriser). The export here uses none and is somewhat slower: 48 s against 31–42 s on the same bust, with the same face budget and texture size.
 
+## The sparse backend
+
+The sparse voxel models run on `sculptors.sparse`: submanifold and strided convolution, down- and up-sampling, full, windowed and serialized self-attention, and cross-attention, all in PyTorch. Neighbour maps are cached on the coordinates, so a second convolution on the same voxels skips the search.
+
+```py
+import sculptors as sc
+from sculptors.sparse import SparseConv3d, SparseTensor
+
+x = SparseTensor(coords, feats, resolution=256)  # coords int32 (N, 4) = [batch, x, y, z]
+y = SparseConv3d(64, 64)(x)
+sc.set_backend("reference")                       # force the pure-PyTorch ops
+```
+
+The ops are tested against dense `Conv3d` and `scaled_dot_product_attention` to 1e-5. `examples/benchmark_sparse.py` times them: on an Apple M-series laptop, with 200,000 voxels and 64 channels, a cached submanifold convolution takes about 420 ms on the CPU and 200 ms on the Apple GPU.
+
 ## Not available
 
-There is no compiled or accelerated sparse backend: the sparse convolutions and attention are the reference implementation in PyTorch. `torch.compile` has not been tested with the pipelines.
+There is no compiled or accelerated sparse backend (such as spconv, FlexGEMM, fVDB or flash-attention): the sparse convolutions and attention are the reference implementation in PyTorch. `set_backend` and a backend registry are in place for them. `torch.compile` has not been tested with the pipelines.
