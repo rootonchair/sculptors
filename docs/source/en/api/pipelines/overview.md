@@ -16,6 +16,8 @@ Each pipeline also belongs to a task through one of the task classes below. A ta
 | [`Pixal3DPipeline`](pixal3d) | `image-to-3d` | `structure`, `shape`, `shape_hr`, `texture` | `"mesh"`, `"raw"`, `"latent"` | one after another |
 | [`TrellisTextTo3DPipeline`](trellis) | `text-to-3d` | `structure`, `latent` | `"mesh"`, `"raw"`, `"latent"` | a list of prompts, one after another |
 | [`Hunyuan3DPipeline`](hunyuan3d) | `image-to-3d` | `shape` | `"mesh"`, `"sdf"`, `"latent"` | one batch |
+| [`Hunyuan3D2Pipeline`](hunyuan3d) | `image-to-3d` | `shape` | `"mesh"`, `"sdf"`, `"latent"` | one batch |
+| [`Hunyuan3D2MVPipeline`](hunyuan3d) | `image-to-3d` (views of one object) | `shape` | `"mesh"`, `"sdf"`, `"latent"` | one batch of objects with the same views |
 | [`IdolPipeline`](idol) | `image-to-3dgs` | `sampling` | `"gaussians"`, `"latent"` | one batch |
 | [`TriFlowPipeline`](triflow) | `mesh-to-mesh` | `field` | `"mesh"`, `"field"`, `"latent"` | a list of meshes, one after another |
 

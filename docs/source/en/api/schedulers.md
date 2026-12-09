@@ -55,6 +55,13 @@ pipe.scheduler = sc.FlowMatchHeunScheduler.from_config(pipe.scheduler.config)
     - step
     - scale_noise
 
+## FlowMatchConsistencyScheduler
+
+[[autodoc]] FlowMatchConsistencyScheduler
+    - data_levels
+    - set_timesteps
+    - step
+
 ## FlowMatchHeunScheduler
 
 [[autodoc]] FlowMatchHeunScheduler

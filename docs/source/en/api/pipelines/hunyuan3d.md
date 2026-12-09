@@ -29,6 +29,27 @@ sc.export_to_glb(mesh, "object.glb")
 
 On CUDA in float16 every stage equals the original's to the bit, from the preprocessed image to the occupancy field. The preprocessing is exact when OpenCV is installed (`pip install opencv-python-headless`); without it PyTorch's resizes stand in and the image differs by a few levels at edges. The mesh is extracted by the library (the field sampled near its surface, surface nets) where the original runs marching cubes on a dense 385³ grid: the meshes lie on the same surface but their vertices differ.
 
+## Hunyuan3D 2.0, 2mini and 2mv
+
+[`Hunyuan3D2Pipeline`] runs the shape models of [Hunyuan3D 2.0](https://huggingface.co/papers/2501.12202) and 2mini, and [`Hunyuan3D2MVPipeline`] those of 2mv, which take several views of one object. Their transformer, [`Hunyuan3D2Transformer`], is a Flux-style DiT with double- and single-stream blocks over DINOv2-giant tokens; the VAE, the preprocessing and the mesh extraction are those of 2.1. The weights ([tencent/Hunyuan3D-2](https://huggingface.co/tencent/Hunyuan3D-2), [-2mini](https://huggingface.co/tencent/Hunyuan3D-2mini), [-2mv](https://huggingface.co/tencent/Hunyuan3D-2mv)) are under the Tencent Hunyuan 3D 2.0 community licence, which does not apply in the European Union, the United Kingdom and South Korea.
+
+| Variant | What changes | Defaults |
+|---|---|---|
+| 2.0, 2mini, 2mv | classifier-free guidance | 50 steps, guidance scale 5 |
+| fast | the guidance scale is an input of the transformer (one pass per step) | 50 steps, guidance scale 5 |
+| turbo | as fast, and a few-step schedule ([`FlowMatchConsistencyScheduler`]) | 5 steps |
+| turbo VAEs (FlashVDM) | a narrower point decoder, for faster decoding | converted with `--vae hunyuan3d-vae-v2-0-turbo` |
+
+```py
+pipe = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mini-Turbo").to("cuda")
+mesh = pipe(image=sc.load_image("object.png")).meshes[0]
+
+mv = sc.Pipeline.from_pretrained("sculptors-community/Hunyuan3D-2mv").to("cuda")
+mesh = mv(image={"front": front, "left": left, "back": back}).meshes[0]  # any of front, left, back, right
+```
+
+On CUDA in float16, every stage of 2mini, 2mini-turbo (with its turbo VAE) and 2mv-fast equals the original's to the bit on two inputs each, the samplings included; the other variants share these paths with other weights. FlashVDM's adaptive selection of latent tokens per region is not ported: it trades exactness for speed, and the library already samples the field near its surface only.
+
 ## Hunyuan3DPipeline
 
 [[autodoc]] Hunyuan3DPipeline
@@ -36,3 +57,15 @@ On CUDA in float16 every stage equals the original's to the bit, from the prepro
     - __call__
     - encode_image
     - decode_latents
+
+## Hunyuan3D2Pipeline
+
+[[autodoc]] Hunyuan3D2Pipeline
+    - all
+    - __call__
+
+## Hunyuan3D2MVPipeline
+
+[[autodoc]] Hunyuan3D2MVPipeline
+    - all
+    - encode_image

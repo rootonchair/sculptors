@@ -19,6 +19,7 @@ All models inherit from [`ModelMixin`] and [`ConfigMixin`]. [`ModelMixin`] loads
 | [`TrellisLatentFlowTransformer`](trellis_flow_transformers) | TRELLIS | Flow transformer over a latent on voxels, between pooling convolution blocks |
 | [`TrellisMeshDecoder`](trellis_mesh_decoder) | TRELLIS | A latent on voxels to FlexiCubes features on a four times finer grid |
 | `Hunyuan3DTransformer` | Hunyuan3D 2.1 | Flow transformer over latent tokens, with long skips and mixture-of-experts layers |
+| `Hunyuan3D2Transformer` | Hunyuan3D 2.0, 2mini, 2mv | Flux-style flow transformer with double- and single-stream blocks; guidance embedding in the distilled variants |
 | `Hunyuan3DShapeVAE` | Hunyuan3D 2.1 | Latent tokens to an occupancy field queried at points (decoder only) |
 | [`TriFlowTransformer`](triflow_transformer) | TriFlow | Flow transformer over a latent on voxels, conditioned on a shape latent on voxels |
 | [`Direct3DS2SparseVAE`](direct3d_s2_vae) | TriFlow | Features on a fine voxel grid to and from a latent eight times coarser |

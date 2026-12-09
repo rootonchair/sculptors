@@ -6,7 +6,9 @@ on this machine. Three variants cover every path of the port: 2mini (classifier-
 is fed the original's output of the stage before, in float16. Meshes are not compared: the extraction is Hunyuan3D
 2.1's, compared in its own suite.
 
-Tolerances: provisional until the first CUDA run; set them to its measurements with margin.
+Measured on an RTX PRO 6000 in float16, two inputs per variant: every stage equals the original's to the bit, from the
+preprocessed images (with OpenCV; up to 2% off without it, as in 2.1) to the field of both VAEs. The suite runs in
+40 seconds.
 """
 
 import json
@@ -23,7 +25,7 @@ FIXTURES = os.path.expanduser(os.environ.get("SCULPTORS_HUNYUAN3D2_PARITY_DIR", 
 # a folder with one converted pipeline per variant: mini, mini-turbo, mv-fast, and mini-turbo-vae (2mini-turbo with its turbo VAE)
 PIPELINES = os.path.expanduser(os.environ.get("SCULPTORS_HUNYUAN3D2_PIPELINES", "~/.cache/sculptors/hunyuan3d2"))
 REFERENCE = os.path.expanduser(os.environ.get("SCULPTORS_HUNYUAN3D2_REFERENCE", "~/workspace/3d_refs/Hunyuan3D-2"))
-TOL = dict(image=0.025, tokens=1e-3, call=1e-3, early=1e-3, final=1e-2, logits=1e-3)
+TOL = dict(image=0.025, tokens=1e-6, call=1e-6, early=1e-6, final=1e-6, logits=1e-6)
 _PIPES = {}
 
 
