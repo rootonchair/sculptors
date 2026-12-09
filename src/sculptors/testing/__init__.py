@@ -21,6 +21,10 @@ from .pipeline_sparseflow import SparseFlowPipeline, SparseFlowShapePipeline, Sp
 from .transformer_sparseflow import SparseFlowTransformer, StructureFlowTransformer
 from .vae_sparseflow import SparsePBRDecoder, SparseSDFVAE
 
+# The device the shared tests run on, as diffusers' ``torch_device``: the CPU unless SCULPTORS_TEST_DEVICE names
+# another ("cuda", "mps").
+torch_device = __import__("os").environ.get("SCULPTORS_TEST_DEVICE", "cpu")
+
 
 class CaptureLogger:
     """Collect what the library logs inside a ``with`` block, as ``diffusers.utils.testing_utils.CaptureLogger`` does.

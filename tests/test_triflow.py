@@ -219,7 +219,7 @@ def tiny_triflow_pipeline():
                                         io_block_channels=(24,), in_channels=4, out_channels=4, shape_latent_channels=4).eval()
     pipe = sc.TriFlowPipeline(sdf_vae=sdf_vae, nvf_vae=nvf_vae, transformer=transformer,
                               scheduler=sc.FlowMatchEulerScheduler(timestep_scale=1000.0))
-    pipe.mesh_processor = sc.TriFlowMeshProcessor(resolution=32, latent_resolution=4)
+    assert (pipe.mesh_processor.config.resolution, pipe.mesh_processor.config.latent_resolution) == (32, 4)  # from the models
     return pipe
 
 

@@ -93,6 +93,8 @@ Three kinds of test, all required.
 
 **The contract test.** `tests/test_pipeline_contract.py` picks up every exported pipeline class and checks its signature against the task. Export the pipeline from `sculptors/__init__.py` and it is included.
 
+**The shared checks.** Add the pipeline to `tests/dummies.py`: a builder of the pipeline with tiny random components, and the arguments of a fast call (as diffusers' `get_dummy_components` and `get_dummy_inputs`). `tests/test_pipeline_common.py` then runs it through the checks every pipeline must pass: the same generator gives the same result, save and load give the same result, `return_dict=False` is the tuple of the output's fields, a batch matches its items run alone, offload and bfloat16 run, a swapped scheduler is used, the callback receives the noise level from noise to data, and every model, scheduler and processor round-trips through `save_pretrained`. A test fails if an exported model pipeline is missing from the registry. The checks run on the CPU; `SCULPTORS_TEST_DEVICE=cuda` runs them on a GPU.
+
 **The parity test**, in `tests/parity`:
 
 1. Write `make_<model>_fixtures.py`, a script that runs the original on five fixed inputs with stored noise and saves the output of every stage.
@@ -114,5 +116,5 @@ Read [How models are verified](parity) for what to expect in each precision.
 - [ ] The processor's output equals the original's.
 - [ ] Each model agrees with the original on a single call.
 - [ ] The sampling loop agrees from stored noise.
-- [ ] The pipeline passes the contract test.
+- [ ] The pipeline passes the contract test and the shared checks of `tests/test_pipeline_common.py`.
 - [ ] Results and gaps are written on the model's page.

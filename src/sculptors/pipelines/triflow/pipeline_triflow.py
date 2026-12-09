@@ -83,11 +83,19 @@ class TriFlowPipeline(MeshToMeshPipeline):
     def __init__(self, sdf_vae, nvf_vae, transformer, scheduler):
         super().__init__()
         self.register_modules(sdf_vae=sdf_vae, nvf_vae=nvf_vae, transformer=transformer, scheduler=scheduler)
-        self.mesh_processor = TriFlowMeshProcessor()  # preprocessing and reconstruction; built here, not loaded
+        # preprocessing and reconstruction, built here, not loaded: its grids are the models' (64 latent voxels per
+        # side, 512 fine ones for the released weights)
+        latent = transformer.config.resolution
+        self.mesh_processor = TriFlowMeshProcessor(resolution=latent * nvf_vae.upsampling_factor, latent_resolution=latent)
         self.autocast_dtype: Optional[torch.dtype] = torch.float16  # the original's mixed precision
 
     def _loaded_with_dtype(self, dtype) -> None:
-        self.autocast_dtype = torch.float16 if dtype == "auto" else None
+        # "auto": the original's float16 autocast; a half-precision dtype runs under autocast to it; float32 without
+        if dtype == "auto":
+            self.autocast_dtype = torch.float16
+        else:
+            dtype = getattr(torch, dtype) if isinstance(dtype, str) else dtype
+            self.autocast_dtype = dtype if dtype in (torch.float16, torch.bfloat16) else None
 
     def _autocast(self):
         """The precision the networks run in: autocast to `autocast_dtype`, or nothing when it is `None`."""

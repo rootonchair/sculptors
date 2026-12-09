@@ -38,3 +38,10 @@ def tiny_repo(tiny_pipe, tmp_path_factory):
 @pytest.fixture
 def gen():
     return torch.Generator("cpu").manual_seed(0)
+
+
+@pytest.fixture(autouse=True)
+def _seed():
+    """Every test starts from the same random state, whatever ran before it."""
+    torch.manual_seed(0)
+    np.random.seed(0)

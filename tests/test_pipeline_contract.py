@@ -2,8 +2,8 @@
 
 As in diffusers, pipelines share no call logic: each writes its own ``__call__``. This file is what keeps them
 alike. The signature checks run on every class; the behaviour checks run on the dummy pipelines of
-``sculptors.testing``, which are the reference implementation of each task, and the model pipelines have
-their own tests of the same behaviour next to them.
+``sculptors.testing``, which are the reference implementation of each task; every model pipeline runs the same
+behaviour checks in ``test_pipeline_common.py``.
 """
 
 import inspect
